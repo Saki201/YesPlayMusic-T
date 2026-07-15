@@ -1,5 +1,6 @@
 mod discord;
 mod ipc;
+mod osd;
 mod server;
 mod settings;
 mod shortcuts;
@@ -104,6 +105,9 @@ pub fn run() {
 
             // 系统托盘（Windows 恒启用，对应 platform.js isCreateTray）
             tray::init(app.handle())?;
+
+            // 桌面歌词窗口：按上次退出时的开关状态恢复
+            osd::init(app.handle());
 
             // 全局快捷键（对照 background.js:424 enableGlobalShortcut !== false）
             let enable_shortcut = app

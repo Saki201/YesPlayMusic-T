@@ -80,6 +80,16 @@ impl Settings {
         self.save(&data);
     }
 
+    /// 原子修改顶层对象键中的单个字段（读改写在同一把锁内完成，避免并发丢键）
+    pub fn set_root_key(&self, root: &str, key: &str, value: Value) {
+        let mut data = self.data.lock().unwrap();
+        if !data.get(root).map(|v| v.is_object()).unwrap_or(false) {
+            data[root] = serde_json::json!({});
+        }
+        data[root][key] = value;
+        self.save(&data);
+    }
+
     /// 写入 settings.<key>
     pub fn set_setting(&self, key: &str, value: Value) {
         let mut data = self.data.lock().unwrap();

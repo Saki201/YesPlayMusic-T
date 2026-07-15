@@ -37,9 +37,30 @@ pnpm tauri:build            # 产出 NSIS 安装包（src-tauri/target/release/b
 - `src-tauri/src/lib.rs` —— 应用入口：窗口、插件、托盘、快捷键、更新检查
 - `src-tauri/src/server.rs` —— 本地 27232 服务
 - `src-tauri/src/ipc.rs` —— 所有 ipcRenderer channel 的分发中心
+- `src-tauri/src/osd.rs` —— 桌面歌词窗口（Tauri 版新增，见下节）
 - `src-tauri/src/unm.rs` —— 解灰（默认音源 ytdl/bilibili/pyncm/kugou）
 - `src/utils/tauriBridge.js` —— 前端桥（必须保持为 main.js 第一个 import）
+- `public/osd-lyrics.html` —— 桌面歌词页面（随 public/ 进 dist，由本地服务托管）
 - `vue.config.js` —— `TAURI_BUILD=1` 时注入 `IS_ELECTRON/IS_TAURI/process.platform` 编译期常量
+
+## 桌面歌词（Tauri 版新增）
+
+Electron 版在 Windows 没有桌面歌词（osdlyrics 仅 Linux）；Tauri 版用第二个
+WebView 窗口（label `lyrics`）实现：
+
+- **入口**：托盘右键菜单「开启/关闭桌面歌词」，开关状态跨启动保留
+- **窗口**：无边框、透明、置顶、不占任务栏；文本区域可拖拽移动，边缘可调大小，
+  位置尺寸由 window-state 插件持久化
+- **悬停控制条**：上一首 / 播放暂停 / 下一首（直接广播 `previous`/`play`/`next`
+  事件，与托盘菜单同一路径）、字号增减、锁定、关闭
+- **锁定 = 鼠标点击穿透**（`set_ignore_cursor_events`），锁定后从托盘菜单
+  「解锁桌面歌词」恢复
+- **数据流**：主窗口每秒推送播放状态（`update_player_state`，取 Howler 实时
+  进度）→ Rust 以 `osd-state` 事件转发；拖动进度条经 `seeked` channel 即时下发
+  `osd-seek`；歌词文本由页面自行请求同源 `/api/lyric` 并解析 LRC（含翻译合并），
+  页面本地插值进度驱动换行
+- **配置**：settings.json 顶层 `osdLyrics` 键（`enabled`/`locked`/`fontSize`）。
+  注意不能放进 `settings` 子树——前端每次变更会整体覆写该子树
 
 ## 与 Electron 版的已知差异
 

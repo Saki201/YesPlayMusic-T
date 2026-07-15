@@ -81,6 +81,9 @@ export default {
     window.addEventListener('keydown', this.handleKeydown);
     this.fetchData();
   },
+  beforeDestroy() {
+    window.removeEventListener('keydown', this.handleKeydown);
+  },
   methods: {
     handleKeydown(e) {
       if (e.code === 'Space') {

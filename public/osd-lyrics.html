@@ -1,0 +1,1615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>桌面歌词</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: rgba(255, 255, 255, 0.004);
+        overflow: hidden;
+        font-family: 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: default;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 38px 18px 12px;
+        border-radius: 12px;
+        cursor: move;
+      }
+      #root:hover {
+        background: rgba(16, 16, 20, 0.38);
+      }
+      #controls {
+        position: absolute;
+        top: 4px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        gap: 2px;
+        padding: 3px 8px;
+        background: rgba(16, 16, 20, 0.82);
+        border-radius: 16px;
+        max-width: calc(100% - 16px);
+        flex-wrap: nowrap;
+        z-index: 10;
+      }
+      #root:hover #controls {
+        display: flex;
+      }
+      body.locked #controls {
+        display: none !important;
+      }
+      body.locked #root:hover {
+        background: transparent;
+      }
+      .btn {
+        width: 26px;
+        height: 26px;
+        border: none;
+        background: transparent;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        border-radius: 13px;
+        flex: none;
+        position: relative;
+      }
+      .btn:hover {
+        background: rgba(255, 255, 255, 0.18);
+      }
+      .btn.active {
+        background: rgba(255, 255, 255, 0.22);
+      }
+      .btn svg {
+        width: 15px;
+        height: 15px;
+        fill: currentColor;
+        pointer-events: none;
+      }
+      .btn input[type='color'] {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+        border: none;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .swatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 255, 255, 0.85);
+        pointer-events: none;
+      }
+      .divider {
+        width: 1px;
+        height: 14px;
+        margin: 0 4px;
+        background: rgba(255, 255, 255, 0.25);
+        flex: none;
+      }
+
+      /* ---------- 主歌词 / 翻译：视口 + 轨道（滚动） ---------- */
+      .lyric-view {
+        position: relative;
+        width: 100%;
+        max-width: 100%;
+        overflow: hidden;
+        white-space: nowrap;
+        text-align: center;
+        /* 两侧淡出 */
+        -webkit-mask-image: linear-gradient(
+          90deg,
+          transparent 0,
+          #000 24px,
+          #000 calc(100% - 24px),
+          transparent 100%
+        );
+        mask-image: linear-gradient(
+          90deg,
+          transparent 0,
+          #000 24px,
+          #000 calc(100% - 24px),
+          transparent 100%
+        );
+      }
+      .lyric-track {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        max-width: none;
+        will-change: transform;
+        transform: translateX(0);
+      }
+      .lyric-view.marquee .lyric-track {
+        justify-content: flex-start;
+      }
+
+      #line {
+        font-weight: 700;
+        line-height: 1.35;
+      }
+      #tline {
+        font-weight: 600;
+        line-height: 1.3;
+        opacity: 0.95;
+      }
+      #tline.hidden {
+        display: none;
+      }
+
+      /* ---------- 整句模式（关闭逐字 / 无 yrc）：单节点渐变字 ---------- */
+      .lyric-text {
+        display: inline-block;
+        white-space: nowrap;
+        color: transparent;
+        background-image: var(--lyric-gradient);
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        /* 用 filter 描边，不叠第二层文字，避免「双影」 */
+        filter: drop-shadow(0 0 0.8px #fff) drop-shadow(0 0 0.8px #fff)
+          drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
+      }
+      .lyric-text.tlyric {
+        background-image: none;
+        color: var(--tlyric-color, #4a7cf7);
+        -webkit-text-fill-color: var(--tlyric-color, #4a7cf7);
+        filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.45));
+      }
+
+      /* ---------- 整句进度 mask（LRC 有进度开关时） ---------- */
+      .mask-wrap {
+        position: relative;
+        display: inline-block;
+        white-space: nowrap;
+      }
+      .mask-base {
+        color: rgba(255, 255, 255, 0.4);
+        text-shadow: 0 0 1px rgba(0, 0, 0, 0.4);
+        white-space: nowrap;
+      }
+      .mask-fill {
+        position: absolute;
+        left: 0;
+        top: 0;
+        white-space: nowrap;
+        color: transparent;
+        background-image: var(--lyric-gradient);
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 0 0.7px #fff);
+        -webkit-mask-image: linear-gradient(
+          90deg,
+          #000 0,
+          #000 var(--progress, 0%),
+          transparent var(--progress, 0%)
+        );
+        mask-image: linear-gradient(
+          90deg,
+          #000 0,
+          #000 var(--progress, 0%),
+          transparent var(--progress, 0%)
+        );
+        pointer-events: none;
+      }
+
+      /* ---------- 逐字模式（HyperLyric 风格：整行扫光，不用 per-word .done 切换） ----------
+         结构：
+           #line-track.words-mode
+             .words-base  整句半透明底
+             .words-hl    整句渐变高亮，用 clip-path 按 highlightWidth 裁剪
+         高亮边缘带软过渡，避免字与字之间「啪」地切色 */
+      .words-mode {
+        position: relative;
+        display: inline-block;
+        white-space: nowrap;
+      }
+      .words-base,
+      .words-hl {
+        white-space: nowrap;
+        font-weight: inherit;
+        font-size: inherit;
+        line-height: inherit;
+        letter-spacing: inherit;
+      }
+      .words-base {
+        color: rgba(255, 255, 255, 0.38);
+        text-shadow: 0 0 1px rgba(0, 0, 0, 0.4);
+      }
+      .words-hl {
+        position: absolute;
+        left: 0;
+        top: 0;
+        color: transparent;
+        background-image: var(--lyric-gradient);
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 0 0.7px #fff) drop-shadow(0 0 0.7px #fff);
+        /* 用 clip-path 裁到高亮宽度；边缘再叠一层 soft mask */
+        clip-path: inset(0 calc(100% - var(--hl-w, 0px)) 0 0);
+        -webkit-clip-path: inset(0 calc(100% - var(--hl-w, 0px)) 0 0);
+        /* 软边：高亮前沿约 10px 淡出，消除硬切 */
+        -webkit-mask-image: linear-gradient(
+          90deg,
+          #000 0,
+          #000 calc(100% - 10px),
+          transparent 100%
+        );
+        mask-image: linear-gradient(
+          90deg,
+          #000 0,
+          #000 calc(100% - 10px),
+          transparent 100%
+        );
+        pointer-events: none;
+        will-change: clip-path;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div id="controls">
+        <button id="btn-prev" class="btn" title="上一首">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
+        </button>
+        <button id="btn-play" class="btn" title="播放/暂停">
+          <svg viewBox="0 0 24 24"><path id="play-path" d="M8 5v14l11-7z" /></svg>
+        </button>
+        <button id="btn-next" class="btn" title="下一首">
+          <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" /></svg>
+        </button>
+        <span class="divider"></span>
+        <button id="btn-minus" class="btn" title="减小字号">
+          <svg viewBox="0 0 24 24"><path d="M19 13H5v-2h14z" /></svg>
+        </button>
+        <button id="btn-plus" class="btn" title="增大字号">
+          <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z" /></svg>
+        </button>
+        <span class="divider"></span>
+        <button id="btn-word" class="btn active" title="逐字进度开关">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M4 6h16v2H4V6zm0 5h10v2H4v-2zm0 5h16v2H4v-2zm12-4.5L20 14l-4 2.5v-5z"
+            />
+          </svg>
+        </button>
+        <button id="btn-mode" class="btn" title="颜色：自定义 / 封面渐变">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M12 3a9 9 0 1 0 0 18c.8 0 1.5-.7 1.5-1.5 0-.4-.15-.75-.4-1-.25-.25-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 0-10h-1.1A9 9 0 0 0 12 3zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"
+            />
+          </svg>
+        </button>
+        <button id="btn-color1" class="btn" title="主颜色（自定义）">
+          <span id="swatch1" class="swatch" style="background: #2e66f0"></span>
+          <input id="pick-color1" type="color" value="#2e66f0" />
+        </button>
+        <button id="btn-color2" class="btn" title="渐变副色（自定义）">
+          <span id="swatch2" class="swatch" style="background: #7aa2ff"></span>
+          <input id="pick-color2" type="color" value="#7aa2ff" />
+        </button>
+        <span class="divider"></span>
+        <button id="btn-lock" class="btn" title="锁定（点击穿透，从托盘菜单解锁）">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h1V6a5 5 0 0 1 10 0v2h1zm-6-5a3 3 0 0 0-3 3v2h6V6a3 3 0 0 0-3-3z"
+            />
+          </svg>
+        </button>
+        <button id="btn-close" class="btn" title="关闭桌面歌词">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+            />
+          </svg>
+        </button>
+      </div>
+      <div id="line" class="lyric-view">
+        <div id="line-track" class="lyric-track"></div>
+      </div>
+      <div id="tline" class="lyric-view hidden">
+        <div id="tline-track" class="lyric-track"></div>
+      </div>
+    </div>
+
+    <script>
+      'use strict';
+      (function () {
+        var PLAY_D = 'M8 5v14l11-7z';
+        var PAUSE_D = 'M6 19h4V5H6zm8-14v14h4V5z';
+
+        var elLine = document.getElementById('line');
+        var elLineTrack = document.getElementById('line-track');
+        var elTline = document.getElementById('tline');
+        var elTlineTrack = document.getElementById('tline-track');
+        var elPlayPath = document.getElementById('play-path');
+        var elSwatch1 = document.getElementById('swatch1');
+        var elSwatch2 = document.getElementById('swatch2');
+        var elPick1 = document.getElementById('pick-color1');
+        var elPick2 = document.getElementById('pick-color2');
+        var elBtnWord = document.getElementById('btn-word');
+        var elBtnMode = document.getElementById('btn-mode');
+
+        if (!window.__TAURI__) {
+          elLineTrack.textContent = '请通过 YesPlayMusic-T 托盘菜单打开桌面歌词';
+          return;
+        }
+        var T = window.__TAURI__;
+
+        // ---- 状态 ----
+        var lines = [];
+        var curId = null;
+        var curIdx = -2;
+        var base = 0;
+        var baseAt = performance.now();
+        var playing = false;
+        var trackTitle = '等待播放…';
+        var fontSize = 30;
+        var loadSeq = 0;
+        var coverUrl = '';
+        var coverColors = null;
+        var colorMode = 'custom';
+        var fontColor = '#2e66f0';
+        var fontColor2 = '#7aa2ff';
+        var showWordProgress = true;
+        var lastWordKey = '';
+        var renderMode = ''; // plain | words | mask
+
+        // 超长句：单向滚到头即停（不往返），由下一句自然替换
+        var marquee = makeMarquee(48);
+        var tMarquee = makeMarquee(40);
+
+        function makeMarquee(speed) {
+          return {
+            active: false,
+            maxShift: 0,
+            pos: 0,
+            speed: speed,
+            lastTs: 0,
+            pauseUntil: 0,
+            done: false,
+          };
+        }
+
+        function invoke(channel, args) {
+          return T.core.invoke('ipc_send', { channel: channel, args: args || [] });
+        }
+        function control(channel) {
+          T.event.emit(channel, []);
+        }
+        function saveConfig(patch) {
+          invoke('osdUpdateConfig', [patch]).catch(function () {});
+        }
+
+        // ---- DOM 安全：永远只操作 track，不销毁结构 ----
+        function ensureTracks() {
+          if (!elLineTrack || !elLine.contains(elLineTrack)) {
+            elLineTrack = document.createElement('div');
+            elLineTrack.id = 'line-track';
+            elLineTrack.className = 'lyric-track';
+            elLine.appendChild(elLineTrack);
+          }
+          if (!elTlineTrack || !elTline.contains(elTlineTrack)) {
+            elTlineTrack = document.createElement('div');
+            elTlineTrack.id = 'tline-track';
+            elTlineTrack.className = 'lyric-track';
+            elTline.appendChild(elTlineTrack);
+          }
+        }
+
+        function clearTrack(track) {
+          while (track.firstChild) track.removeChild(track.firstChild);
+        }
+
+        // ---- 颜色 ----
+        function mixHex(a, b, t) {
+          function parse(h) {
+            h = String(h || '').replace('#', '');
+            if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+            return [
+              parseInt(h.slice(0, 2), 16) || 0,
+              parseInt(h.slice(2, 4), 16) || 0,
+              parseInt(h.slice(4, 6), 16) || 0,
+            ];
+          }
+          var A = parse(a);
+          var B = parse(b);
+          return (
+            '#' +
+            [0, 1, 2]
+              .map(function (i) {
+                var v = Math.round(A[i] + (B[i] - A[i]) * t);
+                return ('0' + Math.max(0, Math.min(255, v)).toString(16)).slice(-2);
+              })
+              .join('')
+          );
+        }
+
+        function activeColorList() {
+          if (colorMode === 'cover' && coverColors && coverColors.length) {
+            return coverColors.slice();
+          }
+          var c1 = fontColor || '#2e66f0';
+          var c2 = fontColor2 || c1;
+          return c1 === c2 ? [c1, mixHex(c1, '#ffffff', 0.28)] : [c1, c2];
+        }
+
+        function buildGradient(colors) {
+          if (!colors || !colors.length) colors = ['#2e66f0', '#7aa2ff'];
+          if (colors.length === 1) colors = [colors[0], mixHex(colors[0], '#ffffff', 0.28)];
+          var parts = [];
+          for (var i = 0; i < colors.length; i++) {
+            parts.push(
+              colors[i] + ' ' + Math.round((i / (colors.length - 1)) * 100) + '%'
+            );
+          }
+          return 'linear-gradient(90deg, ' + parts.join(', ') + ')';
+        }
+
+        function applyColors() {
+          var colors = activeColorList();
+          var c1 = colors[0];
+          var c2 = colors[colors.length - 1] || c1;
+          document.documentElement.style.setProperty(
+            '--lyric-gradient',
+            buildGradient(colors)
+          );
+          document.documentElement.style.setProperty('--lyric-solid', c1);
+          document.documentElement.style.setProperty(
+            '--tlyric-color',
+            mixHex(c1, '#ffffff', 0.22)
+          );
+          if (colorMode === 'cover' && colors.length > 2) {
+            elSwatch1.style.background = buildGradient(colors);
+            elSwatch2.style.background = colors[1] || c2;
+          } else {
+            elSwatch1.style.background = c1;
+            elSwatch2.style.background = c2;
+          }
+          elPick1.value = /^#[0-9a-fA-F]{6}$/.test(fontColor) ? fontColor : '#2e66f0';
+          elPick2.value = /^#[0-9a-fA-F]{6}$/.test(fontColor2) ? fontColor2 : '#7aa2ff';
+          elBtnMode.classList.toggle('active', colorMode === 'cover');
+          elBtnMode.title =
+            colorMode === 'cover'
+              ? '颜色模式：封面渐变（点击切换为自定义）'
+              : '颜色模式：自定义（点击切换为封面渐变）';
+          elBtnWord.classList.toggle('active', showWordProgress);
+        }
+
+        // ---- HyperLyric 风格取色（Lab + 加权 K-Means）----
+        var HUE_THRESHOLD = 45;
+        var LAB_DIST_THRESHOLD = 20;
+        var KMEANS_ITERS = 12;
+        var SIGMA_SQ_2 = 2 * 25 * 25;
+        var MAX_SAMPLE = 80;
+
+        function srgbToLinear(c) {
+          c = c / 255;
+          return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+        function rgbToLab(r, g, b) {
+          var R = srgbToLinear(r);
+          var G = srgbToLinear(g);
+          var B = srgbToLinear(b);
+          var x = (R * 0.4124564 + G * 0.3575761 + B * 0.1804375) / 0.95047;
+          var y = R * 0.2126729 + G * 0.7151522 + B * 0.072175;
+          var z = (R * 0.0193339 + G * 0.119192 + B * 0.9503041) / 1.08883;
+          function f(t) {
+            return t > 0.008856 ? Math.pow(t, 1 / 3) : 7.787 * t + 16 / 116;
+          }
+          var fx = f(x);
+          var fy = f(y);
+          var fz = f(z);
+          return { L: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz) };
+        }
+        function labToRgb(L, a, b) {
+          var fy = (L + 16) / 116;
+          var fx = a / 500 + fy;
+          var fz = fy - b / 200;
+          function finv(t) {
+            var t3 = t * t * t;
+            return t3 > 0.008856 ? t3 : (t - 16 / 116) / 7.787;
+          }
+          var x = 0.95047 * finv(fx);
+          var y = finv(fy);
+          var z = 1.08883 * finv(fz);
+          var R = x * 3.2404542 + y * -1.5371385 + z * -0.4985314;
+          var G = x * -0.969266 + y * 1.8760108 + z * 0.041556;
+          var B = x * 0.0556434 + y * -0.2040259 + z * 1.0572252;
+          function lin(c) {
+            c = Math.max(0, Math.min(1, c));
+            return c <= 0.0031308
+              ? Math.round(12.92 * c * 255)
+              : Math.round((1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
+          }
+          return { r: lin(R), g: lin(G), b: lin(B) };
+        }
+        function rgbToHsl(r, g, b) {
+          r /= 255;
+          g /= 255;
+          b /= 255;
+          var max = Math.max(r, g, b);
+          var min = Math.min(r, g, b);
+          var h = 0;
+          var s = 0;
+          var l = (max + min) / 2;
+          if (max !== min) {
+            var d = max - min;
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            switch (max) {
+              case r:
+                h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+                break;
+              case g:
+                h = ((b - r) / d + 2) / 6;
+                break;
+              default:
+                h = ((r - g) / d + 4) / 6;
+            }
+          }
+          return { h: h * 360, s: s, l: l };
+        }
+        function labDist(c1, c2) {
+          var dL = c1.L - c2.L;
+          var da = c1.a - c2.a;
+          var db = c1.b - c2.b;
+          return Math.sqrt(dL * dL + da * da + db * db);
+        }
+        function hueDiff(h1, h2) {
+          var d = Math.abs(h1 - h2);
+          return d > 180 ? 360 - d : d;
+        }
+        function toHexRgb(rgb) {
+          return (
+            '#' +
+            [rgb.r, rgb.g, rgb.b]
+              .map(function (x) {
+                return ('0' + Math.max(0, Math.min(255, x | 0)).toString(16)).slice(
+                  -2
+                );
+              })
+              .join('')
+          );
+        }
+        function adaptForDarkBg(lab) {
+          var L = lab.L;
+          if (L < 70) L = 70;
+          else if (L > 85) L = 85;
+          return labToRgb(L, lab.a, lab.b);
+        }
+        function extractThemePalette(imageData, maxColors) {
+          maxColors = maxColors || 4;
+          var data = imageData.data;
+          var nPix = (data.length / 4) | 0;
+          var lArr = new Float32Array(nPix);
+          var aArr = new Float32Array(nPix);
+          var bArr = new Float32Array(nPix);
+          var wArr = new Float32Array(nPix);
+          var sumL = 0;
+          var sumA = 0;
+          var sumB = 0;
+          var totalW = 0;
+          var i;
+          for (i = 0; i < nPix; i++) {
+            var o = i * 4;
+            if (data[o + 3] < 128) {
+              wArr[i] = 0;
+              continue;
+            }
+            var lab = rgbToLab(data[o], data[o + 1], data[o + 2]);
+            lArr[i] = lab.L;
+            aArr[i] = lab.a;
+            bArr[i] = lab.b;
+            var chroma = Math.sqrt(lab.a * lab.a + lab.b * lab.b);
+            var w = chroma > 5 ? chroma * chroma : 0.1;
+            wArr[i] = w;
+            sumL += lab.L * w;
+            sumA += lab.a * w;
+            sumB += lab.b * w;
+            totalW += w;
+          }
+          if (totalW <= 0) return [];
+          var anchorL = sumL / totalW;
+          var anchorA = sumA / totalW;
+          var anchorB = sumB / totalW;
+          for (i = 0; i < nPix; i++) {
+            if (wArr[i] === 0) continue;
+            var dL = lArr[i] - anchorL;
+            var dA = aArr[i] - anchorA;
+            var dB = bArr[i] - anchorB;
+            wArr[i] *= 0.3 + 0.7 * Math.exp(-(dL * dL + dA * dA + dB * dB) / SIGMA_SQ_2);
+          }
+          var k = Math.min(maxColors * 3, nPix);
+          if (k < 1) return [];
+          var cL = new Float32Array(k);
+          var cA = new Float32Array(k);
+          var cB = new Float32Array(k);
+          var assign = new Int16Array(nPix);
+          var seeds = [];
+          for (i = 0; i < nPix; i++) if (wArr[i] > 0) seeds.push(i);
+          if (!seeds.length) return [];
+          for (i = seeds.length - 1; i > 0; i--) {
+            var j = (Math.random() * (i + 1)) | 0;
+            var tmp = seeds[i];
+            seeds[i] = seeds[j];
+            seeds[j] = tmp;
+          }
+          for (i = 0; i < k; i++) {
+            var si = seeds[i % seeds.length];
+            cL[i] = lArr[si];
+            cA[i] = aArr[si];
+            cB[i] = bArr[si];
+          }
+          var iter;
+          for (iter = 0; iter < KMEANS_ITERS; iter++) {
+            for (i = 0; i < nPix; i++) {
+              if (wArr[i] === 0) {
+                assign[i] = 0;
+                continue;
+              }
+              var best = 0;
+              var bestD = Infinity;
+              var ci;
+              for (ci = 0; ci < k; ci++) {
+                var dl = lArr[i] - cL[ci];
+                var da = aArr[i] - cA[ci];
+                var db = bArr[i] - cB[ci];
+                var d = dl * dl + da * da + db * db;
+                if (d < bestD) {
+                  bestD = d;
+                  best = ci;
+                }
+              }
+              assign[i] = best;
+            }
+            var nL = new Float32Array(k);
+            var nA = new Float32Array(k);
+            var nB = new Float32Array(k);
+            var nW = new Float32Array(k);
+            for (i = 0; i < nPix; i++) {
+              var ww = wArr[i];
+              if (ww === 0) continue;
+              var c = assign[i];
+              nL[c] += lArr[i] * ww;
+              nA[c] += aArr[i] * ww;
+              nB[c] += bArr[i] * ww;
+              nW[c] += ww;
+            }
+            for (ci = 0; ci < k; ci++) {
+              if (nW[ci] > 0) {
+                cL[ci] = nL[ci] / nW[ci];
+                cA[ci] = nA[ci] / nW[ci];
+                cB[ci] = nB[ci] / nW[ci];
+              }
+            }
+          }
+          var clusters = [];
+          for (i = 0; i < k; i++) {
+            var tw = 0;
+            for (var p = 0; p < nPix; p++) if (assign[p] === i) tw += wArr[p];
+            if (tw > 0) clusters.push({ L: cL[i], a: cA[i], b: cB[i], w: tw });
+          }
+          clusters.sort(function (x, y) {
+            return y.w - x.w;
+          });
+          var selected = [];
+          var selectedHues = [];
+          for (i = 0; i < clusters.length && selected.length < maxColors; i++) {
+            var cl = clusters[i];
+            var rgb = labToRgb(cl.L, cl.a, cl.b);
+            var hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+            var distinct = true;
+            if (hsl.s > 0.15) {
+              for (var h = 0; h < selectedHues.length; h++) {
+                if (hueDiff(hsl.h, selectedHues[h]) < HUE_THRESHOLD) {
+                  distinct = false;
+                  break;
+                }
+              }
+            } else {
+              for (var s = 0; s < selected.length; s++) {
+                if (labDist(cl, selected[s]) < LAB_DIST_THRESHOLD) {
+                  distinct = false;
+                  break;
+                }
+              }
+            }
+            if (distinct) {
+              selected.push(cl);
+              selectedHues.push(hsl.h);
+            }
+          }
+          if (!selected.length && clusters.length) selected.push(clusters[0]);
+          return selected.map(function (lab) {
+            return toHexRgb(adaptForDarkBg(lab));
+          });
+        }
+
+        function extractCoverColors(url) {
+          if (!url) {
+            coverColors = null;
+            applyColors();
+            return;
+          }
+          var img = new Image();
+          img.crossOrigin = 'anonymous';
+          var src = url;
+          if (src.indexOf('?') === -1) src += '?param=128y128';
+          else if (src.indexOf('param=') === -1) src += '&param=128y128';
+          img.onload = function () {
+            try {
+              var w = img.naturalWidth || img.width;
+              var h = img.naturalHeight || img.height;
+              if (!w || !h) throw new Error('empty');
+              var scale = Math.min(1, MAX_SAMPLE / Math.max(w, h));
+              var sw = Math.max(1, Math.round(w * scale));
+              var sh = Math.max(1, Math.round(h * scale));
+              var canvas = document.createElement('canvas');
+              canvas.width = sw;
+              canvas.height = sh;
+              var ctx = canvas.getContext('2d', { willReadFrequently: true });
+              ctx.drawImage(img, 0, 0, sw, sh);
+              var palette = extractThemePalette(ctx.getImageData(0, 0, sw, sh), 4);
+              if (!palette.length) coverColors = null;
+              else {
+                if (palette.length === 1) {
+                  palette.push(mixHex(palette[0], '#ffffff', 0.28));
+                }
+                coverColors = palette;
+              }
+              applyColors();
+            } catch (e) {
+              coverColors = null;
+              applyColors();
+            }
+          };
+          img.onerror = function () {
+            coverColors = null;
+            applyColors();
+          };
+          img.src = src;
+        }
+
+        // ---- LRC / YRC ----
+        function parseLrc(text) {
+          var out = [];
+          var offset = 0;
+          var rows = String(text || '').split(/\r?\n/);
+          for (var i = 0; i < rows.length; i++) {
+            var raw = rows[i];
+            var offsetTag = raw.match(/^\s*\[offset:\s*(-?\d+)\s*\]/i);
+            if (offsetTag) {
+              offset = parseInt(offsetTag[1], 10) / 1000;
+              continue;
+            }
+            var tagRe = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
+            var times = [];
+            var lastIndex = 0;
+            var m;
+            while ((m = tagRe.exec(raw))) {
+              times.push(
+                parseInt(m[1], 10) * 60 + parseFloat(m[2].replace(':', '.'))
+              );
+              lastIndex = tagRe.lastIndex;
+            }
+            if (!times.length) continue;
+            var txt = raw.slice(lastIndex).trim();
+            if (!txt) continue;
+            for (var j = 0; j < times.length; j++) out.push({ t: times[j], txt: txt });
+          }
+          out.sort(function (a, b) {
+            return a.t - b.t;
+          });
+          return { lines: out, offset: offset };
+        }
+
+        function parseYrc(text) {
+          var out = [];
+          var rows = String(text || '').split(/\r?\n/);
+          for (var i = 0; i < rows.length; i++) {
+            var raw = rows[i].trim();
+            if (!raw || raw.charAt(0) === '{') continue;
+            var head = raw.match(/^\[(\d+),(\d+)\](.*)$/);
+            if (!head) continue;
+            var lineStart = parseInt(head[1], 10) / 1000;
+            var lineDur = parseInt(head[2], 10) / 1000;
+            var body = head[3] || '';
+            var words = [];
+            var re = /\((\d+),(\d+),?-?\d*\)([^(<]*)/g;
+            var m;
+            var matched = false;
+            while ((m = re.exec(body))) {
+              matched = true;
+              if (!m[3]) continue;
+              var wt = parseInt(m[1], 10) / 1000;
+              var wd = parseInt(m[2], 10) / 1000;
+              words.push({ t: wt, end: wt + wd, txt: m[3] });
+            }
+            if (!matched) {
+              re = /<(\d+),(\d+),?-?\d*>([^<]*)/g;
+              while ((m = re.exec(body))) {
+                if (!m[3]) continue;
+                var wt2 = lineStart + parseInt(m[1], 10) / 1000;
+                var wd2 = parseInt(m[2], 10) / 1000;
+                words.push({ t: wt2, end: wt2 + wd2, txt: m[3] });
+              }
+            }
+            var full = words
+              .map(function (w) {
+                return w.txt;
+              })
+              .join('');
+            if (!full && body) full = body.replace(/^\s+/, '');
+            if (!full) continue;
+            out.push({
+              t: lineStart,
+              end: lineStart + lineDur,
+              txt: full,
+              words: words.length ? words : null,
+            });
+          }
+          out.sort(function (a, b) {
+            return a.t - b.t;
+          });
+          return out;
+        }
+
+        // 翻译对齐：yrc 与 tlyric 时间戳经常差几十～几百 ms，
+        // 仅用 10ms 键或 0.35s 阈值会漏很多句 → 表现为「有的句有翻译、有的没有」。
+        // 策略：精确键 → 最近邻（阈值 1.2s）→ 按句序兜底（数量接近时）。
+        function matchTranslations(result, tlyricText) {
+          if (!tlyricText || !result.length) return;
+          var tLines = parseLrc(tlyricText).lines;
+          if (!tLines.length) return;
+
+          var tMap = {};
+          for (var i = 0; i < tLines.length; i++) {
+            // 10ms / 100ms 两级键，兼容不同精度
+            tMap[Math.round(tLines[i].t * 100)] = tLines[i].txt;
+            tMap[Math.round(tLines[i].t * 10)] = tLines[i].txt;
+          }
+
+          var used = {};
+          for (var j = 0; j < result.length; j++) {
+            var key100 = Math.round(result[j].t * 100);
+            var key10 = Math.round(result[j].t * 10);
+            var tr = tMap[key100] || tMap[key10] || null;
+            if (!tr) {
+              var best = null;
+              var bestD = 1.2; // 放宽到 1.2s
+              var bestIdx = -1;
+              for (var p = 0; p < tLines.length; p++) {
+                if (used[p]) continue;
+                var d = Math.abs(tLines[p].t - result[j].t);
+                if (d < bestD) {
+                  bestD = d;
+                  best = tLines[p].txt;
+                  bestIdx = p;
+                }
+              }
+              if (best != null) {
+                tr = best;
+                if (bestIdx >= 0) used[bestIdx] = true;
+              }
+            }
+            if (tr) result[j].tr = tr;
+          }
+
+          // 仍有大量未匹配且句数接近：按顺序填未占用的翻译（跳过已有 tr 的主句）
+          var unmatchedMain = 0;
+          for (j = 0; j < result.length; j++) {
+            if (!result[j].tr) unmatchedMain++;
+          }
+          if (unmatchedMain > 0 && Math.abs(result.length - tLines.length) <= 3) {
+            var ti = 0;
+            for (j = 0; j < result.length; j++) {
+              if (result[j].tr) continue;
+              while (ti < tLines.length && used[ti]) ti++;
+              if (ti >= tLines.length) break;
+              result[j].tr = tLines[ti].txt;
+              used[ti] = true;
+              ti++;
+            }
+          }
+        }
+
+        function buildLyrics(lrcText, tlyricText, yrcText) {
+          var yrcLines = yrcText ? parseYrc(yrcText) : [];
+          var result;
+          if (yrcLines.length) {
+            result = yrcLines;
+          } else {
+            var main = parseLrc(lrcText);
+            result = main.lines.map(function (l) {
+              return { t: l.t, txt: l.txt, words: null };
+            });
+            if (main.offset) {
+              for (var k = 0; k < result.length; k++) result[k].t -= main.offset;
+            }
+          }
+          // 优先 tlyric，其次 ytlrc（新接口逐字翻译有时在 ytlrc）
+          matchTranslations(result, tlyricText);
+          for (var n = 0; n < result.length; n++) {
+            if (result[n].end == null) {
+              result[n].end =
+                n + 1 < result.length ? result[n + 1].t : result[n].t + 5;
+            }
+          }
+          return result;
+        }
+
+        function loadLyric(id) {
+          lines = [];
+          curIdx = -2;
+          lastWordKey = '';
+          renderMode = '';
+          setPlainLine(trackTitle, '');
+          if (!id) return;
+          var seq = ++loadSeq;
+          function applyData(data) {
+            if (seq !== loadSeq) return;
+            var yrc =
+              (data && data.yrc && data.yrc.lyric) ||
+              (data && data.yrc && typeof data.yrc === 'string' ? data.yrc : '') ||
+              '';
+            if (typeof yrc !== 'string') yrc = (yrc && yrc.lyric) || '';
+            var lrc = (data && data.lrc && data.lrc.lyric) || '';
+            // 翻译字段优先级：tlyric → ytlrc → romalrc 不作为翻译
+            var tlyric =
+              (data && data.tlyric && data.tlyric.lyric) ||
+              (data && data.ytlrc && data.ytlrc.lyric) ||
+              '';
+            lines = buildLyrics(lrc, tlyric, yrc);
+            curIdx = -2;
+            lastWordKey = '';
+            renderMode = '';
+          }
+          fetch('/api/lyric/new?id=' + id)
+            .then(function (r) {
+              return r.json();
+            })
+            .then(function (data) {
+              if (seq !== loadSeq) return;
+              var has =
+                (data && data.yrc && data.yrc.lyric) ||
+                (data && data.lrc && data.lrc.lyric);
+              if (!has) {
+                return fetch('/api/lyric?id=' + id)
+                  .then(function (r2) {
+                    return r2.json();
+                  })
+                  .then(applyData);
+              }
+              applyData(data);
+            })
+            .catch(function () {
+              if (seq !== loadSeq) return;
+              fetch('/api/lyric?id=' + id)
+                .then(function (r) {
+                  return r.json();
+                })
+                .then(applyData)
+                .catch(function () {});
+            });
+        }
+
+        // ---- 进度 ----
+        function now() {
+          return playing ? base + (performance.now() - baseAt) / 1000 : base;
+        }
+        function currentIndex(t) {
+          var lo = 0;
+          var hi = lines.length - 1;
+          var ans = -1;
+          while (lo <= hi) {
+            var mid = (lo + hi) >> 1;
+            if (lines[mid].t <= t) {
+              ans = mid;
+              lo = mid + 1;
+            } else hi = mid - 1;
+          }
+          return ans;
+        }
+
+        // ---- 横向滚动：只向左滚到头，停住等切句（不往返）----
+        function resetMarquee(state) {
+          state.active = false;
+          state.maxShift = 0;
+          state.pos = 0;
+          state.pauseUntil = 0;
+          state.lastTs = 0;
+          state.done = false;
+        }
+        function updateMarquee(viewport, track, state) {
+          if (!viewport || !track) return;
+          track.style.transform = 'translateX(0px)';
+          var vw = viewport.clientWidth || 0;
+          var tw = track.scrollWidth || 0;
+          if (vw < 8 || tw <= vw + 2) {
+            resetMarquee(state);
+            viewport.classList.remove('marquee');
+            return;
+          }
+          state.active = true;
+          state.done = false;
+          state.maxShift = tw - vw;
+          state.pos = 0;
+          // 起滚前稍停，便于读句首
+          state.pauseUntil = performance.now() + 600;
+          state.lastTs = 0;
+          viewport.classList.add('marquee');
+        }
+        function tickMarquee(state, track, ts) {
+          if (!state.active || !track || state.done) return;
+          if (!state.lastTs) state.lastTs = ts;
+          var dt = Math.min(0.05, (ts - state.lastTs) / 1000);
+          state.lastTs = ts;
+          if (ts < state.pauseUntil) return;
+          state.pos -= state.speed * dt;
+          if (state.pos <= -state.maxShift) {
+            state.pos = -state.maxShift;
+            state.done = true; // 滚到头，停住直到下一句
+          }
+          track.style.transform = 'translateX(' + state.pos + 'px)';
+        }
+
+        // ---- 渲染（只写 track，结构不变）----
+        function setTline(tr) {
+          ensureTracks();
+          var text = tr || '';
+          clearTrack(elTlineTrack);
+          if (!text) {
+            elTline.classList.add('hidden');
+            resetMarquee(tMarquee);
+            return;
+          }
+          elTline.classList.remove('hidden');
+          var span = document.createElement('span');
+          span.className = 'lyric-text tlyric';
+          span.textContent = text;
+          elTlineTrack.appendChild(span);
+          requestAnimationFrame(function () {
+            updateMarquee(elTline, elTlineTrack, tMarquee);
+          });
+        }
+
+        function setPlainLine(text, tr) {
+          ensureTracks();
+          clearTrack(elLineTrack);
+          var span = document.createElement('span');
+          span.className = 'lyric-text';
+          span.textContent = text || '';
+          elLineTrack.appendChild(span);
+          setTline(tr);
+          renderMode = 'plain';
+          lastWordKey = 'plain:' + text;
+          requestAnimationFrame(function () {
+            updateMarquee(elLine, elLineTrack, marquee);
+          });
+        }
+
+        // ---- 逐字扫光（对齐 HyperLyric）----
+        // 布局：量每个字的 startX/endX（像素），进度 = 在当前字内线性插值
+        // 动画：ProgressAnimator — 目标设为「当前字结束 x」，在剩余时长内平滑插值
+        // 绘制：整句双层 + clip-path 到 currentWidth，无 per-word .done 切换
+        var wordLayout = {
+          lineW: 0,
+          starts: [], // 每字起始 x
+          ends: [], // 每字结束 x
+        };
+        var progressAnim = {
+          current: 0,
+          target: 0,
+          start: 0,
+          startTs: 0,
+          durationMs: 0,
+          active: false,
+        };
+        var elWordsHl = null; // .words-hl 节点，便于每帧改 --hl-w
+
+        function resetProgressAnim() {
+          progressAnim.current = 0;
+          progressAnim.target = 0;
+          progressAnim.start = 0;
+          progressAnim.startTs = 0;
+          progressAnim.durationMs = 0;
+          progressAnim.active = false;
+        }
+
+        function layoutWords() {
+          ensureTracks();
+          var wrap = elLineTrack.querySelector('.words-mode');
+          if (!wrap) return;
+          var base = wrap.querySelector('.words-base');
+          elWordsHl = wrap.querySelector('.words-hl');
+          if (!base) return;
+
+          // 用临时 span 量每个字宽（与 base 同字体）
+          var words = (window.__osdCurrentWords || []).slice();
+          var measurer = document.createElement('span');
+          measurer.style.cssText =
+            'position:absolute;visibility:hidden;white-space:pre;font:inherit;';
+          wrap.appendChild(measurer);
+          var starts = [];
+          var ends = [];
+          var x = 0;
+          for (var i = 0; i < words.length; i++) {
+            measurer.textContent = words[i].txt;
+            var w = measurer.offsetWidth || 0;
+            starts.push(x);
+            x += w;
+            ends.push(x);
+          }
+          wrap.removeChild(measurer);
+          wordLayout.lineW = x || base.offsetWidth || 0;
+          wordLayout.starts = starts;
+          wordLayout.ends = ends;
+          if (elWordsHl) {
+            elWordsHl.style.setProperty('--hl-w', progressAnim.current + 'px');
+          }
+          updateMarquee(elLine, elLineTrack, marquee);
+        }
+
+        function buildWordDom(line) {
+          ensureTracks();
+          clearTrack(elLineTrack);
+          var words = line.words || [];
+          window.__osdCurrentWords = words;
+
+          var full = words
+            .map(function (w) {
+              return w.txt;
+            })
+            .join('');
+          var wrap = document.createElement('div');
+          wrap.className = 'words-mode';
+          var base = document.createElement('span');
+          base.className = 'words-base';
+          base.textContent = full;
+          var hl = document.createElement('span');
+          hl.className = 'words-hl';
+          hl.textContent = full;
+          wrap.appendChild(base);
+          wrap.appendChild(hl);
+          elLineTrack.appendChild(wrap);
+          elWordsHl = hl;
+
+          setTline(line.tr);
+          renderMode = 'words';
+          lastWordKey = 'words:' + line.t + ':' + line.txt;
+          resetProgressAnim();
+          requestAnimationFrame(layoutWords);
+        }
+
+        // 精确：当前时间对应的高亮宽度（字内线性插值）
+        function exactHighlightWidth(line, t) {
+          var words = line.words || [];
+          if (!words.length || !wordLayout.ends.length) return 0;
+          var lineW = wordLayout.lineW || 0;
+          // 尚未到第一字
+          if (t < words[0].t) return 0;
+          // 已过最后一字
+          var last = words[words.length - 1];
+          if (t >= last.end) return lineW;
+          for (var i = 0; i < words.length; i++) {
+            var w = words[i];
+            var x0 = wordLayout.starts[i] || 0;
+            var x1 = wordLayout.ends[i] || x0;
+            if (t < w.t) {
+              // 落在字间隙：停在上一字末尾
+              return i > 0 ? wordLayout.ends[i - 1] : 0;
+            }
+            if (t < w.end) {
+              var dur = w.end > w.t ? w.end - w.t : 0.001;
+              var p = Math.max(0, Math.min(1, (t - w.t) / dur));
+              return x0 + (x1 - x0) * p;
+            }
+          }
+          return lineW;
+        }
+
+        // 动画目标：当前字结束位置（HyperLyric animationTargetWidth）
+        function animationTargetWidth(line, t) {
+          var words = line.words || [];
+          if (!words.length || !wordLayout.ends.length) return 0;
+          var lineW = wordLayout.lineW || 0;
+          if (t < words[0].t) return 0;
+          var last = words[words.length - 1];
+          if (t >= last.end) return lineW;
+          for (var i = 0; i < words.length; i++) {
+            var w = words[i];
+            if (t < w.end) {
+              // 当前字（或间隙中即将进入的字）→ 滚到该字结束
+              if (t < w.t && i > 0) return wordLayout.ends[i - 1];
+              return wordLayout.ends[i] || lineW;
+            }
+          }
+          return lineW;
+        }
+
+        function remainingDurationMs(line, t) {
+          var words = line.words || [];
+          for (var i = 0; i < words.length; i++) {
+            var w = words[i];
+            if (t < w.end) {
+              // 若还在字前间隙，用到该字结束的时间
+              var end = w.end;
+              return Math.max(16, (end - t) * 1000);
+            }
+          }
+          return 16;
+        }
+
+        function animateProgressTo(target, durationMs, nowTs) {
+          // 目标未变则继续当前动画
+          if (
+            progressAnim.active &&
+            Math.abs(progressAnim.target - target) < 0.5
+          ) {
+            return;
+          }
+          // 若目标比当前还小（seek 回退），直接跳
+          if (target + 0.5 < progressAnim.current) {
+            progressAnim.current = target;
+            progressAnim.target = target;
+            progressAnim.active = false;
+            return;
+          }
+          progressAnim.start = progressAnim.current;
+          progressAnim.target = target;
+          progressAnim.startTs = nowTs;
+          progressAnim.durationMs = Math.max(16, durationMs || 16);
+          progressAnim.active = true;
+        }
+
+        function stepProgressAnim(nowTs) {
+          if (!progressAnim.active) return progressAnim.current;
+          var elapsed = nowTs - progressAnim.startTs;
+          if (elapsed >= progressAnim.durationMs) {
+            progressAnim.current = progressAnim.target;
+            progressAnim.active = false;
+            return progressAnim.current;
+          }
+          // 线性插值（HyperLyric ProgressAnimator 同款）；也可改 ease-out
+          var p = elapsed / progressAnim.durationMs;
+          // 轻微 ease-out，字尾更柔
+          p = 1 - (1 - p) * (1 - p);
+          progressAnim.current =
+            progressAnim.start +
+            (progressAnim.target - progressAnim.start) * p;
+          return progressAnim.current;
+        }
+
+        function applyHighlightWidth(w) {
+          if (elWordsHl) {
+            elWordsHl.style.setProperty('--hl-w', Math.max(0, w) + 'px');
+          }
+        }
+
+        function updateWordProgress(line, t) {
+          if (!wordLayout.ends.length) {
+            // 布局未好：先用时间粗估，避免空白
+            return;
+          }
+          var nowTs = performance.now();
+          // 大跳跃（seek / 切句首帧）直接对齐
+          var exact = exactHighlightWidth(line, t);
+          if (
+            !progressAnim.active &&
+            Math.abs(exact - progressAnim.current) > 40
+          ) {
+            progressAnim.current = exact;
+            progressAnim.target = exact;
+            applyHighlightWidth(exact);
+          }
+          var target = animationTargetWidth(line, t);
+          var dur = remainingDurationMs(line, t);
+          animateProgressTo(target, dur, nowTs);
+          var cur = stepProgressAnim(nowTs);
+          // 防止动画超前/滞后太多：与 exact 夹紧（±字宽）
+          var slack = 24;
+          if (cur > exact + slack) cur = exact + slack;
+          if (cur < exact - slack) cur = exact - slack;
+          progressAnim.current = cur;
+          applyHighlightWidth(cur);
+        }
+
+        function setMaskLine(line, t) {
+          var key = 'mask:' + line.t + ':' + line.txt;
+          if (lastWordKey !== key) {
+            ensureTracks();
+            clearTrack(elLineTrack);
+            var wrap = document.createElement('div');
+            wrap.className = 'mask-wrap';
+            var baseEl = document.createElement('span');
+            baseEl.className = 'mask-base';
+            baseEl.textContent = line.txt;
+            var fill = document.createElement('span');
+            fill.className = 'mask-fill';
+            fill.textContent = line.txt;
+            wrap.appendChild(baseEl);
+            wrap.appendChild(fill);
+            elLineTrack.appendChild(wrap);
+            setTline(line.tr);
+            renderMode = 'mask';
+            lastWordKey = key;
+            requestAnimationFrame(function () {
+              updateMarquee(elLine, elLineTrack, marquee);
+            });
+          }
+          var dur = Math.max(0.05, (line.end || line.t + 3) - line.t);
+          var p = Math.max(0, Math.min(1, (t - line.t) / dur));
+          elLine.style.setProperty('--progress', p * 100 + '%');
+        }
+
+        function render() {
+          elPlayPath.setAttribute('d', playing ? PAUSE_D : PLAY_D);
+          var t = now();
+          var idx = lines.length ? currentIndex(t) : -1;
+
+          if (idx < 0) {
+            if (lastWordKey !== 'title:' + trackTitle) {
+              setPlainLine(trackTitle, '');
+              lastWordKey = 'title:' + trackTitle;
+            }
+            curIdx = idx;
+            return;
+          }
+
+          var line = lines[idx];
+          var useWords =
+            showWordProgress && line.words && line.words.length > 0;
+
+          if (useWords) {
+            if (curIdx !== idx || renderMode !== 'words') {
+              buildWordDom(line);
+              curIdx = idx;
+              // 切句时进度归零，避免上一句宽度残留造成闪跳
+              resetProgressAnim();
+              applyHighlightWidth(0);
+            }
+            updateWordProgress(line, t);
+          } else if (showWordProgress) {
+            setMaskLine(line, t);
+            curIdx = idx;
+          } else {
+            if (curIdx !== idx || renderMode !== 'plain' || lastWordKey !== 'plain:' + line.txt) {
+              setPlainLine(line.txt, line.tr);
+              curIdx = idx;
+            }
+          }
+        }
+
+        function loop(ts) {
+          render();
+          var nowTs = typeof ts === 'number' ? ts : performance.now();
+          tickMarquee(marquee, elLineTrack, nowTs);
+          tickMarquee(tMarquee, elTlineTrack, nowTs);
+          requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+
+        // ---- 字体 / 配置 ----
+        function applyFont() {
+          elLine.style.fontSize = fontSize + 'px';
+          elTline.style.fontSize = Math.round(fontSize * 0.55) + 'px';
+          fitWindowHeight();
+          requestAnimationFrame(function () {
+            if (renderMode === 'words') layoutWords();
+            else updateMarquee(elLine, elLineTrack, marquee);
+            updateMarquee(elTline, elTlineTrack, tMarquee);
+          });
+        }
+        function fitWindowHeight() {
+          var h =
+            Math.ceil(38 + fontSize * 1.35 + 6 + fontSize * 0.55 * 1.3 + 12) + 8;
+          invoke('osdHeight', [Math.max(h, 100)]).catch(function () {});
+        }
+        function setLockedUI(locked) {
+          document.body.classList.toggle('locked', locked);
+        }
+        function applyConfig(cfg) {
+          if (typeof cfg.fontSize === 'number' && cfg.fontSize >= 18) {
+            fontSize = Math.min(54, cfg.fontSize);
+          }
+          if (cfg.colorMode === 'cover' || cfg.colorMode === 'custom') {
+            colorMode = cfg.colorMode;
+          }
+          if (typeof cfg.fontColor === 'string' && cfg.fontColor) {
+            fontColor = cfg.fontColor;
+          }
+          if (typeof cfg.fontColor2 === 'string' && cfg.fontColor2) {
+            fontColor2 = cfg.fontColor2;
+          }
+          if (typeof cfg.showWordProgress === 'boolean') {
+            showWordProgress = cfg.showWordProgress;
+            lastWordKey = '';
+            curIdx = -2;
+            renderMode = '';
+          }
+          if (typeof cfg.locked === 'boolean') setLockedUI(cfg.locked);
+          applyFont();
+          applyColors();
+        }
+
+        // ---- 事件 ----
+        T.event.listen('osd-state', function (e) {
+          var s = e.payload || {};
+          if (typeof s.progress === 'number') {
+            base = s.progress;
+            baseAt = performance.now();
+          }
+          if (typeof s.playing === 'boolean') playing = s.playing;
+          var track = s.currentTrack || {};
+          var name = track.name || '';
+          var artists = (track.ar || track.artists || [])
+            .map(function (a) {
+              return a && a.name;
+            })
+            .filter(Boolean)
+            .join(' / ');
+          trackTitle = name
+            ? name + (artists ? ' - ' + artists : '')
+            : '等待播放…';
+          var id = track.id || null;
+          if (id !== curId) {
+            curId = id;
+            loadLyric(id);
+            var pic =
+              (track.al && track.al.picUrl) ||
+              (track.album && track.album.picUrl) ||
+              '';
+            if (pic !== coverUrl) {
+              coverUrl = pic;
+              extractCoverColors(pic);
+            }
+          }
+        });
+        T.event.listen('osd-seek', function (e) {
+          if (typeof e.payload === 'number') {
+            base = e.payload;
+            baseAt = performance.now();
+          }
+        });
+        T.event.listen('osd-playing', function (e) {
+          base = now();
+          baseAt = performance.now();
+          playing = !!e.payload;
+        });
+        T.event.listen('osd-locked', function (e) {
+          setLockedUI(!!e.payload);
+        });
+        T.event.listen('osd-config', function (e) {
+          applyConfig(e.payload || {});
+        });
+
+        // ---- 拖拽 ----
+        document.getElementById('root').addEventListener('mousedown', function (e) {
+          if (e.button !== 0) return;
+          if (e.target.closest && e.target.closest('#controls')) return;
+          var w = T.window.getCurrentWindow
+            ? T.window.getCurrentWindow()
+            : T.window.getCurrent();
+          if (w && w.startDragging) w.startDragging().catch(function () {});
+        });
+
+        // ---- 控制条 ----
+        document.getElementById('btn-prev').addEventListener('click', function () {
+          control('previous');
+        });
+        document.getElementById('btn-play').addEventListener('click', function () {
+          control('play');
+        });
+        document.getElementById('btn-next').addEventListener('click', function () {
+          control('next');
+        });
+        document.getElementById('btn-minus').addEventListener('click', function () {
+          fontSize = Math.max(18, fontSize - 2);
+          applyFont();
+          invoke('osdFontSize', [fontSize]).catch(function () {});
+        });
+        document.getElementById('btn-plus').addEventListener('click', function () {
+          fontSize = Math.min(54, fontSize + 2);
+          applyFont();
+          invoke('osdFontSize', [fontSize]).catch(function () {});
+        });
+        elBtnWord.addEventListener('click', function () {
+          showWordProgress = !showWordProgress;
+          lastWordKey = '';
+          curIdx = -2;
+          renderMode = '';
+          applyColors();
+          saveConfig({ showWordProgress: showWordProgress });
+        });
+        elBtnMode.addEventListener('click', function () {
+          colorMode = colorMode === 'cover' ? 'custom' : 'cover';
+          applyColors();
+          saveConfig({ colorMode: colorMode });
+          if (colorMode === 'cover' && coverUrl) extractCoverColors(coverUrl);
+        });
+        elPick1.addEventListener('input', function () {
+          fontColor = elPick1.value;
+          colorMode = 'custom';
+          applyColors();
+        });
+        elPick1.addEventListener('change', function () {
+          fontColor = elPick1.value;
+          colorMode = 'custom';
+          applyColors();
+          saveConfig({ fontColor: fontColor, colorMode: 'custom' });
+        });
+        elPick2.addEventListener('input', function () {
+          fontColor2 = elPick2.value;
+          colorMode = 'custom';
+          applyColors();
+        });
+        elPick2.addEventListener('change', function () {
+          fontColor2 = elPick2.value;
+          colorMode = 'custom';
+          applyColors();
+          saveConfig({ fontColor2: fontColor2, colorMode: 'custom' });
+        });
+        document.getElementById('btn-lock').addEventListener('click', function () {
+          setLockedUI(true);
+          invoke('osdLock', [true]).catch(function () {});
+        });
+        document.getElementById('btn-close').addEventListener('click', function () {
+          invoke('osdClose').catch(function () {});
+        });
+        document.addEventListener('contextmenu', function (e) {
+          e.preventDefault();
+        });
+        window.addEventListener('resize', function () {
+          requestAnimationFrame(function () {
+            if (renderMode === 'words') layoutWords();
+            else updateMarquee(elLine, elLineTrack, marquee);
+            updateMarquee(elTline, elTlineTrack, tMarquee);
+          });
+        });
+
+        // ---- 初始化 ----
+        applyColors();
+        setPlainLine('等待播放…', '');
+        invoke('osdGetConfig')
+          .then(function (cfg) {
+            applyConfig(cfg || {});
+          })
+          .catch(function () {
+            applyFont();
+          });
+      })();
+    </script>
+  </body>
+</html>

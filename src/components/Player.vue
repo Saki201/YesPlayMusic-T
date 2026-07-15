@@ -168,6 +168,15 @@
           </div>
 
           <button-icon
+            v-if="isDesktopApp"
+            :class="{ active: desktopLyricOn }"
+            :title="desktopLyricOn ? '关闭桌面歌词' : '开启桌面歌词'"
+            @click.native="toggleDesktopLyric"
+          >
+            <svg-icon icon-class="desktop-lyric" />
+          </button-icon>
+
+          <button-icon
             class="lyrics-button"
             title="歌词"
             style="margin-left: 12px"
@@ -198,6 +207,8 @@ export default {
   data() {
     return {
       mouseDownTarget: null,
+      desktopLyricOn: false,
+      desktopLyricPoll: null,
     };
   },
   computed: {
@@ -221,17 +232,55 @@ export default {
         ? '音源来自酷我音乐'
         : '';
     },
+    isDesktopApp() {
+      return process.env.IS_ELECTRON === true || process.env.IS_TAURI === true;
+    },
   },
   mounted() {
     this.setupMediaControls();
     window.addEventListener('keydown', this.handleKeydown);
+    this.refreshDesktopLyricState();
+    // 托盘开关桌面歌词时同步按钮高亮
+    this.desktopLyricPoll = setInterval(this.refreshDesktopLyricState, 1500);
   },
   beforeDestroy() {
     window.removeEventListener('keydown', this.handleKeydown);
+    if (this.desktopLyricPoll) {
+      clearInterval(this.desktopLyricPoll);
+      this.desktopLyricPoll = null;
+    }
   },
   methods: {
     ...mapMutations(['toggleLyrics']),
     ...mapActions(['showToast', 'likeATrack']),
+    getIpc() {
+      try {
+        return window.require && window.require('electron')?.ipcRenderer;
+      } catch (e) {
+        return null;
+      }
+    },
+    refreshDesktopLyricState() {
+      if (!this.isDesktopApp) return;
+      const ipc = this.getIpc();
+      if (!ipc?.invoke) return;
+      ipc
+        .invoke('osdIsOpen')
+        .then(on => {
+          this.desktopLyricOn = on === true;
+        })
+        .catch(() => {});
+    },
+    toggleDesktopLyric() {
+      if (!this.isDesktopApp) return;
+      const ipc = this.getIpc();
+      if (!ipc?.send) return;
+      // 乐观更新，避免等托盘/窗口回调
+      this.desktopLyricOn = !this.desktopLyricOn;
+      ipc.send('osdToggle');
+      // 稍后与 Rust 真实状态对齐
+      setTimeout(this.refreshDesktopLyricState, 300);
+    },
     handleClick(event) {
       if (event.target == this.mouseDownTarget) {
         this.toggleLyrics();

@@ -207,7 +207,8 @@ export default class {
   set progress(value) {
     if (this._howler) {
       this._howler.seek(value);
-      if (isCreateMpris) {
+      // Tauri 桌面歌词依赖 seeked 即时校准进度（Linux mpris 同理）
+      if (isCreateMpris || process.env.IS_TAURI) {
         ipcRenderer?.send('seeked', this._howler.seek());
       }
     }
@@ -871,7 +872,9 @@ export default class {
     }
   }
   seek(time = null, sendMpris = true) {
-    if (isCreateMpris && sendMpris && time) {
+    // Tauri 桌面歌词依赖 seeked 即时校准进度（Linux mpris 同理）；
+    // 判 null 而非 truthy：seek(0) 也应发送，seek(null) 为读取用法不发
+    if ((isCreateMpris || process.env.IS_TAURI) && sendMpris && time !== null) {
       ipcRenderer?.send('seeked', time);
     }
     if (time !== null) {

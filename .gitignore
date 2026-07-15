@@ -16,6 +16,7 @@ pnpm-debug.log*
 # Editor directories and files
 .idea
 .vscode
+.vs/
 *.suo
 *.ntvs*
 *.njsproj
@@ -35,6 +36,7 @@ src-tauri/target/
 # Local package/tool caches
 .pnpm-store/
 .omc/
+.tmp/
 
 # Local Netlify folder
 .netlify

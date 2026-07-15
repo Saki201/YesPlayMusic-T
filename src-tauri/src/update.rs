@@ -23,6 +23,8 @@ pub fn check(app: &AppHandle) {
         let Ok(resp) = reqwest::Client::new()
             .get(LATEST_API)
             .header("User-Agent", "YesPlayMusic-T")
+            // GitHub 不可达时避免任务无限挂起
+            .timeout(std::time::Duration::from_secs(15))
             .send()
             .await
         else {

@@ -188,24 +188,29 @@ if (process.env.IS_TAURI) {
     }
   });
 
-  // 每秒向 Rust 端推送播放状态，供 127.0.0.1:27232/player 对外接口使用
+  // 向 Rust 端推送播放状态，供 127.0.0.1:27232/player 与桌面歌词使用
   // （对应 Electron 版 background.js 通过 executeJavaScript 拉取的逻辑）
+  // 500ms：桌面歌词逐字进度插值更稳，seek 漂移更小
   setInterval(() => {
     const player = window.yesplaymusic?.player;
     if (!player) return;
     try {
+      // store 里的 _progress 本身每秒才刷新一次，取 Howler 实时位置可少一拍
+      // 延迟（桌面歌词与 /player 外部工具都受益）；playing 供桌面歌词插值判停
+      const seek = player._howler?.seek();
       tauri()
         ?.core.invoke('update_player_state', {
           state: {
             currentTrack: player._isPersonalFM
               ? player._personalFMTrack
               : player._currentTrack,
-            progress: player._progress,
+            progress: typeof seek === 'number' ? seek : player._progress,
+            playing: player._playing === true,
           },
         })
         .catch(() => {});
     } catch (e) {
       /* 播放器未就绪时静默忽略 */
     }
-  }, 1000);
+  }, 500);
 }

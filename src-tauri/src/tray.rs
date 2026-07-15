@@ -10,7 +10,7 @@ use std::sync::{
 };
 use tauri::{
     image::Image,
-    menu::{IconMenuItem, Menu, MenuEvent},
+    menu::{IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager,
 };
@@ -102,7 +102,48 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         None::<&str>,
     )?;
 
-    Menu::with_items(app, &[&play_pause, &previous, &next, &repeat, &like, &exit])
+    // 桌面歌词：开关 + 锁定（锁定后窗口点击穿透，托盘是唯一解锁入口）
+    let osd_open = crate::osd::is_open(app);
+    let osd_toggle = MenuItem::with_id(
+        app,
+        "osd",
+        if osd_open {
+            "关闭桌面歌词"
+        } else {
+            "开启桌面歌词"
+        },
+        true,
+        None::<&str>,
+    )?;
+    let osd_lock = MenuItem::with_id(
+        app,
+        "osd_lock",
+        if crate::osd::is_locked(app) {
+            "解锁桌面歌词"
+        } else {
+            "锁定桌面歌词"
+        },
+        osd_open,
+        None::<&str>,
+    )?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+
+    Menu::with_items(
+        app,
+        &[
+            &play_pause,
+            &previous,
+            &next,
+            &repeat,
+            &like,
+            &sep1,
+            &osd_toggle,
+            &osd_lock,
+            &sep2,
+            &exit,
+        ],
+    )
 }
 
 /// 根据主题取托盘图标（对照 tray.js updateIcon：auto 时跟随系统暗色 → light 图标）
@@ -144,6 +185,8 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         "next" => emit("next"),
         "repeat" => emit("repeat"),
         "like" => emit("like"),
+        "osd" => crate::osd::toggle(app),
+        "osd_lock" => crate::osd::set_locked(app, !crate::osd::is_locked(app)),
         "exit" => app.exit(0),
         _ => {}
     }
@@ -183,8 +226,15 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 取出托盘句柄的克隆再操作，绝不持锁调用 tray 方法：
+/// set_menu/set_icon/set_tooltip 从后台线程调用时会阻塞投递到主线程执行，
+/// 若此时主线程正在菜单事件回调里等 TRAY 锁（如点击桌面歌词开关），互等即死锁
+fn tray_handle() -> Option<TrayIcon> {
+    TRAY.lock().unwrap().clone()
+}
+
 pub fn set_tooltip(title: &str) {
-    if let Some(tray) = TRAY.lock().unwrap().as_ref() {
+    if let Some(tray) = tray_handle() {
         let _ = tray.set_tooltip(Some(title));
     }
 }
@@ -200,7 +250,7 @@ pub fn set_liked(app: &AppHandle, liked: bool) {
 }
 
 pub fn update_icon(app: &AppHandle) {
-    if let Some(tray) = TRAY.lock().unwrap().as_ref() {
+    if let Some(tray) = tray_handle() {
         if let Some(img) = tray_image(app) {
             let _ = tray.set_icon(Some(img));
         }
@@ -208,9 +258,14 @@ pub fn update_icon(app: &AppHandle) {
 }
 
 fn rebuild_menu(app: &AppHandle) {
-    if let Some(tray) = TRAY.lock().unwrap().as_ref() {
+    if let Some(tray) = tray_handle() {
         if let Ok(menu) = build_menu(app) {
             let _ = tray.set_menu(Some(menu));
         }
     }
+}
+
+/// 供 osd 模块在桌面歌词开关/锁定状态变化后刷新菜单文案
+pub fn rebuild(app: &AppHandle) {
+    rebuild_menu(app);
 }

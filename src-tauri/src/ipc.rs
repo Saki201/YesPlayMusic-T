@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 use crate::settings::Settings;
-use crate::{shortcuts, tray};
+use crate::{osd, shortcuts, tray};
 
 /// 记录进入全屏前窗口是否处于最大化状态，退出全屏时恢复
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
@@ -131,6 +131,10 @@ pub async fn ipc_send(
         "updateTrayPlayState" => {
             if let Some(playing) = args.first().and_then(|v| v.as_bool()) {
                 tray::set_playing(&app, playing);
+                // 播放/暂停即时同步到桌面歌词，不等 1s 周期推送
+                if app.get_webview_window("lyrics").is_some() {
+                    let _ = app.emit_to("lyrics", "osd-playing", playing);
+                }
             }
         }
         "updateTrayLikeState" => {
@@ -214,8 +218,63 @@ pub async fn ipc_send(
             }
         }
 
+        // ---- 桌面歌词（osd.rs / public/osd-lyrics.html）----
+        // Player.js 拖动进度条时发送当前秒数，转发给歌词窗口即时校准
+        "seeked" => {
+            if let Some(sec) = args.first().and_then(|v| v.as_f64()) {
+                if app.get_webview_window("lyrics").is_some() {
+                    let _ = app.emit_to("lyrics", "osd-seek", sec);
+                }
+            }
+        }
+        // 以下由歌词窗口页面调用
+        "osdLock" => {
+            let locked = args.first().and_then(|v| v.as_bool()).unwrap_or(true);
+            osd::set_locked(&app, locked);
+        }
+        "osdClose" => {
+            // 页面关闭按钮 = 关闭窗口并持久化 enabled=false（与托盘开关同一逻辑）。
+            // 加窗口存在性判断，防连点竞态下 toggle 反向重开
+            if app.get_webview_window("lyrics").is_some() {
+                osd::toggle(&app);
+            }
+        }
+        // 主界面播放条 / 托盘共用：切换桌面歌词开关
+        "osdToggle" => {
+            osd::toggle(&app);
+        }
+        // 主界面查询桌面歌词是否开启（用于按钮高亮）
+        "osdIsOpen" => {
+            return Ok(Value::Bool(osd::is_open(&app)));
+        }
+        "osdFontSize" => {
+            if let Some(px) = args.first().and_then(|v| v.as_f64()) {
+                osd::set_font_size(&app, px);
+            }
+        }
+        "osdHeight" => {
+            // 页面按字号计算所需高度自适应，宽度保持用户手动调整的值
+            if let Some(h) = args.first().and_then(|v| v.as_f64()) {
+                if let Some(win) = app.get_webview_window("lyrics") {
+                    if let (Ok(size), Ok(scale)) = (win.inner_size(), win.scale_factor()) {
+                        let w = size.width as f64 / scale;
+                        let _ = win.set_size(tauri::LogicalSize::new(w, h));
+                    }
+                }
+            }
+        }
+        "osdGetConfig" => {
+            return Ok(osd::config(&app));
+        }
+        // 桌面歌词外观：颜色模式 / 自定义色 / 逐字开关
+        "osdUpdateConfig" => {
+            if let Some(patch) = args.first() {
+                osd::update_config(&app, patch);
+            }
+        }
+
         // ---- Linux mpris / macOS 专用，Windows 版 no-op ----
-        "player" | "seeked" | "metadata" | "sendLyrics" | "playerCurrentTrackTime"
+        "player" | "metadata" | "sendLyrics" | "playerCurrentTrackTime"
         | "switchRepeatMode" | "switchShuffle" => {}
 
         other => {
@@ -254,8 +313,12 @@ pub fn log_error(app: AppHandle, message: String) {
     }
 }
 
-/// 前端每秒推送播放状态，缓存给 /player 对外接口
+/// 前端每秒推送播放状态，缓存给 /player 对外接口；
+/// 桌面歌词窗口开着时顺带以 osd-state 事件转发（页面据此插值进度、检测切歌）
 #[tauri::command]
-pub fn update_player_state(state: Value) {
+pub fn update_player_state(app: AppHandle, state: Value) {
+    if app.get_webview_window("lyrics").is_some() {
+        let _ = app.emit_to("lyrics", "osd-state", &state);
+    }
     *crate::server::PLAYER_STATE.lock().unwrap() = state;
 }
