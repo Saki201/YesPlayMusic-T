@@ -20,6 +20,17 @@ const PLAY_PAUSE_FADE_DURATION = 200;
 
 const INDEX_IN_PLAY_NEXT = -1;
 
+/** ytdl 可执行文件仅允许 PATH 中的 basename，拒绝路径/参数注入 */
+function sanitizeYtDlExe(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s) return null;
+  if (/[\\/]|\.\.|\s|["'|&;]/.test(s) || /^[a-zA-Z]:/.test(s)) return null;
+  const base = s.replace(/\.exe$/i, '').toLowerCase();
+  const allowed = ['yt-dlp', 'youtube-dl', 'yt-dlp_x86', 'yt-dlp_min'];
+  return allowed.includes(base) ? s : null;
+}
+
 /**
  * @readonly
  * @enum {string}
@@ -382,9 +393,8 @@ export default class {
     const source = URL.createObjectURL(new Blob([data]));
 
     // Clean up the previous object URLs since we've created a new one.
-    // Revoke object URLs can release the memory taken by a Blob,
-    // which occupied a large proportion of memory.
-    for (const url in this.createdBlobRecords) {
+    // for...of 遍历数组元素（blob URL），for...in 只会得到索引字符串导致泄漏
+    for (const url of this.createdBlobRecords) {
       URL.revokeObjectURL(url);
     }
 
@@ -459,7 +469,8 @@ export default class {
         config: {
           'joox:cookie': store.state.settings.unmJooxCookie || null,
           'qq:cookie': store.state.settings.unmQQCookie || null,
-          'ytdl:exe': store.state.settings.unmYtDlExe || null,
+          // 仅 basename 白名单；完整校验在 Rust unm::sanitize_ytdl_exe
+          'ytdl:exe': sanitizeYtDlExe(store.state.settings.unmYtDlExe) || null,
         },
       }
     );

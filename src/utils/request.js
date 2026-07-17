@@ -38,18 +38,22 @@ service.interceptors.request.use(function (config) {
     config.params.realIP = '211.161.244.70';
   }
 
-  // Force real_ip
-  const enableRealIP = JSON.parse(
-    localStorage.getItem('settings')
-  ).enableRealIP;
-  const realIP = JSON.parse(localStorage.getItem('settings')).realIP;
+  // Force real_ip（settings 损坏时不阻断请求）
+  let settings = {};
+  try {
+    settings = JSON.parse(localStorage.getItem('settings') || '{}') || {};
+  } catch (e) {
+    settings = {};
+  }
+  const enableRealIP = settings.enableRealIP;
+  const realIP = settings.realIP;
   if (process.env.VUE_APP_REAL_IP) {
     config.params.realIP = process.env.VUE_APP_REAL_IP;
   } else if (enableRealIP) {
     config.params.realIP = realIP;
   }
 
-  const proxy = JSON.parse(localStorage.getItem('settings')).proxyConfig;
+  const proxy = settings.proxyConfig || {};
   if (['HTTP', 'HTTPS'].includes(proxy.protocol)) {
     config.params.proxy = `${proxy.protocol}://${proxy.server}:${proxy.port}`;
   }
@@ -93,6 +97,9 @@ service.interceptors.response.use(
         router.push({ name: 'login' });
       }
     }
+
+    // 必须 reject，否则调用方 .then 会把失败当成功（res === undefined）
+    return Promise.reject(error);
   }
 );
 

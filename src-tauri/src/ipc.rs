@@ -211,10 +211,18 @@ pub async fn ipc_send(
         }
 
         // ---- 外部链接（对照 background.js new-window → shell.openExternal）----
+        // 仅允许 http/https，拒绝 file://、ms-msdt: 等危险协议
         "openExternal" => {
             if let Some(url) = args.first().and_then(|v| v.as_str()) {
-                use tauri_plugin_opener::OpenerExt;
-                let _ = app.opener().open_url(url, None::<&str>);
+                if let Ok(parsed) = url::Url::parse(url) {
+                    if matches!(parsed.scheme(), "http" | "https") {
+                        use tauri_plugin_opener::OpenerExt;
+                        let _ = app.opener().open_url(url, None::<&str>);
+                    } else {
+                        #[cfg(debug_assertions)]
+                        eprintln!("[ipc] openExternal 拒绝非 http(s) URL: {url}");
+                    }
+                }
             }
         }
 

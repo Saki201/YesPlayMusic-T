@@ -1,6 +1,6 @@
 [package]
 name = "yesplaymusic-t"
-version = "1.1.4"
+version = "1.1.5"
 description = "YesPlayMusic 的 Windows Tauri 重构版"
 authors = ["qier222"]
 edition = "2021"
@@ -28,6 +28,7 @@ ncm-api-rs = { version = "0.1", features = ["server"] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+url = "2"
 
 # UnblockNeteaseMusic 解灰（与原 @unblockneteasemusic/rust-napi@0.4 同源同版本）
 unm_engine = "0.4"

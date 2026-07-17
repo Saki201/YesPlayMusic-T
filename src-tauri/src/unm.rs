@@ -126,11 +126,24 @@ fn build_context(js: &Value) -> Context {
     };
 
     // config：{'joox:cookie', 'qq:cookie', 'ytdl:exe'}，过滤 null 值
+    // ytdl:exe 只允许 basename 白名单，禁止任意路径（防任意进程执行）
     if let Some(Value::Object(config)) = js.get("config") {
         let mut builder = ConfigManagerBuilder::new();
         for (key, value) in config {
             if let Some(v) = value.as_str() {
-                if !v.is_empty() {
+                if v.is_empty() {
+                    continue;
+                }
+                if key == "ytdl:exe" {
+                    match sanitize_ytdl_exe(v) {
+                        Some(safe) => {
+                            builder.set(key.clone(), safe);
+                        }
+                        None => {
+                            eprintln!("[unm] 拒绝不安全的 ytdl:exe: {v}");
+                        }
+                    }
+                } else {
                     builder.set(key.clone(), v.to_string());
                 }
             }
@@ -139,6 +152,38 @@ fn build_context(js: &Value) -> Context {
     }
 
     ctx
+}
+
+/// 仅允许 PATH 中的 yt-dlp / youtube-dl 等 basename，拒绝绝对路径与参数注入
+fn sanitize_ytdl_exe(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    // 拒绝路径分隔符、盘符、空格后的额外参数
+    if s.contains('/')
+        || s.contains('\\')
+        || s.contains("..")
+        || s.contains(|c: char| c.is_whitespace())
+        || s.contains('"')
+        || s.contains('\'')
+        || s.contains('|')
+        || s.contains(';')
+        || s.contains('&')
+        || (s.len() >= 2 && s.as_bytes()[1] == b':')
+    {
+        return None;
+    }
+    let name = s.to_ascii_lowercase();
+    // 去掉可选 .exe 后缀再比对
+    let base = name.strip_suffix(".exe").unwrap_or(&name);
+    const ALLOWED: &[&str] = &["yt-dlp", "youtube-dl", "yt-dlp_x86", "yt-dlp_min"];
+    if ALLOWED.contains(&base) {
+        // Windows 上保留用户写的 .exe（若有），否则原样返回 basename
+        Some(s.to_string())
+    } else {
+        None
+    }
 }
 
 /// bilivideo 音频需带 Referer 拉取后转 base64（对照 getBiliVideoFile）
