@@ -1,11 +1,10 @@
 # YesPlayMusic-T Tauri 版（Windows）
 
-YesPlayMusic-T 是 Electron → Tauri 2 重构的 Windows 桌面版。Electron 代码原样保留（双轨并存），
-本文档只覆盖 Tauri 相关内容。
+YesPlayMusic-T 是面向 Windows 10/11 的 Tauri 2 + Vue 3.5 + Vite 6 桌面重构版，本文档涵盖 Tauri 端架构、原生集成与桌面歌词设计。
 
 ## 环境要求
 
-- Node.js >= 18（已升级至 Vite 6 + Vue 3，不再需要 `--openssl-legacy-provider`）
+- Node.js >= 18（已升级至 Vite 6 + Vue 3.5，不再需要 `--openssl-legacy-provider`）
 - pnpm
 - Rust stable（MSVC 工具链）+ Visual Studio C++ 构建工具
 - WebView2 Runtime（Windows 11 自带）
@@ -14,36 +13,41 @@ YesPlayMusic-T 是 Electron → Tauri 2 重构的 Windows 桌面版。Electron �
 
 ```bash
 pnpm tauri:install          # 按锁文件安装前端构建依赖
-pnpm tauri:dev              # 开发模式（自动起 Vue dev server + Rust 编译 + 打开窗口）
+pnpm tauri:dev              # 开发模式（自动起 Vite dev server + Rust 编译 + 打开窗口）
 pnpm tauri:build            # 产出 NSIS 安装包（src-tauri/target/release/bundle/nsis/）
+pnpm lint                   # ESLint 前端检查
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 开发端口读取 Tauri 配置，API 默认使用同源 `/api`。`.env` 可按需配置，`dist/` 由打包命令生成。
 
 ## 架构
 
-1:1 复刻 Electron 版拓扑，前端代码几乎零改动：
+本地服务全部同源承载在 `127.0.0.1:27232`：
 
-| Electron 版 | Tauri 版 |
+| 原 Electron 实现 | Tauri 2 当前实现 |
 |---|---|
-| `@neteaseapireborn/api`（Node，端口 10754） | `ncm-api-rs` crate（Rust 原生，挂在 axum `/api` 下） |
-| Express（27232：静态 + /api 代理 + /player） | axum（27232：rust-embed 静态 + /api + /player） |
-| 窗口加载 `http://localhost:27232` | 同（同源 Cookie 行为完全一致） |
-| `ipcRenderer`（34 处调用） | `src/utils/tauriBridge.js` 垫片（`window.require` 兼容层），前端零改动 |
+| `@neteaseapireborn/api`（Node，端口 10754） | `ncm-api-rs` crate（Rust 原生，挂在 axum `/api` 下，支持 `/api/song/url/v1`） |
+| Express（27232：静态 + /api 代理 + /player） | axum（27232：`rust-embed` 静态 + `/api` + `/local/*` + `/audio-proxy` + `/player`） |
+| 窗口加载 `http://localhost:27232` | 同源加载 `http://127.0.0.1:27232`（Cookie 行为一致） |
+| `ipcRenderer` | `src/utils/tauriBridge.js` 桥接至 `src-tauri/src/ipc.rs` |
 | `@unblockneteasemusic/rust-napi` | 底层 `unm_engine` 系列 crate 直接集成 |
 | electron-store | `%APPDATA%/com.qier222.yesplaymusic-t/settings.json` |
-| electron-updater + 弹窗开 Releases 页 | GitHub API 查版本 + 弹窗开 Releases 页（无需签名设施） |
+| electron-updater + 弹窗开 Releases 页 | GitHub API 查版本 + 弹窗开 Releases 页 |
 
 关键文件：
 
 - `src-tauri/src/lib.rs` —— 应用入口：窗口、插件、托盘、快捷键、更新检查
-- `src-tauri/src/server.rs` —— 本地 27232 服务
-- `src-tauri/src/ipc.rs` —— 所有 ipcRenderer channel 的分发中心
-- `src-tauri/src/osd.rs` —— 桌面歌词窗口（Tauri 版新增，见下节）
-- `src-tauri/src/unm.rs` —— 解灰（默认音源 ytdl/bilibili/pyncm/kugou）
-- `src/utils/tauriBridge.js` —— 前端桥（必须保持为 main.js 第一个 import）
-- `public/osd-lyrics.html` —— 桌面歌词页面（随 public/ 进 dist，由本地服务托管）
-- `vite.config.mjs` —— `TAURI_BUILD=1` 时注入 `IS_ELECTRON/IS_TAURI/process.platform` 编译期常量与开发代理
+- `src-tauri/src/server.rs` —— 本地 27232 服务（静态资源、`/api`、`/local/audio`、`/local/cover`、`/audio-proxy`、`/lastfm/callback`、`/player`）
+- `src-tauri/src/ipc.rs` —— 前端 IPC 分发中心（含异步播放状态同步）
+- `src-tauri/src/osd.rs` —— 桌面歌词窗口（事件驱动 `osdStateChanged`）
+- `src-tauri/src/local_music.rs` —— 本地音乐扫描与 `lofty` 元信息/内嵌封面解析
+- `src-tauri/src/smtc.rs` —— Windows 原生 SMTC 媒体控制（`souvlaki`）
+- `src-tauri/src/taskbar.rs` —— Win32 任务栏缩略图切歌按钮、实时播放进度条与 Win11 云母去重影子类化
+- `src-tauri/src/unm.rs` —— 解灰（默认音源 `ytdl / bilibili / pyncm / kugou`）
+- `src/utils/tauriBridge.js` —— 前端桥（必须保持为 `main.js` 第一个 import）
+- `public/osd-lyrics.html` —— 桌面歌词页面（随 `public/` 进 `dist`，由本地服务托管）
+- `vite.config.mjs` —— `TAURI_BUILD=1` 时注入 `IS_ELECTRON / IS_TAURI / process.platform` 编译期常量与开发代理
 
 ## 桌面歌词（Tauri 版新增）
 

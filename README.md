@@ -1,69 +1,85 @@
 # YesPlayMusic-T
 
-YesPlayMusic-T 是面向 Windows 的 YesPlayMusic 重构版。项目保留原有 Vue 2 前端体验，将桌面运行时从 Electron 迁移到 Tauri 2，并补齐当前重构目标中的评论面板、音质切换、Windows 托盘、全局快捷键和本地播放状态接口。
+YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌面运行时从 Electron 全面迁移至 **Tauri 2 + Rust + WebView2**，前端框架升级至 **Vue 3.5 + Vite 6**，在保留简洁高颜值体验的同时，大幅降低体积与内存占用，并补齐了真无损/Hi-Res 音质链路、下一首预加载、本地音乐、10 段均衡器、Windows 原生 SMTC 与任务栏控制、桌面歌词、Win11 云母材质等桌面端特性。
 
-本仓库当前目标只保证 Windows 端可用。macOS Touch Bar、dock、Linux MPRIS/osdlyrics 等旧 Electron 跨平台能力不属于当前发布范围。
+> 安装包下载：[GitHub Releases (Latest)](https://github.com/Saki201/YesPlayMusic-T/releases/latest)
+>
+> 本仓库当前专注 Windows 10/11 x64 桌面体验；macOS Touch Bar / Dock、Linux MPRIS / osdlyrics 等旧跨平台特性不在当前发布范围内。
 
 ## 项目状态
 
-- 桌面端主线：Tauri 2 + Rust + WebView2
-- 前端主线：Vue 2 + Vue CLI 4 / Webpack 4
-- 包管理器：pnpm
-- 目标平台：Windows 10/11 x64
-- 安装包格式：NSIS
+- **当前版本**：`v1.2.2`
+- **桌面端主线**：Tauri 2 + Rust（axum + `ncm-api-rs`）+ WebView2
+- **前端主线**：Vue 3.5 + Vite 6 + Vuex 4 + Vue Router 4 + Vue I18n 9
+- **包管理器**：pnpm（Node.js >= 18）
+- **目标平台**：Windows 10 / 11 x64
+- **安装包格式**：NSIS（`YesPlayMusic-T_*_x64-setup.exe`）
 
-Electron 代码仍保留在仓库中，主要用于对照迁移和保留旧实现参考。当前 Windows 桌面发布应优先使用 Tauri 命令。
+## 功能亮点
 
-## 功能范围
+### 播放、音质与预加载
 
-- 网易云账号登录：扫码、手机、邮箱登录
-- 播放器基础能力：播放、暂停、上一首、下一首、播放队列、私人 FM
-- 歌词页：歌词显示、翻译、罗马音、背景色提取、全屏歌词
-- 评论面板：歌曲评论、排序、楼层回复、点赞、发送和回复评论
-- 音质切换：128K、192K、320K、FLAC、Hi-Res，并在切换后刷新当前歌曲音源缓存
-- 解灰：集成 UnblockNeteaseMusic Rust 引擎，默认音源为 ytdl、bilibili、pyncm、kugou
-- 桌面能力：自绘 Windows 标题栏、系统托盘、全局快捷键、关闭到托盘、Discord Rich Presence
-- 本地接口：`127.0.0.1:27232/player` 提供当前播放状态
+- **真无损 / Hi-Res 音质链路**：接入标准 `/api/song/url/v1`（映射 `standard / higher / exhigh / lossless / hires`），接口异常或无可用链接时自动回退旧 `/song/url`
+- **真实音质胶囊与悬浮码率**：底栏与歌词页严格按服务端返回的 `level + type` 显示 `Hi-Res / FLAC / 320K / 192K / 128K`，鼠标悬浮直接显示真实音源、格式与码率（如 `网易云 · FLAC · 968 kbps`）
+- **自动容错降级与缓存校验**：播放出现 `code 4 / code 3` 时自动清理坏缓存重拉、按 `hires → lossless → exhigh (320K)` 逐档降级并回退 UNM 解灰源；缓存写入前校验 HTTP `Content-Type` 与音频文件头魔数并保存真实 MIME，构造 `Blob` 显式携带 `type`
+- **下一首预加载**：当前曲目播放稳定后（播满 8 秒或剩余 ≤ 30 秒）静默预热下一首详情、封面、歌词与待命播放实例，切歌零等待（即使关闭「自动缓存歌曲」也生效，可在设置页随时开关）
+- **流畅进度控制**：自研轻量滑块 `VueSlider`，同步进度写入与异步 `Range` seek 宽限保护，播放态与暂停态拖动均即时跳转无回弹
+- **10 段 Web Audio 均衡器（EQ）**：支持 31Hz ~ 16kHz 十段频谱调节与多种预设，开启时通过同源 `/audio-proxy` 绕过外部 CDN CORS 限制，关闭时直通零开销
+- **更多播放增强**：切歌交叉淡入淡出（Crossfade）、睡眠定时器（倒计时 / 播完本首暂停或退出）、侧滑播放队列抽屉、私人 FM、本地音乐扫描与播放
+
+### 歌词、评论与账号
+
+- **账号与听歌打卡**：支持扫码、手机、邮箱登录与登录态自动刷新；登录播放网易云曲目通过 `/api/feedback/weblog` 正常上报听歌记录，支持 Last.fm Scrobble
+- **全屏歌词与新版评论**：支持 YRC 逐字歌词、双语翻译/罗马音、动态封面取色背景与新版评论区（推荐/最热/最新排序、楼层回复、点赞、评论与回复）
+- **独立桌面歌词（OSD）**：无边框透明置顶悬浮窗，支持拖拽、缩放、字号调节、悬停切歌与鼠标点击穿透锁定
+- **解灰引擎**：内置 UnblockNeteaseMusic Rust 引擎（默认 `ytdl / bilibili / pyncm / kugou`）
+
+### Windows 原生集成与性能
+
+- **Windows 原生能力**：自绘无边框标题栏、Win11 云母（Mica）/ 亚克力（Acrylic）背景材质（已消除原生幽灵标题栏按钮重影）、Windows SMTC 媒体中心集成、任务栏缩略图切歌按钮与实时播放进度条、系统托盘与全局快捷键、Discord Rich Presence
+- **流畅度优化**：「首页 / 发现 / 音乐库」三层独立 GPU 预热面板实现零卡顿快切；Rust 端托盘、任务栏进度、SMTC 与桌面歌词全面事件驱动化；`Cargo.toml` 启用多线程 `lto = "thin"`
+- **本地状态接口**：`127.0.0.1:27232/player` 对外提供当前播放状态 JSON
 
 ## 架构概览
 
-Tauri 版尽量复刻旧 Electron 版拓扑，让前端改动保持可控：
+Tauri 版复刻并增强了原桌面拓扑，让所有接口与静态资源同源运行在 `127.0.0.1:27232`：
 
-| 职责 | Electron 旧实现 | Tauri 当前实现 |
-|---|---|---|
-| 桌面窗口 | Electron `BrowserWindow` | Tauri `WebviewWindow` |
-| 本地静态服务 | Express `127.0.0.1:27232` | axum `127.0.0.1:27232` |
-| 网易云 API | `@neteaseapireborn/api` Node 服务 | `ncm-api-rs` Rust 服务 |
-| 前端 IPC | `window.require('electron').ipcRenderer` | `src/utils/tauriBridge.js` 兼容层 |
-| 设置持久化 | `electron-store` | `%APPDATA%/com.qier222.yesplaymusic-t/settings.json` |
-| 解灰 | `@unblockneteasemusic/rust-napi` | `unm_engine` 系列 Rust crate |
-| 更新检查 | `electron-updater` | GitHub Releases 检查并打开下载页 |
+| 职责 | 实现方式 |
+|---|---|
+| 桌面窗口 | Tauri 2 `WebviewWindow`（Win11 支持 Mica / Acrylic） |
+| 本地静态与媒体服务 | `axum` `127.0.0.1:27232`（`rust-embed` 前端资源 + `/local/audio` + `/audio-proxy` + `/player`） |
+| 网易云 API | `ncm-api-rs` Rust 原生服务，挂载于 `/api/*` |
+| 前端 IPC 兼容层 | `src/utils/tauriBridge.js` 桥接至 `src-tauri/src/ipc.rs` |
+| 本地音乐与系统媒体 | `lofty` 标签/封面解析、`souvlaki` SMTC、Win32 `ITaskbarList3` 任务栏按钮与进度 |
+| 解灰引擎 | `unm_engine` 系列 Rust crate（`ytdl / bilibili / pyncm / kugou`） |
+| 设置持久化 | `%APPDATA%/com.qier222.yesplaymusic-t/settings.json` |
+| 更新检查 | 检查 GitHub Releases 最新版本并跳转下载页 |
 
 关键文件：
 
-- `src/main.js`：前端入口，必须最先加载 `src/utils/tauriBridge.js`
-- `src/utils/tauriBridge.js`：Tauri 下的 Electron IPC 兼容层
-- `src/utils/Player.js`：播放器核心、音源选择、缓存、解灰、Discord 状态
-- `src/views/lyrics.vue`：歌词页、评论面板、音质切换入口
-- `src-tauri/src/lib.rs`：Tauri 应用入口、窗口、托盘、快捷键、更新检查
-- `src-tauri/src/server.rs`：本地 HTTP 服务、静态资源、网易云 API、`/player`
-- `src-tauri/src/ipc.rs`：前端 IPC channel 分发中心
-- `src-tauri/src/unm.rs`：UnblockNeteaseMusic Rust 集成
+- `vite.config.mjs`：Vite 6 配置，`TAURI_BUILD=1` 注入桌面编译常量与开发代理
+- `src/main.js`：前端入口（最先加载 `src/utils/tauriBridge.js`）
+- `src/utils/Player.js`：播放器核心、音质降级、下一首预加载、Crossfade、EQ 挂载与进度同步
+- `src/utils/audioFormat.js`：音质档位映射、音频魔数/MIME 校验与真实胶囊格式化
+- `src/utils/audioEngine.js`：10 段 Web Audio 均衡器引擎
+- `src/components/VueSlider.vue`：轻量无回弹进度/音量滑块组件
+- `src/views/lyrics.vue`：全屏歌词（含 YRC）、评论面板与音质切换
+- `src-tauri/src/lib.rs`：Tauri 入口、窗口、托盘、全局快捷键与自动更新检查
+- `src-tauri/src/server.rs`：本地 27232 服务（静态资源、`/api`、`/local/*`、`/audio-proxy`、`/player`）
+- `src-tauri/src/local_music.rs` / `smtc.rs` / `taskbar.rs` / `osd.rs`：本地音乐、SMTC、任务栏与桌面歌词
 
 ## 环境要求
 
-- Windows 10/11
-- Node.js 16 或兼容旧 Vue CLI 4 工具链的 Node 版本
-- pnpm
-- Rust stable MSVC 工具链
+- Windows 10 / 11 x64
+- Node.js >= 18
+- pnpm（推荐 10.x）
+- Rust stable（`x86_64-pc-windows-msvc` 工具链）
 - Visual Studio C++ Build Tools
-- WebView2 Runtime
+- WebView2 Runtime（Windows 11 默认自带）
 
-Windows 11 通常已自带 WebView2 Runtime。构建 NSIS 安装包需要完整 Rust/MSVC 编译环境。
+## 开发与构建命令
 
-## 开发命令
-
-安装 Tauri 开发依赖
+安装前端依赖（按锁文件）：
 
 ```bash
 pnpm tauri:install
@@ -75,7 +91,14 @@ pnpm tauri:install
 pnpm tauri:dev
 ```
 
-构建 Windows 安装包：
+运行前端代码检查与 Rust 单元测试：
+
+```bash
+pnpm lint
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+```
+
+构建 Windows 正式版与 NSIS 安装包：
 
 ```bash
 pnpm tauri:build
@@ -84,22 +107,17 @@ pnpm tauri:build
 构建产物位置：
 
 ```text
-src-tauri/target/release/bundle/nsis/
+src-tauri/target/release/yesplaymusic-t.exe
+src-tauri/target/release/bundle/nsis/YesPlayMusic-T_*_x64-setup.exe
 ```
 
-仅启动 Web 前端：
+仅启动 Web 前端开发服务器：
 
 ```bash
-pnpm serve
+pnpm dev
 ```
 
-运行旧 Electron 开发版：
-
-```bash
-pnpm electron:serve
-```
-
-Electron 相关命令仍可用于对照旧行为，但不是当前 Windows 重构版的主发布路径。
+更多 Tauri 桌面端架构与桌面歌词细节可参阅 [README-TAURI.md](README-TAURI.md)。
 
 ## 配置说明
 
@@ -108,54 +126,34 @@ Electron 相关命令仍可用于对照旧行为，但不是当前 Windows 重�
 ```text
 VUE_APP_NETEASE_API_URL=/api
 VUE_APP_ELECTRON_API_URL=/api
-VUE_APP_ELECTRON_API_URL_DEV=http://127.0.0.1:10754
+VUE_APP_ELECTRON_API_URL_DEV=/api
 VUE_APP_LASTFM_API_KEY=...
 VUE_APP_LASTFM_API_SHARED_SECRET=...
 DEV_SERVER_PORT=20201
 ```
 
-Tauri 开发和构建命令会设置 `TAURI_BUILD=1`，并通过 `vue.config.js` 注入：
+Tauri 开发与构建命令会设置 `TAURI_BUILD=1`，由 `vite.config.mjs` 自动注入桌面编译常量，前端桌面能力统一通过 `src/utils/tauriBridge.js` 转发至 Tauri IPC。
 
-- `process.env.IS_ELECTRON = true`
-- `process.env.IS_TAURI = true`
-- `process.platform = "win32"`
+## 已知差异与说明
 
-这样前端会复用旧 Electron 桌面代码路径，再由 `tauriBridge.js` 转发到 Tauri IPC。
-
-## 已知差异
-
-- 只保证 Windows 端可用；macOS/Linux 专属能力不迁移。
-- Last.fm 授权会走系统浏览器，旧 Electron 子窗口回调流程不可用。
-- WebView2 媒体流量代理需要重启应用后生效；API 请求代理会随请求参数即时生效。
-- 默认解灰源为 ytdl、bilibili、pyncm、kugou；ytdl 需要系统安装 `yt-dlp`。
-- Tauri 生产窗口依赖本地 `127.0.0.1:27232` 服务。端口绑定失败时应用会中止启动，避免加载到其他本地进程页面。
-
-## 发布前验证清单
-
-Windows 版发布前至少验证：
-
-- 安装包可安装、启动、卸载
-- 扫码登录和登录态刷新正常
-- 播放、暂停、切歌、进度拖动正常
-- 歌词页、评论面板、评论发送/回复/点赞正常
-- 音质切换后当前歌曲音源刷新正常
-- 解灰可用，bilibili/ytdl 等来源失败时能回退
-- 托盘菜单、关闭到托盘、全局快捷键正常
-- 代理设置、缓存清理、`/player` 本地接口正常
-- `cargo test` 通过
+- 仅保证 Windows 10/11 端可用；macOS / Linux 专属特性未迁移。
+- Last.fm 授权走系统浏览器并通过本地 `127.0.0.1:27232/lastfm/callback` 回调回主窗口。
+- API 请求代理即时生效；WebView2 媒体流量代理修改后需重启应用生效。
+- 默认解灰源为 `ytdl / bilibili / pyncm / kugou`，其中 `ytdl` 需本机已安装 `yt-dlp`。
+- Tauri 生产窗口依赖本地 `127.0.0.1:27232` 服务，若端口已被其他程序占用，应用会安全中止启动。
 
 ## 目录结构
 
 ```text
-src/                    Vue 2 前端源码
-src/api/                网易云 API 调用封装
-src/components/         通用 UI 组件
-src/electron/           旧 Electron 主进程/桌面能力实现
-src/store/              Vuex 状态和本地持久化
-src/utils/              播放器、请求、缓存、Tauri 桥接等工具
-src/views/              页面视图
-src-tauri/              Tauri 2 Windows 桌面端
-public/                 静态资源
+src/                    Vue 3 前端源码
+src/api/                网易云 API 调用封装（含 /song/url/v1）
+src/components/         通用 UI 组件（Player、VueSlider、PlayQueueDrawer 等）
+src/store/              Vuex 4 状态与本地持久化
+src/utils/              播放器、音质/MIME 校验、EQ 引擎、缓存与 Tauri 桥接
+src/views/              页面视图（首页、发现、音乐库、歌词/评论、设置等）
+src-tauri/              Tauri 2 Windows 桌面端与 Rust 本地服务
+public/                 静态资源（含桌面歌词页 osd-lyrics.html）
+scripts/                辅助构建脚本（任务栏图标生成等）
 images/                 README 截图资源
 ```
 
@@ -163,7 +161,7 @@ images/                 README 截图资源
 
 本项目基于 YesPlayMusic 重构，仅供个人学习研究使用，禁止用于商业及非法用途。
 
-原项目和 API 生态：
+原项目与相关开源生态：
 
 - YesPlayMusic: https://github.com/qier222/YesPlayMusic
 - NeteaseCloudMusicApi: https://github.com/Binaryify/NeteaseCloudMusicApi
