@@ -81,8 +81,9 @@ export default {
   .title {
     padding: 8px 12px;
     font-size: 12px;
-    font-family: 'Segoe UI', 'Malgun Gothic', 'Yu Gothic UI',
-      'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+    font-family:
+      'Segoe UI', 'Malgun Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI',
+      'Microsoft YaHei', sans-serif;
   }
   .controls {
     height: 32px;

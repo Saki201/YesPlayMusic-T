@@ -13,12 +13,14 @@
       body {
         width: 100%;
         height: 100%;
-        background: rgba(255, 255, 255, 0.004);
+        background: transparent;
         overflow: hidden;
         font-family: 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
         user-select: none;
         -webkit-user-select: none;
         cursor: default;
+        /* 禁止字体平滑在合成时抖动 */
+        -webkit-font-smoothing: antialiased;
       }
       #root {
         position: relative;
@@ -32,10 +34,9 @@
         padding: 38px 18px 12px;
         border-radius: 12px;
         cursor: move;
+        background: transparent;
       }
-      #root:hover {
-        background: rgba(16, 16, 20, 0.38);
-      }
+      /* 不在整窗铺半透明底（叠主窗口 WebView 时 DWM 会闪）；仅文字区用稳定底板 */
       #controls {
         position: absolute;
         top: 4px;
@@ -119,21 +120,6 @@
         overflow: hidden;
         white-space: nowrap;
         text-align: center;
-        /* 两侧淡出 */
-        -webkit-mask-image: linear-gradient(
-          90deg,
-          transparent 0,
-          #000 24px,
-          #000 calc(100% - 24px),
-          transparent 100%
-        );
-        mask-image: linear-gradient(
-          90deg,
-          transparent 0,
-          #000 24px,
-          #000 calc(100% - 24px),
-          transparent 100%
-        );
       }
       .lyric-track {
         display: inline-flex;
@@ -141,7 +127,9 @@
         justify-content: center;
         white-space: nowrap;
         max-width: none;
-        will-change: transform;
+        /* 无深色底板：桌面歌词应透明叠在桌面/窗口上 */
+        background: transparent;
+        padding: 2px 4px;
         transform: translateX(0);
       }
       .lyric-view.marquee .lyric-track {
@@ -155,13 +143,12 @@
       #tline {
         font-weight: 600;
         line-height: 1.3;
-        opacity: 0.95;
       }
       #tline.hidden {
         display: none;
       }
 
-      /* ---------- 整句模式（关闭逐字 / 无 yrc）：单节点渐变字 ---------- */
+      /* ---------- 整句模式：多色渐变字 ---------- */
       .lyric-text {
         display: inline-block;
         white-space: nowrap;
@@ -172,109 +159,95 @@
         -webkit-background-clip: text;
         background-clip: text;
         -webkit-text-fill-color: transparent;
-        /* 用 filter 描边，不叠第二层文字，避免「双影」 */
-        filter: drop-shadow(0 0 0.8px #fff) drop-shadow(0 0 0.8px #fff)
-          drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
+        /* 轻描边：不用 filter/drop-shadow，减少 DWM 闪 */
+        text-shadow: none;
+        /* 兜底：clip 失败时仍有颜色 */
+        paint-order: stroke fill;
+        -webkit-text-stroke: var(--stroke-w, 0.6px) rgba(0, 0, 0, 0.35);
       }
       .lyric-text.tlyric {
-        background-image: none;
-        color: var(--tlyric-color, #4a7cf7);
-        -webkit-text-fill-color: var(--tlyric-color, #4a7cf7);
-        filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.45));
-      }
-
-      /* ---------- 整句进度 mask（LRC 有进度开关时） ---------- */
-      .mask-wrap {
-        position: relative;
-        display: inline-block;
-        white-space: nowrap;
-      }
-      .mask-base {
-        color: rgba(255, 255, 255, 0.4);
-        text-shadow: 0 0 1px rgba(0, 0, 0, 0.4);
-        white-space: nowrap;
-      }
-      .mask-fill {
-        position: absolute;
-        left: 0;
-        top: 0;
-        white-space: nowrap;
-        color: transparent;
         background-image: var(--lyric-gradient);
-        background-size: 100% 100%;
-        background-repeat: no-repeat;
-        -webkit-background-clip: text;
-        background-clip: text;
-        -webkit-text-fill-color: transparent;
-        filter: drop-shadow(0 0 0.7px #fff);
-        -webkit-mask-image: linear-gradient(
-          90deg,
-          #000 0,
-          #000 var(--progress, 0%),
-          transparent var(--progress, 0%)
-        );
-        mask-image: linear-gradient(
-          90deg,
-          #000 0,
-          #000 var(--progress, 0%),
-          transparent var(--progress, 0%)
-        );
-        pointer-events: none;
+        opacity: 0.92;
+      }
+      .lyric-text.next-preview {
+        background-image: none;
+        color: rgba(255, 255, 255, 0.56);
+        -webkit-text-fill-color: rgba(255, 255, 255, 0.56);
+        opacity: 0.85;
+      }
+      body.align-left #root {
+        align-items: flex-start;
+      }
+      body.align-left .lyric-view {
+        text-align: left;
+      }
+      body.align-left .lyric-track {
+        justify-content: flex-start;
+      }
+      body.align-right #root {
+        align-items: flex-end;
+      }
+      body.align-right .lyric-view {
+        text-align: right;
+      }
+      body.align-right .lyric-track {
+        justify-content: flex-end;
       }
 
-      /* ---------- 逐字模式（HyperLyric 风格：整行扫光，不用 per-word .done 切换） ----------
-         结构：
-           #line-track.words-mode
-             .words-base  整句半透明底
-             .words-hl    整句渐变高亮，用 clip-path 按 highlightWidth 裁剪
-         高亮边缘带软过渡，避免字与字之间「啪」地切色 */
+      /* ---------- 逐字/整句进度：底字 + 渐变高亮裁剪 ---------- */
+      .mask-wrap,
       .words-mode {
         position: relative;
         display: inline-block;
         white-space: nowrap;
+        text-align: left;
       }
-      .words-base,
-      .words-hl {
-        white-space: nowrap;
-        font-weight: inherit;
-        font-size: inherit;
-        line-height: inherit;
-        letter-spacing: inherit;
-      }
+      .mask-base,
       .words-base {
-        color: rgba(255, 255, 255, 0.38);
-        text-shadow: 0 0 1px rgba(0, 0, 0, 0.4);
+        display: inline-block;
+        vertical-align: top;
+        line-height: inherit;
+        color: rgba(255, 255, 255, 0.45);
+        -webkit-text-fill-color: rgba(255, 255, 255, 0.45);
+        white-space: nowrap;
+        paint-order: stroke fill;
+        -webkit-text-stroke: var(--stroke-w, 0.6px) rgba(0, 0, 0, 0.32);
       }
-      .words-hl {
+      /* 高亮：overflow 裁 width + 内部渐变字 */
+      .hl-clip {
         position: absolute;
         left: 0;
         top: 0;
+        height: 100%;
+        width: 0;
+        overflow: hidden;
+        pointer-events: none;
+        white-space: nowrap;
+        text-align: left;
+      }
+      .hl-clip .hl-inner {
+        display: inline-block;
+        vertical-align: top;
+        line-height: inherit;
+        white-space: nowrap;
         color: transparent;
         background-image: var(--lyric-gradient);
-        background-size: 100% 100%;
+        /* 渐变按整行宽度铺，裁剪后从左扫过 */
+        background-size: var(--line-w, 100%) 100%;
+        background-position: 0 0;
         background-repeat: no-repeat;
         -webkit-background-clip: text;
         background-clip: text;
         -webkit-text-fill-color: transparent;
-        filter: drop-shadow(0 0 0.7px #fff) drop-shadow(0 0 0.7px #fff);
-        /* 用 clip-path 裁到高亮宽度；边缘再叠一层 soft mask */
-        clip-path: inset(0 calc(100% - var(--hl-w, 0px)) 0 0);
-        -webkit-clip-path: inset(0 calc(100% - var(--hl-w, 0px)) 0 0);
-        /* 软边：高亮前沿约 10px 淡出，消除硬切 */
-        -webkit-mask-image: linear-gradient(
-          90deg,
-          #000 0,
-          #000 calc(100% - 10px),
-          transparent 100%
-        );
-        mask-image: linear-gradient(
-          90deg,
-          #000 0,
-          #000 calc(100% - 10px),
-          transparent 100%
-        );
-        pointer-events: none;
-        will-change: clip-path;
+        paint-order: stroke fill;
+        -webkit-text-stroke: var(--stroke-w, 0.6px) rgba(0, 0, 0, 0.32);
+      }
+      .words-mode.tlyric .words-base {
+        color: rgba(255, 255, 255, 0.32);
+        -webkit-text-fill-color: rgba(255, 255, 255, 0.32);
+      }
+      .words-mode.tlyric .hl-clip .hl-inner {
+        opacity: 0.92;
       }
     </style>
   </head>
@@ -378,12 +351,18 @@
         var trackTitle = '等待播放…';
         var fontSize = 30;
         var loadSeq = 0;
+        var coverSeq = 0;
         var coverUrl = '';
         var coverColors = null;
         var colorMode = 'custom';
         var fontColor = '#2e66f0';
         var fontColor2 = '#7aa2ff';
         var showWordProgress = true;
+        var fontFamily = '';
+        var alignMode = 'center'; // left | center | right
+        var layoutMode = 'double'; // single | double
+        var strokeWidth = 0.6;
+        var showTranslation = true;
         var lastWordKey = '';
         var renderMode = ''; // plain | words | mask
 
@@ -757,7 +736,19 @@
           });
         }
 
+        function normalizeCoverSrc(url) {
+          var src = String(url || '').trim();
+          if (!src) return '';
+          if (src.indexOf('http://') === 0) {
+            src = 'https://' + src.slice(7);
+          }
+          if (src.indexOf('?') === -1) src += '?param=128y128';
+          else if (src.indexOf('param=') === -1) src += '&param=128y128';
+          return src;
+        }
+
         function extractCoverColors(url) {
+          var seq = ++coverSeq;
           if (!url) {
             coverColors = null;
             applyColors();
@@ -765,10 +756,9 @@
           }
           var img = new Image();
           img.crossOrigin = 'anonymous';
-          var src = url;
-          if (src.indexOf('?') === -1) src += '?param=128y128';
-          else if (src.indexOf('param=') === -1) src += '&param=128y128';
+          var src = normalizeCoverSrc(url);
           img.onload = function () {
+            if (seq !== coverSeq) return;
             try {
               var w = img.naturalWidth || img.width;
               var h = img.naturalHeight || img.height;
@@ -782,6 +772,7 @@
               var ctx = canvas.getContext('2d', { willReadFrequently: true });
               ctx.drawImage(img, 0, 0, sw, sh);
               var palette = extractThemePalette(ctx.getImageData(0, 0, sw, sh), 4);
+              if (seq !== coverSeq) return;
               if (!palette.length) coverColors = null;
               else {
                 if (palette.length === 1) {
@@ -791,11 +782,13 @@
               }
               applyColors();
             } catch (e) {
+              if (seq !== coverSeq) return;
               coverColors = null;
               applyColors();
             }
           };
           img.onerror = function () {
+            if (seq !== coverSeq) return;
             coverColors = null;
             applyColors();
           };
@@ -1086,58 +1079,26 @@
         }
 
         // ---- 渲染（只写 track，结构不变）----
-        function setTline(tr) {
-          ensureTracks();
-          var text = tr || '';
-          clearTrack(elTlineTrack);
-          if (!text) {
-            elTline.classList.add('hidden');
-            resetMarquee(tMarquee);
-            return;
-          }
-          elTline.classList.remove('hidden');
-          var span = document.createElement('span');
-          span.className = 'lyric-text tlyric';
-          span.textContent = text;
-          elTlineTrack.appendChild(span);
-          requestAnimationFrame(function () {
-            updateMarquee(elTline, elTlineTrack, tMarquee);
-          });
-        }
-
-        function setPlainLine(text, tr) {
-          ensureTracks();
-          clearTrack(elLineTrack);
-          var span = document.createElement('span');
-          span.className = 'lyric-text';
-          span.textContent = text || '';
-          elLineTrack.appendChild(span);
-          setTline(tr);
-          renderMode = 'plain';
-          lastWordKey = 'plain:' + text;
-          requestAnimationFrame(function () {
-            updateMarquee(elLine, elLineTrack, marquee);
-          });
-        }
-
         // ---- 逐字扫光（对齐 HyperLyric）----
-        // 布局：量每个字的 startX/endX（像素），进度 = 在当前字内线性插值
-        // 动画：ProgressAnimator — 目标设为「当前字结束 x」，在剩余时长内平滑插值
-        // 绘制：整句双层 + clip-path 到 currentWidth，无 per-word .done 切换
+        // 原文 + 翻译共用同一进度比例 progressRatio（0~1），各自按行宽换算像素
         var wordLayout = {
           lineW: 0,
-          starts: [], // 每字起始 x
-          ends: [], // 每字结束 x
+          starts: [],
+          ends: [],
+          tLineW: 0,
         };
         var progressAnim = {
-          current: 0,
+          current: 0, // 原文高亮像素宽
           target: 0,
           start: 0,
           startTs: 0,
           durationMs: 0,
           active: false,
         };
-        var elWordsHl = null; // .words-hl 节点，便于每帧改 --hl-w
+        var elWordsHl = null;
+        var elTWordsHl = null;
+        var elMaskFill = null;
+        var elTMaskFill = null;
 
         function resetProgressAnim() {
           progressAnim.current = 0;
@@ -1148,15 +1109,176 @@
           progressAnim.active = false;
         }
 
+        function makeWordsMode(fullText, isTlyric) {
+          var wrap = document.createElement('div');
+          wrap.className = isTlyric ? 'words-mode tlyric' : 'words-mode';
+          var base = document.createElement('span');
+          base.className = 'words-base';
+          base.textContent = fullText;
+          // 用 overflow:hidden 裁剪宽度，避免 clip-path/filter 在 DWM 叠层闪烁
+          var clip = document.createElement('div');
+          clip.className = 'hl-clip';
+          var inner = document.createElement('span');
+          inner.className = 'hl-inner';
+          inner.textContent = fullText;
+          clip.appendChild(inner);
+          wrap.appendChild(base);
+          wrap.appendChild(clip);
+          return { wrap: wrap, hl: clip, base: base };
+        }
+
+        function makeMaskMode(fullText) {
+          var wrap = document.createElement('div');
+          wrap.className = 'mask-wrap';
+          var baseEl = document.createElement('span');
+          baseEl.className = 'mask-base';
+          baseEl.textContent = fullText;
+          var clip = document.createElement('div');
+          clip.className = 'hl-clip';
+          var inner = document.createElement('span');
+          inner.className = 'hl-inner';
+          inner.textContent = fullText;
+          clip.appendChild(inner);
+          wrap.appendChild(baseEl);
+          wrap.appendChild(clip);
+          return { wrap: wrap, fill: clip };
+        }
+
+        function resolveSubLine(line, idx) {
+          if (layoutMode === 'single') {
+            return { text: '', isNextPreview: false };
+          }
+          if (showTranslation && line && line.tr) {
+            return { text: line.tr, isNextPreview: false };
+          }
+          // 双行无翻译时展示下一句歌词预览（经典卡拉 OK 双行布局）
+          var nextLine =
+            typeof idx === 'number' && idx + 1 < lines.length
+              ? lines[idx + 1]
+              : null;
+          if (nextLine && nextLine.txt) {
+            return { text: nextLine.txt, isNextPreview: true };
+          }
+          return { text: '', isNextPreview: false };
+        }
+
+        function setTlinePlain(tr, isNextPreview) {
+          ensureTracks();
+          var text = tr || '';
+          clearTrack(elTlineTrack);
+          elTWordsHl = null;
+          elTMaskFill = null;
+          wordLayout.tLineW = 0;
+          if (!text) {
+            elTline.classList.add('hidden');
+            resetMarquee(tMarquee);
+            return;
+          }
+          elTline.classList.remove('hidden');
+          var span = document.createElement('span');
+          span.className = isNextPreview
+            ? 'lyric-text next-preview'
+            : 'lyric-text tlyric';
+          span.textContent = text;
+          elTlineTrack.appendChild(span);
+          requestAnimationFrame(function () {
+            updateMarquee(elTline, elTlineTrack, tMarquee);
+          });
+        }
+
+        function setTlineWords(tr) {
+          ensureTracks();
+          clearTrack(elTlineTrack);
+          elTWordsHl = null;
+          elTMaskFill = null;
+          wordLayout.tLineW = 0;
+          if (!tr) {
+            elTline.classList.add('hidden');
+            resetMarquee(tMarquee);
+            return;
+          }
+          elTline.classList.remove('hidden');
+          var built = makeWordsMode(tr, true);
+          elTlineTrack.appendChild(built.wrap);
+          elTWordsHl = built.hl;
+          requestAnimationFrame(function () {
+            wordLayout.tLineW =
+              built.base.offsetWidth || built.wrap.offsetWidth || 0;
+            if (wordLayout.tLineW > 0) {
+              elTline.style.setProperty('--line-w', wordLayout.tLineW + 'px');
+              var tInner = built.wrap.querySelector('.hl-inner');
+              if (tInner) {
+                tInner.style.backgroundSize = wordLayout.tLineW + 'px 100%';
+              }
+            }
+            applyHighlightRatio(
+              wordLayout.lineW > 0
+                ? progressAnim.current / wordLayout.lineW
+                : 0
+            );
+            updateMarquee(elTline, elTlineTrack, tMarquee);
+          });
+        }
+
+        function setTlineMask(tr) {
+          ensureTracks();
+          clearTrack(elTlineTrack);
+          elTWordsHl = null;
+          elTMaskFill = null;
+          wordLayout.tLineW = 0;
+          if (!tr) {
+            elTline.classList.add('hidden');
+            resetMarquee(tMarquee);
+            return;
+          }
+          elTline.classList.remove('hidden');
+          var built = makeMaskMode(tr);
+          elTlineTrack.appendChild(built.wrap);
+          elTMaskFill = built.fill;
+          requestAnimationFrame(function () {
+            wordLayout.tLineW =
+              built.wrap.offsetWidth || 0;
+            if (wordLayout.tLineW > 0) {
+              elTline.style.setProperty('--line-w', wordLayout.tLineW + 'px');
+              var tInner = built.wrap.querySelector('.hl-inner');
+              if (tInner) {
+                tInner.style.backgroundSize = wordLayout.tLineW + 'px 100%';
+              }
+            }
+            applyHighlightRatio(
+              wordLayout.lineW > 0
+                ? progressAnim.current / wordLayout.lineW
+                : 0
+            );
+            updateMarquee(elTline, elTlineTrack, tMarquee);
+          });
+        }
+
+        function setPlainLine(text, tr) {
+          ensureTracks();
+          clearTrack(elLineTrack);
+          elWordsHl = null;
+          elMaskFill = null;
+          var span = document.createElement('span');
+          span.className = 'lyric-text';
+          span.textContent = text || '';
+          elLineTrack.appendChild(span);
+          setTlinePlain(tr);
+          renderMode = 'plain';
+          lastWordKey = 'plain:' + text;
+          requestAnimationFrame(function () {
+            updateMarquee(elLine, elLineTrack, marquee);
+          });
+        }
+
         function layoutWords() {
           ensureTracks();
           var wrap = elLineTrack.querySelector('.words-mode');
           if (!wrap) return;
           var base = wrap.querySelector('.words-base');
-          elWordsHl = wrap.querySelector('.words-hl');
+          elWordsHl = wrap.querySelector('.hl-clip');
           if (!base) return;
 
-          // 用临时 span 量每个字宽（与 base 同字体）
           var words = (window.__osdCurrentWords || []).slice();
           var measurer = document.createElement('span');
           measurer.style.cssText =
@@ -1176,13 +1298,38 @@
           wordLayout.lineW = x || base.offsetWidth || 0;
           wordLayout.starts = starts;
           wordLayout.ends = ends;
-          if (elWordsHl) {
-            elWordsHl.style.setProperty('--hl-w', progressAnim.current + 'px');
+          // 渐变按整行像素宽度铺开，裁剪后才是真正的横向扫光；宽度为 0 时保留 100% 防渐变消失
+          if (wordLayout.lineW > 0) {
+            elLine.style.setProperty('--line-w', wordLayout.lineW + 'px');
+            var hlInner = wrap.querySelector('.hl-inner');
+            if (hlInner) {
+              hlInner.style.backgroundSize = wordLayout.lineW + 'px 100%';
+            }
           }
+
+          var tWrap = elTlineTrack.querySelector('.words-mode');
+          if (tWrap) {
+            elTWordsHl = tWrap.querySelector('.hl-clip');
+            var tBase = tWrap.querySelector('.words-base');
+            wordLayout.tLineW =
+              (tBase && tBase.offsetWidth) || tWrap.offsetWidth || 0;
+            if (wordLayout.tLineW > 0) {
+              elTline.style.setProperty('--line-w', wordLayout.tLineW + 'px');
+              var tInner = tWrap.querySelector('.hl-inner');
+              if (tInner) {
+                tInner.style.backgroundSize = wordLayout.tLineW + 'px 100%';
+              }
+            }
+          }
+
+          applyHighlightRatio(
+            wordLayout.lineW > 0 ? progressAnim.current / wordLayout.lineW : 0,
+            true
+          );
           updateMarquee(elLine, elLineTrack, marquee);
         }
 
-        function buildWordDom(line) {
+        function buildWordDom(line, idx) {
           ensureTracks();
           clearTrack(elLineTrack);
           var words = line.words || [];
@@ -1193,22 +1340,16 @@
               return w.txt;
             })
             .join('');
-          var wrap = document.createElement('div');
-          wrap.className = 'words-mode';
-          var base = document.createElement('span');
-          base.className = 'words-base';
-          base.textContent = full;
-          var hl = document.createElement('span');
-          hl.className = 'words-hl';
-          hl.textContent = full;
-          wrap.appendChild(base);
-          wrap.appendChild(hl);
-          elLineTrack.appendChild(wrap);
-          elWordsHl = hl;
+          var built = makeWordsMode(full, false);
+          elLineTrack.appendChild(built.wrap);
+          elWordsHl = built.hl;
+          elMaskFill = null;
 
-          setTline(line.tr);
+          var sub = resolveSubLine(line, idx);
+          if (sub.isNextPreview) setTlinePlain(sub.text, true);
+          else setTlineWords(sub.text);
           renderMode = 'words';
-          lastWordKey = 'words:' + line.t + ':' + line.txt;
+          lastWordKey = 'words:' + line.t + ':' + line.txt + ':' + sub.text;
           resetProgressAnim();
           requestAnimationFrame(layoutWords);
         }
@@ -1218,9 +1359,7 @@
           var words = line.words || [];
           if (!words.length || !wordLayout.ends.length) return 0;
           var lineW = wordLayout.lineW || 0;
-          // 尚未到第一字
           if (t < words[0].t) return 0;
-          // 已过最后一字
           var last = words[words.length - 1];
           if (t >= last.end) return lineW;
           for (var i = 0; i < words.length; i++) {
@@ -1228,7 +1367,6 @@
             var x0 = wordLayout.starts[i] || 0;
             var x1 = wordLayout.ends[i] || x0;
             if (t < w.t) {
-              // 落在字间隙：停在上一字末尾
               return i > 0 ? wordLayout.ends[i - 1] : 0;
             }
             if (t < w.end) {
@@ -1240,7 +1378,6 @@
           return lineW;
         }
 
-        // 动画目标：当前字结束位置（HyperLyric animationTargetWidth）
         function animationTargetWidth(line, t) {
           var words = line.words || [];
           if (!words.length || !wordLayout.ends.length) return 0;
@@ -1251,7 +1388,6 @@
           for (var i = 0; i < words.length; i++) {
             var w = words[i];
             if (t < w.end) {
-              // 当前字（或间隙中即将进入的字）→ 滚到该字结束
               if (t < w.t && i > 0) return wordLayout.ends[i - 1];
               return wordLayout.ends[i] || lineW;
             }
@@ -1264,23 +1400,19 @@
           for (var i = 0; i < words.length; i++) {
             var w = words[i];
             if (t < w.end) {
-              // 若还在字前间隙，用到该字结束的时间
-              var end = w.end;
-              return Math.max(16, (end - t) * 1000);
+              return Math.max(16, (w.end - t) * 1000);
             }
           }
           return 16;
         }
 
         function animateProgressTo(target, durationMs, nowTs) {
-          // 目标未变则继续当前动画
           if (
             progressAnim.active &&
             Math.abs(progressAnim.target - target) < 0.5
           ) {
             return;
           }
-          // 若目标比当前还小（seek 回退），直接跳
           if (target + 0.5 < progressAnim.current) {
             progressAnim.current = target;
             progressAnim.target = target;
@@ -1302,9 +1434,7 @@
             progressAnim.active = false;
             return progressAnim.current;
           }
-          // 线性插值（HyperLyric ProgressAnimator 同款）；也可改 ease-out
           var p = elapsed / progressAnim.durationMs;
-          // 轻微 ease-out，字尾更柔
           p = 1 - (1 - p) * (1 - p);
           progressAnim.current =
             progressAnim.start +
@@ -1312,19 +1442,49 @@
           return progressAnim.current;
         }
 
-        function applyHighlightWidth(w) {
-          if (elWordsHl) {
-            elWordsHl.style.setProperty('--hl-w', Math.max(0, w) + 'px');
+        // 节流 DOM 写入：叠主窗口时每帧改 style 会闪，约 30fps 足够平滑
+        var lastAppliedMainW = -1;
+        var lastAppliedTW = -1;
+        var lastApplyTs = 0;
+
+        // ratio 0~1：原文与翻译同步扫光（只改 width，不用 CSS 变量/clip-path）
+        function applyHighlightRatio(ratio, force) {
+          ratio = Math.max(0, Math.min(1, ratio || 0));
+          var mainW = Math.round((wordLayout.lineW || 0) * ratio);
+          var tW = Math.round((wordLayout.tLineW || 0) * ratio);
+          var nowTs = performance.now();
+          if (!force && nowTs - lastApplyTs < 32) {
+            // 仍更新内部状态，DOM 稍后写
+            if (Math.abs(mainW - lastAppliedMainW) < 1 && Math.abs(tW - lastAppliedTW) < 1) {
+              return;
+            }
           }
+          // 像素变化不足 1px 跳过
+          if (
+            !force &&
+            Math.abs(mainW - lastAppliedMainW) < 1 &&
+            Math.abs(tW - lastAppliedTW) < 1
+          ) {
+            return;
+          }
+          lastApplyTs = nowTs;
+          lastAppliedMainW = mainW;
+          lastAppliedTW = tW;
+          if (elWordsHl) elWordsHl.style.width = Math.max(0, mainW) + 'px';
+          if (elTWordsHl) elTWordsHl.style.width = Math.max(0, tW) + 'px';
+          if (elMaskFill) elMaskFill.style.width = Math.max(0, mainW) + 'px';
+          if (elTMaskFill) elTMaskFill.style.width = Math.max(0, tW) + 'px';
+        }
+
+        function applyHighlightWidth(w, force) {
+          progressAnim.current = w;
+          var ratio = wordLayout.lineW > 0 ? w / wordLayout.lineW : 0;
+          applyHighlightRatio(ratio, force);
         }
 
         function updateWordProgress(line, t) {
-          if (!wordLayout.ends.length) {
-            // 布局未好：先用时间粗估，避免空白
-            return;
-          }
+          if (!wordLayout.ends.length) return;
           var nowTs = performance.now();
-          // 大跳跃（seek / 切句首帧）直接对齐
           var exact = exactHighlightWidth(line, t);
           if (
             !progressAnim.active &&
@@ -1332,46 +1492,65 @@
           ) {
             progressAnim.current = exact;
             progressAnim.target = exact;
-            applyHighlightWidth(exact);
+            applyHighlightWidth(exact, true);
           }
           var target = animationTargetWidth(line, t);
           var dur = remainingDurationMs(line, t);
           animateProgressTo(target, dur, nowTs);
           var cur = stepProgressAnim(nowTs);
-          // 防止动画超前/滞后太多：与 exact 夹紧（±字宽）
           var slack = 24;
           if (cur > exact + slack) cur = exact + slack;
           if (cur < exact - slack) cur = exact - slack;
-          progressAnim.current = cur;
-          applyHighlightWidth(cur);
+          applyHighlightWidth(cur, false);
         }
 
-        function setMaskLine(line, t) {
-          var key = 'mask:' + line.t + ':' + line.txt;
+        function setMaskLine(line, t, idx) {
+          var sub = resolveSubLine(line, idx);
+          var key = 'mask:' + line.t + ':' + line.txt + ':' + sub.text;
           if (lastWordKey !== key) {
             ensureTracks();
             clearTrack(elLineTrack);
-            var wrap = document.createElement('div');
-            wrap.className = 'mask-wrap';
-            var baseEl = document.createElement('span');
-            baseEl.className = 'mask-base';
-            baseEl.textContent = line.txt;
-            var fill = document.createElement('span');
-            fill.className = 'mask-fill';
-            fill.textContent = line.txt;
-            wrap.appendChild(baseEl);
-            wrap.appendChild(fill);
-            elLineTrack.appendChild(wrap);
-            setTline(line.tr);
+            var built = makeMaskMode(line.txt);
+            elLineTrack.appendChild(built.wrap);
+            elMaskFill = built.fill;
+            elWordsHl = null;
+            wordLayout.lineW = 0;
+            if (sub.isNextPreview) setTlinePlain(sub.text, true);
+            else setTlineMask(sub.text);
             renderMode = 'mask';
             lastWordKey = key;
             requestAnimationFrame(function () {
+              wordLayout.lineW = built.wrap.offsetWidth || 0;
+              if (wordLayout.lineW > 0) {
+                elLine.style.setProperty('--line-w', wordLayout.lineW + 'px');
+                var mainInner = built.wrap.querySelector('.hl-inner');
+                if (mainInner) {
+                  mainInner.style.backgroundSize = wordLayout.lineW + 'px 100%';
+                }
+              }
+              var tWrap = elTlineTrack.querySelector('.mask-wrap');
+              if (tWrap) {
+                elTMaskFill = tWrap.querySelector('.hl-clip');
+                wordLayout.tLineW = tWrap.offsetWidth || 0;
+                if (wordLayout.tLineW > 0) {
+                  elTline.style.setProperty('--line-w', wordLayout.tLineW + 'px');
+                  var tInner = tWrap.querySelector('.hl-inner');
+                  if (tInner) {
+                    tInner.style.backgroundSize = wordLayout.tLineW + 'px 100%';
+                  }
+                }
+              }
               updateMarquee(elLine, elLineTrack, marquee);
             });
           }
           var dur = Math.max(0.05, (line.end || line.t + 3) - line.t);
           var p = Math.max(0, Math.min(1, (t - line.t) / dur));
-          elLine.style.setProperty('--progress', p * 100 + '%');
+          // 用行宽像素驱动，与逐字模式一致
+          if (wordLayout.lineW > 0) {
+            applyHighlightWidth(wordLayout.lineW * p, false);
+          } else {
+            applyHighlightRatio(p, false);
+          }
         }
 
         function render() {
@@ -1394,7 +1573,7 @@
 
           if (useWords) {
             if (curIdx !== idx || renderMode !== 'words') {
-              buildWordDom(line);
+              buildWordDom(line, idx);
               curIdx = idx;
               // 切句时进度归零，避免上一句宽度残留造成闪跳
               resetProgressAnim();
@@ -1402,11 +1581,26 @@
             }
             updateWordProgress(line, t);
           } else if (showWordProgress) {
-            setMaskLine(line, t);
+            setMaskLine(line, t, idx);
             curIdx = idx;
           } else {
-            if (curIdx !== idx || renderMode !== 'plain' || lastWordKey !== 'plain:' + line.txt) {
-              setPlainLine(line.txt, line.tr);
+            var sub = resolveSubLine(line, idx);
+            var plainKey = 'plain:' + line.txt + ':' + sub.text;
+            if (curIdx !== idx || renderMode !== 'plain' || lastWordKey !== plainKey) {
+              ensureTracks();
+              clearTrack(elLineTrack);
+              elWordsHl = null;
+              elMaskFill = null;
+              var span = document.createElement('span');
+              span.className = 'lyric-text';
+              span.textContent = line.txt || '';
+              elLineTrack.appendChild(span);
+              setTlinePlain(sub.text, sub.isNextPreview);
+              renderMode = 'plain';
+              lastWordKey = plainKey;
+              requestAnimationFrame(function () {
+                updateMarquee(elLine, elLineTrack, marquee);
+              });
               curIdx = idx;
             }
           }
@@ -1425,6 +1619,16 @@
         function applyFont() {
           elLine.style.fontSize = fontSize + 'px';
           elTline.style.fontSize = Math.round(fontSize * 0.55) + 'px';
+          document.body.style.fontFamily = fontFamily
+            ? fontFamily + ", 'Microsoft YaHei', system-ui, sans-serif"
+            : "'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif";
+          document.documentElement.style.setProperty(
+            '--stroke-w',
+            Math.max(0, Math.min(2.5, Number(strokeWidth) || 0)) + 'px'
+          );
+          document.body.classList.remove('align-left', 'align-right');
+          if (alignMode === 'left') document.body.classList.add('align-left');
+          else if (alignMode === 'right') document.body.classList.add('align-right');
           fitWindowHeight();
           requestAnimationFrame(function () {
             if (renderMode === 'words') layoutWords();
@@ -1433,9 +1637,9 @@
           });
         }
         function fitWindowHeight() {
-          var h =
-            Math.ceil(38 + fontSize * 1.35 + 6 + fontSize * 0.55 * 1.3 + 12) + 8;
-          invoke('osdHeight', [Math.max(h, 100)]).catch(function () {});
+          var secondLineH = layoutMode === 'single' ? 0 : 6 + fontSize * 0.55 * 1.3;
+          var h = Math.ceil(38 + fontSize * 1.35 + secondLineH + 12) + 8;
+          invoke('osdHeight', [Math.max(h, layoutMode === 'single' ? 84 : 100)]).catch(function () {});
         }
         function setLockedUI(locked) {
           document.body.classList.toggle('locked', locked);
@@ -1443,6 +1647,27 @@
         function applyConfig(cfg) {
           if (typeof cfg.fontSize === 'number' && cfg.fontSize >= 18) {
             fontSize = Math.min(54, cfg.fontSize);
+          }
+          if (typeof cfg.fontFamily === 'string') {
+            fontFamily = cfg.fontFamily;
+          }
+          if (cfg.align === 'left' || cfg.align === 'center' || cfg.align === 'right') {
+            alignMode = cfg.align;
+          }
+          if (cfg.layout === 'single' || cfg.layout === 'double') {
+            layoutMode = cfg.layout;
+            lastWordKey = '';
+            curIdx = -2;
+            renderMode = '';
+          }
+          if (typeof cfg.strokeWidth === 'number' && cfg.strokeWidth >= 0) {
+            strokeWidth = Math.min(2.5, cfg.strokeWidth);
+          }
+          if (typeof cfg.showTranslation === 'boolean') {
+            showTranslation = cfg.showTranslation;
+            lastWordKey = '';
+            curIdx = -2;
+            renderMode = '';
           }
           if (cfg.colorMode === 'cover' || cfg.colorMode === 'custom') {
             colorMode = cfg.colorMode;
@@ -1487,14 +1712,16 @@
           if (id !== curId) {
             curId = id;
             loadLyric(id);
-            var pic =
-              (track.al && track.al.picUrl) ||
-              (track.album && track.album.picUrl) ||
-              '';
-            if (pic !== coverUrl) {
-              coverUrl = pic;
-              extractCoverColors(pic);
-            }
+          }
+          // 独立检测封面变化：Player.js 切歌时会先乐观更新 id（仍带着旧封面），
+          // 若把取色放进 id !== curId 分支内，详情返回后封面更新会被跳过。
+          var pic =
+            (track.al && track.al.picUrl) ||
+            (track.album && track.album.picUrl) ||
+            '';
+          if (pic !== coverUrl) {
+            coverUrl = pic;
+            extractCoverColors(pic);
           }
         });
         T.event.listen('osd-seek', function (e) {

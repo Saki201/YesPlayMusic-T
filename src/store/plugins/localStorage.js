@@ -1,7 +1,45 @@
+const SETTINGS_MUTATIONS = new Set([
+  'updateSettings',
+  'changeLang',
+  'updateShortcut',
+  'restoreDefaultShortcuts',
+]);
+
 export default store => {
-  store.subscribe((mutation, state) => {
-    // console.log(mutation);
-    localStorage.setItem('settings', JSON.stringify(state.settings));
-    localStorage.setItem('data', JSON.stringify(state.data));
+  let settingsDirty = false;
+  let dataDirty = false;
+  let timer = null;
+
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    const state = store.state;
+    if (settingsDirty) {
+      settingsDirty = false;
+      localStorage.setItem('settings', JSON.stringify(state.settings));
+    }
+    if (dataDirty) {
+      dataDirty = false;
+      localStorage.setItem('data', JSON.stringify(state.data));
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', flush);
+  }
+
+  store.subscribe(mutation => {
+    if (SETTINGS_MUTATIONS.has(mutation.type)) {
+      settingsDirty = true;
+    } else if (mutation.type === 'updateData') {
+      dataDirty = true;
+    } else {
+      return;
+    }
+    if (!timer) {
+      timer = setTimeout(flush, 250);
+    }
   });
 };

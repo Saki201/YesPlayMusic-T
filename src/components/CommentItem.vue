@@ -2,7 +2,7 @@
   <div class="comment-item" :class="{ reply: isReply }">
     <img
       class="avatar"
-      :src="comment.user.avatarUrl | resizeImage(64)"
+      :src="$filters.resizeImage(comment.user.avatarUrl, 64)"
       loading="lazy"
     />
     <div class="comment-main">
@@ -10,11 +10,19 @@
       <div class="content">
         <span v-if="replyPrefix" class="reply-prefix"
           >回复 @{{ replyPrefix }}：</span
-        >{{ comment.content }}
+        ><template v-for="(seg, idx) in contentSegments" :key="idx"
+          ><a
+            v-if="seg.type === 'timestamp'"
+            class="timestamp-link"
+            :title="`点击跳转到 ${seg.text}`"
+            @click.stop="$emit('seek', seg.seconds)"
+            >{{ seg.text }}</a
+          ><span v-else>{{ seg.text }}</span></template
+        >
       </div>
       <div class="meta">
         <span class="time"
-          >{{ comment.time | formatDate
+          >{{ $filters.formatDate(comment.time)
           }}<template v-if="location"> · {{ location }}</template></span
         >
         <div class="actions">
@@ -24,7 +32,7 @@
             @click="$emit('like', comment)"
             >{{ comment.liked ? '♥' : '♡'
             }}<template v-if="comment.likedCount">
-              {{ comment.likedCount | formatPlayCount }}</template
+              {{ $filters.formatPlayCount(comment.likedCount) }}</template
             ></a
           >
           <a @click="$emit('reply', comment)">回复</a>
@@ -42,6 +50,7 @@ export default {
     comment: { type: Object, required: true },
     isReply: { type: Boolean, default: false },
   },
+  emits: ['seek', 'like', 'reply'],
   computed: {
     replyPrefix() {
       // 楼层内回复他人时显示 @昵称
@@ -51,6 +60,42 @@ export default {
     },
     location() {
       return this.comment.ipLocation?.location ?? '';
+    },
+    contentSegments() {
+      const text = String(this.comment?.content ?? '');
+      if (!text) return [];
+      // 匹配评论中的 MM:SS 或 H:MM:SS（兼容中文冒号 ：）
+      const re = /(?<![\d:])(\d{1,2})[:：]([0-5]\d)(?:[:：]([0-5]\d))?(?!\d)/g;
+      const segments = [];
+      let lastIndex = 0;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        if (m.index > lastIndex) {
+          segments.push({
+            type: 'text',
+            text: text.slice(lastIndex, m.index),
+          });
+        }
+        const a = parseInt(m[1], 10);
+        const b = parseInt(m[2], 10);
+        const c = m[3] != null ? parseInt(m[3], 10) : null;
+        const seconds = c !== null ? a * 3600 + b * 60 + c : a * 60 + b;
+        // 过滤明显超出合理歌曲时长的数字（如 23:59 时间点）
+        if (seconds <= 3600) {
+          segments.push({
+            type: 'timestamp',
+            text: m[0],
+            seconds,
+          });
+        } else {
+          segments.push({ type: 'text', text: m[0] });
+        }
+        lastIndex = m.index + m[0].length;
+      }
+      if (lastIndex < text.length) {
+        segments.push({ type: 'text', text: text.slice(lastIndex) });
+      }
+      return segments;
     },
   },
 };
@@ -93,6 +138,23 @@ export default {
 
       .reply-prefix {
         opacity: 0.58;
+      }
+
+      .timestamp-link {
+        color: var(--color-primary);
+        background: var(--color-primary-bg-for-transparent);
+        border-radius: 4px;
+        padding: 0 5px;
+        margin: 0 1px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        text-decoration: none;
+
+        &:hover {
+          text-decoration: underline;
+          filter: brightness(1.08);
+        }
       }
     }
 

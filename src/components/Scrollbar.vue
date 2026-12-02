@@ -33,6 +33,7 @@ export default {
       active: false,
       show: false,
       hideTimer: null,
+      scrollRaf: 0,
       isOnDrag: false,
       onDragClientY: 0,
       positions: {
@@ -48,7 +49,9 @@ export default {
       };
     },
     main() {
-      return this.$parent.$refs.main;
+      return (
+        this.$parent?.getActiveScroller?.() || this.$parent?.$refs?.main || null
+      );
     },
   },
 
@@ -59,22 +62,49 @@ export default {
     });
   },
 
+  beforeUnmount() {
+    if (this.scrollRaf) {
+      cancelAnimationFrame(this.scrollRaf);
+      this.scrollRaf = 0;
+    }
+    if (this.hideTimer !== null) {
+      clearTimeout(this.hideTimer);
+      this.hideTimer = null;
+    }
+  },
+
   methods: {
     handleScroll() {
-      const clintHeight = this.main.clientHeight - 128;
-      const scrollHeight = this.main.scrollHeight - 128;
-      const scrollTop = this.main.scrollTop;
-      let top = ~~((scrollTop / scrollHeight) * clintHeight);
-      let thumbHeight = ~~((clintHeight / scrollHeight) * clintHeight);
-
-      if (thumbHeight < 24) thumbHeight = 24;
-      if (top > clintHeight - thumbHeight) {
-        top = clintHeight - thumbHeight;
+      if (this.scrollRaf) return;
+      this.scrollRaf = requestAnimationFrame(() => {
+        this.scrollRaf = 0;
+        this.updateThumb();
+      });
+    },
+    updateThumb() {
+      const main = this.main;
+      if (!main) return;
+      const clientHeight = main.clientHeight;
+      const scrollHeight = main.scrollHeight;
+      const scrollTop = main.scrollTop;
+      const trackHeight = Math.max(64, window.innerHeight - 120);
+      const maxScroll = scrollHeight - clientHeight;
+      if (maxScroll <= 0) {
+        if (this.show) this.show = false;
+        return;
       }
-      this.top = top;
-      this.thumbHeight = thumbHeight;
+      let thumbHeight = ~~((clientHeight / scrollHeight) * trackHeight);
+      if (thumbHeight < 24) thumbHeight = 24;
+      if (thumbHeight > trackHeight) thumbHeight = trackHeight;
+      let top = ~~((scrollTop / maxScroll) * (trackHeight - thumbHeight));
+      if (top < 0) top = 0;
+      if (top > trackHeight - thumbHeight) {
+        top = trackHeight - thumbHeight;
+      }
+      if (this.top !== top) this.top = top;
+      if (this.thumbHeight !== thumbHeight) this.thumbHeight = thumbHeight;
 
-      if (!this.show && clintHeight !== thumbHeight) this.show = true;
+      if (!this.show && trackHeight !== thumbHeight) this.show = true;
       this.setScrollbarHideTimeout();
 
       const route = this.$route;
@@ -97,18 +127,21 @@ export default {
       document.addEventListener('mouseup', this.handleDragEnd);
     },
     handleDragMove(e) {
-      if (!this.isOnDrag) return;
-      const clintHeight = this.main.clientHeight - 128;
-      const scrollHeight = this.main.scrollHeight - 128;
-      const clientY = e.clientY;
-      const scrollTop = this.main.scrollTop;
-      const offset = ~~(
-        ((clientY - this.onDragClientY) / clintHeight) *
-        scrollHeight
+      if (!this.isOnDrag || !this.main) return;
+      const trackHeight = Math.max(64, window.innerHeight - 120);
+      const maxScroll = Math.max(
+        1,
+        this.main.scrollHeight - this.main.clientHeight
       );
-      this.top = ~~((scrollTop / scrollHeight) * clintHeight);
+      const usableTrack = Math.max(1, trackHeight - this.thumbHeight);
+      const clientY = e.clientY;
+      const offset = ~~(
+        ((clientY - this.onDragClientY) / usableTrack) *
+        maxScroll
+      );
       this.main.scrollBy(0, offset);
       this.onDragClientY = clientY;
+      this.updateThumb();
     },
     handleDragEnd() {
       this.isOnDrag = false;
@@ -137,14 +170,17 @@ export default {
     },
     restorePosition() {
       const route = this.$route;
-      if (
-        !route.meta.savePosition ||
-        this.positions[route.name] === undefined ||
-        this.main === undefined
-      ) {
+      // 首页 / 发现 / 音乐库拥有独立滚动容器，天然保留滚动位置，无需强制 scrollTo
+      if (['home', 'explore', 'library'].includes(route.name)) {
         return;
       }
-      this.main.scrollTo({ top: this.positions[route.name].scrollTop });
+      if (!route.meta.savePosition || !this.main) {
+        return;
+      }
+      const targetTop = this.positions[route.name]?.scrollTop ?? 0;
+      if (this.main.scrollTop !== targetTop) {
+        this.main.scrollTo({ top: targetTop });
+      }
     },
   },
 };
@@ -191,7 +227,7 @@ export default {
 .fade-leave-active {
   transition: opacity 0.2s;
 }
-.fade-enter,
+.fade-enter-from,
 .fade-leave-to {
   opacity: 0;
 }

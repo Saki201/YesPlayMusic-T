@@ -9,17 +9,22 @@
     <div class="cover-container">
       <div class="shade">
         <button
-          v-show="focus"
+          v-if="focus"
           class="play-button"
           :style="playButtonStyles"
           @click.stop="play()"
           ><svg-icon icon-class="play" />
         </button>
       </div>
-      <img :src="imageUrl" :style="imageStyles" loading="lazy" />
+      <img
+        :src="imageUrl"
+        :style="imageStyles"
+        loading="lazy"
+        decoding="async"
+      />
       <transition v-if="coverHover || alwaysShowShadow" name="fade">
         <div
-          v-show="focus || alwaysShowShadow"
+          v-if="focus || alwaysShowShadow"
           class="shadow"
           :style="shadowStyles"
         ></div>
@@ -91,7 +96,6 @@ export default {
 <style lang="scss" scoped>
 .cover {
   position: relative;
-  transition: transform 0.3s;
 }
 .cover-container {
   position: relative;
@@ -165,7 +169,7 @@ img {
 .fade-leave-active {
   transition: opacity 0.3s;
 }
-.fade-enter, .fade-leave-to /* .fade-leave-active below version 2.1.8 */ {
+.fade-enter-from, .fade-leave-to /* .fade-leave-active below version 2.1.8 */ {
   opacity: 0;
 }
 </style>

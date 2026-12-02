@@ -1,5 +1,4 @@
-import Vue from 'vue';
-import Vuex from 'vuex';
+import { createStore } from 'vuex';
 import state from './state';
 import mutations from './mutations';
 import actions from './actions';
@@ -9,21 +8,18 @@ import Player from '@/utils/Player';
 import saveToLocalStorage from './plugins/localStorage';
 import { getSendSettingsPlugin } from './plugins/sendSettings';
 
-Vue.use(Vuex);
-
 let plugins = [saveToLocalStorage];
 if (process.env.IS_ELECTRON === true) {
   let sendSettings = getSendSettingsPlugin();
   plugins.push(sendSettings);
 }
-const options = {
+
+const store = createStore({
   state,
   mutations,
   actions,
   plugins,
-};
-
-const store = new Vuex.Store(options);
+});
 
 if ([undefined, null].includes(store.state.settings.lang)) {
   const defaultLang = 'en';
@@ -41,27 +37,80 @@ if ([undefined, null].includes(store.state.settings.lang)) {
   localStorage.setItem('settings', JSON.stringify(store.state.settings));
 }
 
-changeAppearance(store.state.settings.appearance);
+changeAppearance(
+  store.state.settings.appearance,
+  store.state.settings.windowBackdrop
+);
 
 window
   .matchMedia('(prefers-color-scheme: dark)')
   .addEventListener('change', () => {
     if (store.state.settings.appearance === 'auto') {
-      changeAppearance(store.state.settings.appearance);
+      changeAppearance(
+        store.state.settings.appearance,
+        store.state.settings.windowBackdrop
+      );
     }
   });
 
-let player = new Player();
-player = new Proxy(player, {
-  set(target, prop, val) {
-    // console.log({ prop, val });
-    target[prop] = val;
-    if (prop === '_howler') return true;
-    target.saveSelfToLocalStorage();
-    target.sendSelfToIpcMain();
-    return true;
+const PLAYER_SKIP_SAVE_KEYS = new Set([
+  '_howler',
+  '_outgoingHowler',
+  '_playing',
+  '_progress',
+  '_personalFMLoading',
+  '_personalFMNextLoading',
+  '_audioSourceMeta',
+  '_currentPlayContext',
+  '_playRequestSeq',
+  '_preloadedTrack',
+  '_preloadSeq',
+  '_preloadAttemptedKey',
+  '_seekGraceUntil',
+  '_crossfadeTriggeredId',
+  '_sleepTimer',
+  '_lastIpcPlaying',
+  '_lastIpcLiked',
+]);
+
+let playerSaveTimer = null;
+const rawPlayer = new Player();
+const flushPlayerSave = () => {
+  if (playerSaveTimer) {
+    clearTimeout(playerSaveTimer);
+    playerSaveTimer = null;
+  }
+  rawPlayer.saveSelfToLocalStorage();
+  try {
+    localStorage.setItem('playerCurrentTrackTime', rawPlayer._progress ?? 0);
+  } catch (e) {
+    /* ignore */
+  }
+};
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', flushPlayerSave);
+}
+
+const proxiedPlayer = new Proxy(rawPlayer, {
+  set(target, prop, val, receiver) {
+    const ok = Reflect.set(target, prop, val, receiver);
+    if (prop === '_howler' || prop === '_outgoingHowler') return ok;
+    if (!PLAYER_SKIP_SAVE_KEYS.has(prop)) {
+      if (!playerSaveTimer) {
+        playerSaveTimer = setTimeout(flushPlayerSave, 1000);
+      }
+    }
+    if (prop === '_playing' || prop === '_currentTrack' || prop === 'playing') {
+      target.sendSelfToIpcMain();
+    }
+    return ok;
   },
 });
-store.state.player = player;
+
+// 先挂入 Vuex 响应式 state，再通过响应式代理调用 init()，
+// 确保所有定时器与 Howler 回调内的 this 都指向 Vue 3 响应式代理
+store.state.player = proxiedPlayer;
+window.yesplaymusic = { player: store.state.player };
+store.state.player.init();
 
 export default store;

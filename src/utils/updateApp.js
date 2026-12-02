@@ -8,19 +8,20 @@ const updateSetting = () => {
     ...parsedSettings,
   };
 
-  if (
-    settings.shortcuts.length !== initLocalStorage.settings.shortcuts.length
-  ) {
-    // 当新增 shortcuts 时
+  if (Array.isArray(settings.shortcuts)) {
+    // 清理可能残留的空条目并补齐新增默认快捷键
+    settings.shortcuts = settings.shortcuts.filter(s => s && s.id);
     const oldShortcutsId = settings.shortcuts.map(s => s.id);
-    const newShortcutsId = initLocalStorage.settings.shortcuts.filter(
-      s => oldShortcutsId.includes(s.id) === false
+    const missingShortcuts = initLocalStorage.settings.shortcuts.filter(
+      s => !oldShortcutsId.includes(s.id)
     );
-    newShortcutsId.map(id => {
-      settings.shortcuts.push(
-        initLocalStorage.settings.shortcuts.find(s => s.id === id)
-      );
+    missingShortcuts.forEach(item => {
+      settings.shortcuts.push({ ...item });
     });
+  } else {
+    settings.shortcuts = initLocalStorage.settings.shortcuts.map(s => ({
+      ...s,
+    }));
   }
 
   if (localStorage.getItem('appVersion') === '"0.3.9"') {

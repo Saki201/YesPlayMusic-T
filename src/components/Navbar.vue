@@ -1,32 +1,46 @@
 <template>
   <div>
-    <nav :class="{ 'has-custom-titlebar': hasCustomTitlebar }">
-      <Win32Titlebar v-if="enableWin32Titlebar" />
+    <nav
+      :class="{
+        'has-custom-titlebar': enableLinuxTitlebar,
+        'has-win-controls': enableWin32Titlebar,
+      }"
+      data-tauri-drag-region
+      @dblclick="onNavDblClick"
+    >
       <LinuxTitlebar v-if="enableLinuxTitlebar" />
-      <div class="navigation-buttons">
-        <button-icon @click.native="go('back')"
+      <div class="navigation-buttons" data-tauri-drag-region>
+        <button-icon @click="go('back')"
           ><svg-icon icon-class="arrow-left"
         /></button-icon>
-        <button-icon @click.native="go('forward')"
+        <button-icon @click="go('forward')"
           ><svg-icon icon-class="arrow-right"
         /></button-icon>
       </div>
       <div class="navigation-links">
-        <router-link to="/" :class="{ active: $route.name === 'home' }">{{
-          $t('nav.home')
-        }}</router-link>
+        <router-link
+          to="/"
+          :class="{ active: $route.name === 'home' }"
+          @mousedown.left.prevent.stop="navigatePrimary('/')"
+          @click.prevent="navigatePrimary('/')"
+          >{{ $t('nav.home') }}</router-link
+        >
         <router-link
           to="/explore"
           :class="{ active: $route.name === 'explore' }"
+          @mousedown.left.prevent.stop="navigatePrimary('/explore')"
+          @click.prevent="navigatePrimary('/explore')"
           >{{ $t('nav.explore') }}</router-link
         >
         <router-link
           to="/library"
           :class="{ active: $route.name === 'library' }"
+          @mousedown.left.prevent.stop="navigatePrimary('/library')"
+          @click.prevent="navigatePrimary('/library')"
           >{{ $t('nav.library') }}</router-link
         >
       </div>
-      <div class="right-part">
+      <div class="right-part" data-tauri-drag-region>
         <div class="search-box">
           <div class="container" :class="{ active: inputFocus }">
             <svg-icon icon-class="search" />
@@ -49,6 +63,29 @@
           loading="lazy"
           @click="showUserProfileMenu"
         />
+        <!-- Win11 融合标题栏控制按钮：释放原 32px 顶栏高度，并上报最大化按钮矩形支持 Snap Layouts -->
+        <div v-if="enableWin32Titlebar" class="win-controls">
+          <div
+            class="win-btn minimize codicon codicon-chrome-minimize"
+            title="最小化"
+            @click="windowMinimize"
+          ></div>
+          <div
+            ref="maxBtn"
+            class="win-btn max-restore codicon"
+            :class="{
+              'codicon-chrome-restore': isMaximized,
+              'codicon-chrome-maximize': !isMaximized,
+            }"
+            :title="isMaximized ? '向下还原' : '最大化'"
+            @click="windowMaxRestore"
+          ></div>
+          <div
+            class="win-btn close codicon codicon-chrome-close"
+            title="关闭"
+            @click="windowClose"
+          ></div>
+        </div>
       </div>
     </nav>
 
@@ -82,15 +119,18 @@ import { isLooseLoggedIn, doLogout } from '@/utils/auth';
 // icons by https://github.com/microsoft/vscode-codicons
 import 'vscode-codicons/dist/codicon.css';
 
-import Win32Titlebar from '@/components/Win32Titlebar.vue';
 import LinuxTitlebar from '@/components/LinuxTitlebar.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import ButtonIcon from '@/components/ButtonIcon.vue';
 
+const electron =
+  process.env.IS_ELECTRON === true ? window.require('electron') : null;
+const ipcRenderer =
+  process.env.IS_ELECTRON === true ? electron.ipcRenderer : null;
+
 export default {
   name: 'Navbar',
   components: {
-    Win32Titlebar,
     LinuxTitlebar,
     ButtonIcon,
     ContextMenu,
@@ -102,11 +142,13 @@ export default {
       keywords: '',
       enableWin32Titlebar: false,
       enableLinuxTitlebar: false,
+      isMaximized: false,
     };
   },
   computed: {
-    ...mapState(['settings', 'data']),
+    ...mapState(['settings', 'data', 'showLyrics']),
     isLooseLoggedIn() {
+      void this.data?.loginMode;
       return isLooseLoggedIn();
     },
     avatarUrl() {
@@ -114,13 +156,19 @@ export default {
         ? `${this.data?.user?.avatarUrl}?param=512y512`
         : 'http://s4.music.126.net/style/web2/img/default/default_avatar.jpg?param=60y60';
     },
-    hasCustomTitlebar() {
-      return this.enableWin32Titlebar || this.enableLinuxTitlebar;
+  },
+  watch: {
+    showLyrics() {
+      requestAnimationFrame(() => this.syncMaxButtonRect());
     },
   },
   created() {
     if (process.platform === 'win32') {
       this.enableWin32Titlebar = true;
+      ipcRenderer?.on('isMaximized', (_, value) => {
+        this.isMaximized = value;
+        this.$nextTick(() => this.syncMaxButtonRect());
+      });
     } else if (
       process.platform === 'linux' &&
       this.settings.linuxEnableCustomTitlebar
@@ -128,7 +176,55 @@ export default {
       this.enableLinuxTitlebar = true;
     }
   },
+  mounted() {
+    if (this.enableWin32Titlebar) {
+      this.$nextTick(() => this.syncMaxButtonRect());
+      window.addEventListener('resize', this.syncMaxButtonRect);
+      document.addEventListener('fullscreenchange', this.syncMaxButtonRect);
+    }
+  },
+  beforeUnmount() {
+    window.removeEventListener('resize', this.syncMaxButtonRect);
+    document.removeEventListener('fullscreenchange', this.syncMaxButtonRect);
+  },
   methods: {
+    syncMaxButtonRect() {
+      if (!this.enableWin32Titlebar || !ipcRenderer) return;
+      const btn = this.$refs.maxBtn;
+      if (!btn || this.showLyrics || document.fullscreenElement) {
+        ipcRenderer.send('setMaxButtonRect', 0, 0, 0, 0);
+        return;
+      }
+      const r = btn.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      ipcRenderer.send(
+        'setMaxButtonRect',
+        Math.round(r.left * dpr),
+        Math.round(r.top * dpr),
+        Math.round(r.width * dpr),
+        Math.round(r.height * dpr)
+      );
+    },
+    onNavDblClick(e) {
+      if (!this.enableWin32Titlebar) return;
+      if (e.target.closest('button, a, input, .avatar, .win-controls')) return;
+      this.windowMaxRestore();
+    },
+    windowMinimize() {
+      ipcRenderer?.send('minimize');
+    },
+    windowMaxRestore() {
+      ipcRenderer?.send('maximizeOrUnmaximize');
+    },
+    windowClose() {
+      ipcRenderer?.send('close');
+    },
+    navigatePrimary(path) {
+      if (this.$route.path === path && !Object.keys(this.$route.query).length) {
+        return;
+      }
+      this.$router.push(path);
+    },
     go(where) {
       if (where === 'back') this.$router.go(-1);
       else this.$router.go(1);
@@ -147,7 +243,16 @@ export default {
       });
     },
     showUserProfileMenu(e) {
-      this.$refs.userProfileMenu.openMenu(e);
+      const rect = e.currentTarget?.getBoundingClientRect?.();
+      if (rect) {
+        this.$refs.userProfileMenu.openMenu({
+          x: Math.round(rect.left),
+          y: Math.round(rect.bottom + 8),
+          preventDefault() {},
+        });
+      } else {
+        this.$refs.userProfileMenu.openMenu(e);
+      }
     },
     logout() {
       if (!confirm('确定要退出登录吗？')) return;
@@ -177,25 +282,15 @@ nav {
   top: 0;
   right: 0;
   left: 0;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   height: 64px;
-  padding: {
-    right: 10vw;
-    left: 10vw;
-  }
-  backdrop-filter: saturate(180%) blur(20px);
-
+  padding: 0;
   background-color: var(--color-navbar-bg);
+  border-bottom: 1px solid rgba(128, 128, 128, 0.08);
   z-index: 100;
   -webkit-app-region: drag;
-}
-
-@media (max-width: 1336px) {
-  nav {
-    padding: 0 max(5vw, 90px);
-  }
 }
 
 @supports (-moz-appearance: none) {
@@ -209,10 +304,54 @@ nav.has-custom-titlebar {
   -webkit-app-region: no-drag;
 }
 
-.navigation-buttons {
-  flex: 1;
+nav.has-win-controls .right-part {
+  padding-right: 0;
+}
+
+.win-controls {
   display: flex;
   align-items: center;
+  height: 64px;
+  margin-left: 14px;
+  -webkit-app-region: no-drag;
+  --hover: rgba(128, 128, 128, 0.16);
+  --active: rgba(128, 128, 128, 0.28);
+
+  .win-btn {
+    width: 46px;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: var(--color-text);
+    transition: background 0.12s;
+    user-select: none;
+
+    &:hover {
+      background: var(--hover);
+    }
+    &:active {
+      background: var(--active);
+    }
+    &.close {
+      &:hover {
+        background: #c42b1c;
+        color: #ffffff;
+      }
+      &:active {
+        background: #a52417;
+        color: #ffffff;
+      }
+    }
+  }
+}
+
+.navigation-buttons {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  padding-left: 10vw;
   .svg-icon {
     height: 24px;
     width: 24px;
@@ -221,14 +360,14 @@ nav.has-custom-titlebar {
     -webkit-app-region: no-drag;
   }
 }
-@media (max-width: 970px) {
+@media (max-width: 1336px) {
   .navigation-buttons {
-    flex: unset;
+    padding-left: 5vw;
   }
 }
 
 .navigation-links {
-  flex: 1;
+  justify-self: center;
   display: flex;
   justify-content: center;
   text-transform: uppercase;
@@ -238,10 +377,10 @@ nav.has-custom-titlebar {
     font-size: 18px;
     font-weight: 700;
     text-decoration: none;
+    outline: none;
     border-radius: 6px;
     padding: 6px 10px;
     color: var(--color-text);
-    transition: 0.2s;
     -webkit-user-drag: none;
     margin: {
       right: 12px;
@@ -250,9 +389,11 @@ nav.has-custom-titlebar {
     &:hover {
       background: var(--color-secondary-bg-for-transparent);
     }
+    &:focus-visible {
+      box-shadow: 0 0 0 2px var(--color-primary-bg-for-transparent);
+    }
     &:active {
-      transform: scale(0.92);
-      transition: 0.2s;
+      opacity: 0.78;
     }
   }
   a.active {
@@ -278,7 +419,7 @@ nav.has-custom-titlebar {
     height: 32px;
     background: var(--color-secondary-bg-for-transparent);
     border-radius: 8px;
-    width: 200px;
+    width: clamp(140px, 14vw, 200px);
   }
 
   .svg-icon {
@@ -324,10 +465,11 @@ nav.has-custom-titlebar {
 }
 
 .right-part {
-  flex: 1;
+  justify-self: end;
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  padding-right: 10vw;
   .avatar {
     user-select: none;
     height: 30px;
@@ -344,6 +486,11 @@ nav.has-custom-titlebar {
   .search-button {
     display: none;
     -webkit-app-region: no-drag;
+  }
+}
+@media (max-width: 1336px) {
+  .right-part {
+    padding-right: 5vw;
   }
 }
 </style>

@@ -1,13 +1,13 @@
-import Vue from 'vue';
 import dayjs from 'dayjs';
 import duration from 'dayjs/plugin/duration';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import locale from '@/locale';
 
-Vue.filter('formatTime', (Milliseconds, format = 'HH:MM:SS') => {
+dayjs.extend(duration);
+dayjs.extend(relativeTime);
+
+export function formatTime(Milliseconds, format = 'HH:MM:SS') {
   if (!Milliseconds) return '';
-  dayjs.extend(duration);
-  dayjs.extend(relativeTime);
 
   let time = dayjs.duration(Milliseconds);
   let hours = time.hours().toString();
@@ -38,19 +38,20 @@ Vue.filter('formatTime', (Milliseconds, format = 'HH:MM:SS') => {
       ? `${hours} ${hoursUnit} ${mins} ${minitesUnit}`
       : `${mins} ${minitesUnit}`;
   }
-});
+  return '';
+}
 
-Vue.filter('formatDate', (timestamp, format = 'MMM D, YYYY') => {
+export function formatDate(timestamp, format = 'MMM D, YYYY') {
   if (!timestamp) return '';
   if (locale.locale === 'zh-CN') format = 'YYYY年MM月DD日';
   else if (locale.locale === 'zh-TW') format = 'YYYY年MM月DD日';
   return dayjs(timestamp).format(format);
-});
+}
 
-Vue.filter('formatAlbumType', (type, album) => {
+export function formatAlbumType(type, album) {
   if (!type) return '';
   if (type === 'EP/Single') {
-    return album.size === 1 ? 'Single' : 'EP';
+    return album?.size === 1 ? 'Single' : 'EP';
   } else if (type === 'Single') {
     return 'Single';
   } else if (type === '专辑') {
@@ -58,56 +59,66 @@ Vue.filter('formatAlbumType', (type, album) => {
   } else {
     return type;
   }
-});
+}
 
-Vue.filter('resizeImage', (imgUrl, size = 512) => {
+export function resizeImage(imgUrl, size = 512) {
   if (!imgUrl) return '';
+  if (imgUrl.startsWith('/')) return imgUrl;
   let httpsImgUrl = imgUrl;
   if (imgUrl.slice(0, 5) !== 'https') {
     httpsImgUrl = 'https' + imgUrl.slice(4);
   }
   return `${httpsImgUrl}?param=${size}y${size}`;
-});
+}
 
-Vue.filter('formatPlayCount', count => {
+export function formatPlayCount(count) {
   if (!count) return '';
   if (locale.locale === 'zh-CN') {
     if (count > 100000000) {
-      return `${Math.floor((count / 100000000) * 100) / 100}亿`; // 2.32 亿
+      return `${Math.floor((count / 100000000) * 100) / 100}亿`;
     }
     if (count > 100000) {
-      return `${Math.floor((count / 10000) * 10) / 10}万`; // 232.1 万
+      return `${Math.floor((count / 10000) * 10) / 10}万`;
     }
     if (count > 10000) {
-      return `${Math.floor((count / 10000) * 100) / 100}万`; // 2.3 万
+      return `${Math.floor((count / 10000) * 100) / 100}万`;
     }
     return count;
   } else if (locale.locale === 'zh-TW') {
     if (count > 100000000) {
-      return `${Math.floor((count / 100000000) * 100) / 100}億`; // 2.32 億
+      return `${Math.floor((count / 100000000) * 100) / 100}億`;
     }
     if (count > 100000) {
-      return `${Math.floor((count / 10000) * 10) / 10}萬`; // 232.1 萬
+      return `${Math.floor((count / 10000) * 10) / 10}萬`;
     }
     if (count > 10000) {
-      return `${Math.floor((count / 10000) * 100) / 100}萬`; // 2.3 萬
+      return `${Math.floor((count / 10000) * 100) / 100}萬`;
     }
     return count;
   } else {
     if (count > 10000000) {
-      return `${Math.floor((count / 1000000) * 10) / 10}M`; // 233.2M
+      return `${Math.floor((count / 1000000) * 10) / 10}M`;
     }
     if (count > 1000000) {
-      return `${Math.floor((count / 1000000) * 100) / 100}M`; // 2.3M
+      return `${Math.floor((count / 1000000) * 100) / 100}M`;
     }
     if (count > 1000) {
-      return `${Math.floor((count / 1000) * 100) / 100}K`; // 233.23K
+      return `${Math.floor((count / 1000) * 100) / 100}K`;
     }
     return count;
   }
-});
+}
 
-Vue.filter('toHttps', url => {
+export function toHttps(url) {
   if (!url) return '';
   return url.replace(/^http:/, 'https:');
-});
+}
+
+export default {
+  formatTime,
+  formatDate,
+  formatAlbumType,
+  resizeImage,
+  formatPlayCount,
+  toHttps,
+};

@@ -13,10 +13,42 @@ import {
 } from '@/utils/db';
 import { isCreateMpris, isCreateTray } from '@/utils/platform';
 import { Howl, Howler } from 'howler';
+import { markRaw } from 'vue';
 import shuffle from 'lodash/shuffle';
 import { decode as base642Buffer } from '@/utils/base64';
+import audioEngine from '@/utils/audioEngine';
+import {
+  LEVEL_DISPLAY_LABELS,
+  detectAudioMagic,
+  extToAudioMime,
+  extractExtFromUrl,
+  formatQualityBadge,
+  getNextDowngradeLevel,
+  mimeToAudioExt,
+  normalizeExt,
+  resolveQualityLevel,
+} from '@/utils/audioFormat';
 
 const PLAY_PAUSE_FADE_DURATION = 200;
+const PRELOAD_TRIGGER_ELAPSED_SEC = 8;
+const PRELOAD_TRIGGER_REMAINING_SEC = 30;
+const PRELOAD_URL_TTL_MS = 12 * 60 * 1000;
+
+const HOWLER_SAFE_FORMATS = new Set([
+  'mp3',
+  'flac',
+  'm4a',
+  'mp4',
+  'aac',
+  'wav',
+  'ogg',
+  'opus',
+  'webm',
+]);
+
+export function isLocalTrackId(id) {
+  return typeof id === 'string' && id.startsWith('local:');
+}
 
 const INDEX_IN_PLAY_NEXT = -1;
 
@@ -54,6 +86,18 @@ const excludeSaveKeys = [
   '_playing',
   '_personalFMLoading',
   '_personalFMNextLoading',
+  '_audioSourceMeta',
+  '_currentPlayContext',
+  '_playRequestSeq',
+  '_preloadedTrack',
+  '_preloadSeq',
+  '_preloadAttemptedKey',
+  '_seekGraceUntil',
+  '_crossfadeTriggeredId',
+  '_outgoingHowler',
+  '_sleepTimer',
+  '_lastIpcPlaying',
+  '_lastIpcLiked',
 ];
 
 function setTitle(track) {
@@ -113,12 +157,39 @@ export default class {
     Object.defineProperty(this, '_howler', {
       enumerable: false,
     });
+    this._outgoingHowler = null;
+    Object.defineProperty(this, '_outgoingHowler', {
+      enumerable: false,
+    });
+    this._audioSourceMeta = {
+      label: '',
+      source: '',
+      bitRate: 0,
+      format: '',
+      level: '',
+      detail: '',
+    };
+    this._currentPlayContext = null;
+    this._playRequestSeq = 0;
+    this._preloadedTrack = null;
+    Object.defineProperty(this, '_preloadedTrack', {
+      enumerable: false,
+    });
+    this._preloadSeq = 0;
+    this._preloadAttemptedKey = '';
+    this._seekGraceUntil = 0;
+    this._crossfadeTriggeredId = null;
+    this._sleepTimer = {
+      mode: 'off',
+      action: 'pause',
+      endAt: 0,
+      remainingSec: 0,
+    };
+  }
 
-    // init
+  /** 由 store/index.js 在挂入 Vuex 响应式代理后调用，确保所有回调内 this 均为响应式代理 */
+  init() {
     this._init();
-
-    window.yesplaymusic = {};
-    window.yesplaymusic.player = this;
   }
 
   get repeatMode() {
@@ -212,20 +283,64 @@ export default class {
     let duration = ~~(trackDuration / 1000);
     return duration > 1 ? duration - 1 : duration;
   }
+  _seekHowler(targetTime) {
+    const howlerDur = this._howler?.duration();
+    const fallbackDur = (this._currentTrack?.dt || 0) / 1000;
+    const maxDur =
+      typeof howlerDur === 'number' && howlerDur > 0 ? howlerDur : fallbackDur;
+    const num = Number(targetTime);
+    const clamped = Number.isFinite(num)
+      ? Math.max(0, maxDur > 0 ? Math.min(maxDur, num) : num)
+      : 0;
+    // 立即同步响应式 _progress，避免松手瞬间 VueSlider 回弹到旧位置（暂停态同理）
+    this._progress = clamped;
+    this._seekGraceUntil = Date.now() + 1200;
+    if (this._howler) {
+      const soundId = this._howler._sounds?.[0]?._id;
+      if (soundId !== undefined) {
+        this._howler.seek(clamped, soundId);
+      } else {
+        this._howler.seek(clamped);
+      }
+    }
+    return clamped;
+  }
   get progress() {
     return this._progress;
   }
   set progress(value) {
-    if (this._howler) {
-      this._howler.seek(value);
-      // Tauri 桌面歌词依赖 seeked 即时校准进度（Linux mpris 同理）
-      if (isCreateMpris || process.env.IS_TAURI) {
-        ipcRenderer?.send('seeked', this._howler.seek());
-      }
+    const clamped = this._seekHowler(value);
+    // Tauri 桌面歌词依赖 seeked 即时校准进度（Linux mpris 同理）
+    if (isCreateMpris || process.env.IS_TAURI) {
+      ipcRenderer?.send('seeked', clamped);
+    }
+    if (this._playing) {
+      this._playDiscordPresence(this._currentTrack, clamped);
     }
   }
   get isCurrentTrackLiked() {
     return store.state.liked.songs.includes(this.currentTrack.id);
+  }
+  get audioSourceBadge() {
+    return (
+      this._audioSourceMeta || {
+        label: '',
+        source: '',
+        bitRate: 0,
+        format: '',
+        level: '',
+        detail: '',
+      }
+    );
+  }
+  get sleepTimer() {
+    return this._sleepTimer;
+  }
+
+  _findLocalTrack(id) {
+    if (!isLocalTrackId(id)) return null;
+    const list = store.state.localMusic?.tracks || [];
+    return list.find(t => t.id === id) || null;
   }
 
   _init() {
@@ -262,17 +377,169 @@ export default class {
     }
   }
   _setIntervals() {
-    // 同步播放进度
-    // TODO: 如果 _progress 在别的地方被改变了，
-    // 这个定时器会覆盖之前改变的值，是bug
+    // 同步播放进度 + 睡眠定时倒计时 + 交叉淡入淡出检测
+    let tickCount = 0;
     setInterval(() => {
-      if (this._howler === null) return;
-      this._progress = this._howler.seek();
-      localStorage.setItem('playerCurrentTrackTime', this._progress);
+      this._tickSleepTimer();
+      if (this._howler === null || !this._playing) return;
+      const audioNode = this._howler?._sounds?.[0]?._node;
+      if (!audioNode?.seeking) {
+        const seek = this._howler.seek();
+        if (typeof seek === 'number') {
+          const inSeekGrace = Date.now() < this._seekGraceUntil;
+          // HTML5 <audio> 异步 Range seek 未完成前忽略旧位置，防止定时器把进度拉回弹
+          if (inSeekGrace) {
+            if (Math.abs(seek - this._progress) <= 3) {
+              this._seekGraceUntil = 0;
+              if (Math.abs(seek - this._progress) >= 0.2) {
+                this._progress = seek;
+              }
+            }
+          } else if (Math.abs(seek - this._progress) >= 0.2) {
+            this._progress = seek;
+          }
+        }
+      }
+      tickCount += 1;
+      // 每 5 秒落盘一次当前进度（退出时由 beforeunload 兜底刷盘），避免每秒同步写盘卡顿
+      if (tickCount % 5 === 0) {
+        localStorage.setItem('playerCurrentTrackTime', this._progress);
+      }
       if (isCreateMpris) {
         ipcRenderer?.send('playerCurrentTrackTime', this._progress);
       }
+      this._checkCrossfade();
+      this._maybePreloadNextTrack();
     }, 1000);
+  }
+  _tickSleepTimer() {
+    const st = this._sleepTimer;
+    if (!st || st.mode !== 'countdown') return;
+    const left = Math.max(0, Math.ceil((st.endAt - Date.now()) / 1000));
+    st.remainingSec = left;
+    store.commit('updateSleepTimer', { ...st });
+    if (left <= 0) {
+      const action = st.action;
+      this.clearSleepTimer();
+      this._triggerSleepAction(action);
+    }
+  }
+  _triggerSleepAction(action) {
+    this.pause();
+    if (action === 'exit' && process.env.IS_ELECTRON) {
+      store.dispatch('showToast', '睡眠定时到达，即将退出应用');
+      setTimeout(() => ipcRenderer?.send('exitApp'), 600);
+    } else {
+      store.dispatch('showToast', '睡眠定时到达，已暂停播放');
+    }
+  }
+  setSleepTimer(minutes, action = 'pause') {
+    const mins = Math.max(1, Number(minutes) || 0);
+    const endAt = Date.now() + mins * 60 * 1000;
+    this._sleepTimer = {
+      mode: 'countdown',
+      action,
+      endAt,
+      remainingSec: mins * 60,
+    };
+    store.commit('updateSleepTimer', { ...this._sleepTimer });
+  }
+  setSleepTimerAfterTrack(action = 'pause') {
+    this._sleepTimer = {
+      mode: 'afterTrack',
+      action,
+      endAt: 0,
+      remainingSec: 0,
+    };
+    store.commit('updateSleepTimer', { ...this._sleepTimer });
+  }
+  clearSleepTimer() {
+    this._sleepTimer = {
+      mode: 'off',
+      action: 'pause',
+      endAt: 0,
+      remainingSec: 0,
+    };
+    store.commit('updateSleepTimer', { ...this._sleepTimer });
+  }
+  _checkCrossfade() {
+    const cf = Number(store.state.settings?.crossfadeSeconds) || 0;
+    if (
+      cf <= 0 ||
+      !this._playing ||
+      this._isPersonalFM ||
+      this._repeatMode === 'one' ||
+      this._sleepTimer?.mode === 'afterTrack'
+    ) {
+      return;
+    }
+    const dur =
+      this._howler?.duration() || (this._currentTrack?.dt || 0) / 1000;
+    const pos = typeof this._progress === 'number' ? this._progress : 0;
+    if (!dur || dur < cf + 5) return;
+    const remaining = dur - pos;
+    const trackKey = `${this.currentTrackID}:${this.current}`;
+    if (
+      remaining > 0.3 &&
+      remaining <= cf &&
+      this._crossfadeTriggeredId !== trackKey
+    ) {
+      const [nextId] = this._getNextTrack();
+      if (nextId === undefined) return;
+      this._crossfadeTriggeredId = trackKey;
+      this._crossfadeToNext(cf * 1000);
+    }
+  }
+  _crossfadeToNext(fadeMs) {
+    const outgoing = this._howler;
+    if (outgoing) {
+      this._outgoingHowler = outgoing;
+      try {
+        outgoing.fade(this.volume, 0, fadeMs);
+      } catch (_) {
+        /* ignore */
+      }
+      setTimeout(() => {
+        try {
+          outgoing.unload();
+        } catch (_) {
+          /* ignore */
+        }
+        if (this._outgoingHowler === outgoing) {
+          this._outgoingHowler = null;
+        }
+      }, fadeMs + 250);
+    }
+    this._playNextTrack(false, fadeMs);
+  }
+  updateEqualizer(enabled, gains) {
+    const wasEnabled = audioEngine.enabled;
+    audioEngine.update(enabled, gains);
+    if (Boolean(enabled) !== Boolean(wasEnabled)) {
+      this.clearPreloadedTrack();
+    }
+    // 若从未挂载过 EQ 且新开启了 EQ，尝试直接挂载当前节点（同源/blob）或平滑重载走同源代理
+    if (enabled && !wasEnabled && this._howler) {
+      const node = this._howler?._sounds?.[0]?._node;
+      const src = node?.src || '';
+      const isSameOrigin =
+        src.startsWith('blob:') ||
+        src.startsWith(window.location.origin) ||
+        src.startsWith('/');
+      if (node && isSameOrigin) {
+        audioEngine.attachAudioElement(node, true, gains);
+      } else if (this.currentTrack?.id) {
+        const pos = this.seek(null, false) || 0;
+        const wasPlaying = this.playing;
+        this._replaceCurrentTrackAudio(
+          this.currentTrack,
+          wasPlaying,
+          false
+        ).then(replaced => {
+          if (replaced) this._howler?.seek(pos);
+        });
+      }
+    }
   }
   _getNextTrack() {
     const next = this._reversed ? this.current - 1 : this.current + 1;
@@ -345,26 +612,277 @@ export default class {
       });
     }
   }
-  _playAudioSource(source, autoplay = true) {
-    Howler.unload();
-    this._howler = new Howl({
-      src: [source],
-      html5: true,
-      preload: true,
-      format: ['mp3', 'flac'],
-      onend: () => {
-        this._nextTrackCallback();
-      },
+  _createPlayContext(trackId) {
+    // 使用 markRaw + 递增原始序号 seq，避免 Vue 3 响应式 Proxy 包装导致引用比较失配
+    return markRaw({
+      seq: ++this._playRequestSeq,
+      trackId,
+      sourceType: '', // 'cache' | 'netease' | 'netease-outer' | 'unm' | 'local'
+      requestedLevel: resolveQualityLevel(store.state.settings?.musicQuality),
+      actualLevel: '',
+      ext: '',
+      autoplay: true,
+      failedLevels: new Set(),
+      cacheDeleted: false,
+      unmTried: false,
+      recovering: false,
     });
-    this._howler.on('loaderror', (_, errCode) => {
+  }
+  async _handleMediaLoadError(errCode, howler) {
+    if (this._howler !== howler) return;
+    const track = this.currentTrack;
+    if (!track?.id) return;
+
+    if (
+      !this._currentPlayContext ||
+      this._currentPlayContext.trackId !== track.id
+    ) {
+      this._currentPlayContext = this._createPlayContext(track.id);
+    }
+    const ctx = this._currentPlayContext;
+    const ctxSeq = ctx.seq;
+    if (ctx.recovering) return;
+    ctx.recovering = true;
+
+    const resumeProgress = this.progress || 0;
+    const shouldAutoplay = ctx.autoplay !== false;
+
+    try {
+      // 本地文件无云端降级源，直接给出准确原因并切歌
+      if (track._local || isLocalTrackId(track.id)) {
+        const msg =
+          errCode === 3
+            ? '无法播放本地文件: 音频解码失败'
+            : '无法播放本地文件: 格式不受支持或文件已损坏';
+        store.dispatch('showToast', msg);
+        this._playNextTrack(this._isPersonalFM);
+        return;
+      }
+
+      // 1. 若当前播放来自 IndexedDB 缓存，先删除可能损坏/失效的缓存并重新在线拉取
+      if (ctx.sourceType === 'cache' && !ctx.cacheDeleted) {
+        ctx.cacheDeleted = true;
+        console.warn(
+          `[Player] 缓存音源播放失败(code ${errCode})，清理缓存并重新获取 id=${track.id}`
+        );
+        await deleteTrackSource(track.id).catch(() => {});
+        const freshNetease = await this._getAudioSourceFromNetease(track).catch(
+          () => null
+        );
+        if (
+          track.id !== this.currentTrackID ||
+          this._currentPlayContext?.seq !== ctxSeq
+        ) {
+          return;
+        }
+        if (freshNetease) {
+          ctx.recovering = false;
+          this._playAudioSource(freshNetease, shouldAutoplay);
+          if (resumeProgress > 1) this._howler?.seek(resumeProgress);
+          return;
+        }
+      }
+
+      // 2. 网易云高音质（Hi-Res / FLAC）播放失败：自动逐档降级 hires -> lossless -> exhigh(320K)
+      if (
+        (ctx.sourceType === 'netease' || ctx.sourceType === 'cache') &&
+        isAccountLoggedIn()
+      ) {
+        if (ctx.requestedLevel) ctx.failedLevels.add(ctx.requestedLevel);
+        if (ctx.actualLevel) ctx.failedLevels.add(ctx.actualLevel);
+
+        let nextLevel = getNextDowngradeLevel(
+          ctx.failedLevels,
+          ctx.actualLevel || ctx.requestedLevel
+        );
+        while (nextLevel) {
+          ctx.failedLevels.add(nextLevel);
+          console.warn(
+            `[Player] 音源播放失败(code ${errCode})，自动降级尝试 level=${nextLevel} id=${track.id}`
+          );
+          const downgraded = await this._getAudioSourceFromNetease(track, {
+            levelOverride: nextLevel,
+          }).catch(() => null);
+          if (
+            track.id !== this.currentTrackID ||
+            this._currentPlayContext?.seq !== ctxSeq
+          ) {
+            return;
+          }
+          if (downgraded) {
+            const downgradedLabel =
+              this._audioSourceMeta?.label ||
+              LEVEL_DISPLAY_LABELS[nextLevel] ||
+              nextLevel;
+            store.dispatch(
+              'showToast',
+              `当前音质播放失败，已自动降级为 ${downgradedLabel}`
+            );
+            ctx.recovering = false;
+            this._playAudioSource(downgraded, shouldAutoplay);
+            if (resumeProgress > 1) this._howler?.seek(resumeProgress);
+            return;
+          }
+          nextLevel = getNextDowngradeLevel(ctx.failedLevels, nextLevel);
+        }
+      }
+
+      // 3. 降级无可用源或未登录外链失效：自动回退解灰源（UNM）
+      if (!ctx.unmTried) {
+        ctx.unmTried = true;
+        console.warn(
+          `[Player] 官方音源不可用(code ${errCode})，尝试回退解灰源 id=${track.id}`
+        );
+        const unmSource = await this._getAudioSourceFromUnblockMusic(
+          track
+        ).catch(() => null);
+        if (
+          track.id !== this.currentTrackID ||
+          this._currentPlayContext?.seq !== ctxSeq
+        ) {
+          return;
+        }
+        if (unmSource) {
+          store.dispatch('showToast', '官方音源播放失败，已自动切换解灰源');
+          ctx.recovering = false;
+          this._playAudioSource(unmSource, shouldAutoplay);
+          if (resumeProgress > 1) this._howler?.seek(resumeProgress);
+          return;
+        }
+      }
+
+      // 4. 所有可用源均已耗尽，提示准确原因并切下一首
+      const reason =
+        errCode === 3
+          ? '音频解码失败（已尝试降级与解灰）'
+          : '音源链接失效或格式不受支持（已尝试降级与解灰）';
+      store.dispatch(
+        'showToast',
+        `无法播放 ${track.name || ''}: ${reason}`.trim()
+      );
+      this._playNextTrack(this._isPersonalFM);
+    } finally {
+      if (this._currentPlayContext?.seq === ctxSeq) {
+        ctx.recovering = false;
+      }
+    }
+  }
+  _unloadActiveHowlers(crossfadeMs = 0) {
+    if (crossfadeMs > 0) return;
+    if (this._outgoingHowler) {
+      try {
+        this._outgoingHowler.unload();
+      } catch (_) {
+        /* ignore */
+      }
+      this._outgoingHowler = null;
+    }
+    if (this._howler) {
+      try {
+        this._howler.unload();
+      } catch (_) {
+        /* ignore */
+      }
+      this._howler = null;
+    }
+  }
+  _getPlayUrl(source, eqEnabled) {
+    if (
+      eqEnabled &&
+      process.env.IS_TAURI &&
+      typeof source === 'string' &&
+      /^https?:\/\//i.test(source) &&
+      !source.startsWith(window.location.origin)
+    ) {
+      return `/audio-proxy?url=${encodeURIComponent(source)}`;
+    }
+    return source;
+  }
+  _getHowlerFormat(ext) {
+    return ext && HOWLER_SAFE_FORMATS.has(ext) && Howler.codecs(ext)
+      ? [ext]
+      : ['mp3'];
+  }
+  _replaceBlobRecords(newBlobUrl = null, deferMs = 0) {
+    const staleUrls = this.createdBlobRecords.filter(
+      url => url && url !== newBlobUrl
+    );
+    this.createdBlobRecords = newBlobUrl ? [newBlobUrl] : [];
+    if (!staleUrls.length) return;
+    const revokeAll = () => {
+      for (const url of staleUrls) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+    };
+    if (deferMs > 0) {
+      setTimeout(revokeAll, deferMs + 500);
+    } else {
+      revokeAll();
+    }
+  }
+  _activateHowler(
+    howler,
+    { autoplay = true, crossfadeMs = 0, eqEnabled = false } = {}
+  ) {
+    // 清除预加载待命阶段挂载的静默回调，避免重复绑定
+    howler.off('end');
+    howler.off('loaderror');
+    howler.off('playerror');
+    howler.volume(crossfadeMs > 0 ? 0 : this.volume);
+
+    howler.on('end', () => {
+      // 仅当前活跃实例才响应 end（切歌后旧实例可能仍异步触发）
+      if (this._howler !== howler) return;
+      // 试听片段 / 损坏文件常在几秒内触发 end；过短则先尝试重载音源
+      const played = howler.seek() || 0;
+      const duration = howler.duration() || 0;
+      const expected = (this.currentTrack?.dt || 0) / 1000;
+      const tooShort =
+        !this.currentTrack?._local &&
+        ((duration > 0 && duration < 45 && expected > 90) ||
+          (played > 0 && played < 20 && expected > 60));
+      if (tooShort) {
+        console.warn('[Player] 音频过早结束，尝试重载音源', {
+          played,
+          duration,
+          expected,
+          id: this.currentTrackID,
+        });
+        this._replaceCurrentTrackAudio(this.currentTrack, true, false).then(
+          replaced => {
+            if (!replaced) this._nextTrackCallback();
+          }
+        );
+        return;
+      }
+      this._nextTrackCallback();
+    });
+
+    this._howler = howler;
+
+    // 挂载 10 段 Web Audio EQ
+    if (eqEnabled) {
+      const node = howler._sounds?.[0]?._node;
+      if (node) {
+        node.crossOrigin = 'anonymous';
+        audioEngine.attachAudioElement(
+          node,
+          true,
+          store.state.settings?.eqGains
+        );
+      }
+    }
+
+    howler.on('loaderror', (_, errCode) => {
+      if (this._howler !== howler) return;
       // https://developer.mozilla.org/en-US/docs/Web/API/MediaError/code
-      // code 3: MEDIA_ERR_DECODE
-      if (errCode === 3) {
-        this._playNextTrack(this._isPersonalFM);
-      } else if (errCode === 4) {
-        // code 4: MEDIA_ERR_SRC_NOT_SUPPORTED
-        store.dispatch('showToast', `无法播放: 不支持的音频格式`);
-        this._playNextTrack(this._isPersonalFM);
+      // code 3: MEDIA_ERR_DECODE, code 4: MEDIA_ERR_SRC_NOT_SUPPORTED
+      if (errCode === 3 || errCode === 4 || typeof errCode === 'string') {
+        this._handleMediaLoadError(errCode, howler);
       } else {
         const t = this.progress;
         this._replaceCurrentTrackAudio(this.currentTrack, false, false).then(
@@ -379,8 +897,22 @@ export default class {
         );
       }
     });
+    howler.on('playerror', () => {
+      if (this._howler !== howler) return;
+      // 播放中断（常见于 CDN 断流）时尝试重载，避免直接跳下一首
+      const t = this.progress;
+      this._replaceCurrentTrackAudio(this.currentTrack, true, false).then(
+        replaced => {
+          if (replaced) {
+            this._howler?.seek(t);
+          } else {
+            this._playNextTrack(this._isPersonalFM);
+          }
+        }
+      );
+    });
     if (autoplay) {
-      this.play();
+      this.play(crossfadeMs);
       if (this._currentTrack.name) {
         setTitle(this._currentTrack);
       }
@@ -388,47 +920,178 @@ export default class {
     }
     this.setOutputDevice();
   }
-  _getAudioSourceBlobURL(data) {
-    // Create a new object URL.
-    const source = URL.createObjectURL(new Blob([data]));
-
-    // Clean up the previous object URLs since we've created a new one.
-    // for...of 遍历数组元素（blob URL），for...in 只会得到索引字符串导致泄漏
-    for (const url of this.createdBlobRecords) {
-      URL.revokeObjectURL(url);
+  _playAudioSource(source, autoplay = true, crossfadeMs = 0) {
+    // 仅释放当前/淡出实例，避免全局 Howler.unload() 误杀后台预加载的待命实例
+    this._unloadActiveHowlers(crossfadeMs);
+    this._crossfadeTriggeredId = null;
+    if (this._currentPlayContext) {
+      this._currentPlayContext.autoplay = autoplay;
     }
 
-    // Then, we replace the createBlobRecords with new one with
-    // our newly created object URL.
-    this.createdBlobRecords = [source];
+    // 开启 10 段均衡器时，外部 HTTP(S) 音源走同源 /audio-proxy 避免 Web Audio CORS 限制
+    const eqEnabled = store.state.settings?.eqEnabled === true;
+    const playUrl = this._getPlayUrl(source, eqEnabled);
+    const howlerFormat = this._getHowlerFormat(this._currentPlayContext?.ext);
 
+    // 绑定到本次 Howl 实例，避免旧实例的 end/error 误触发切歌；markRaw 避免 Vue 3 Proxy 破坏引用相等
+    const howler = markRaw(
+      new Howl({
+        src: [playUrl],
+        html5: true,
+        preload: true,
+        volume: crossfadeMs > 0 ? 0 : this.volume,
+        format: howlerFormat,
+      })
+    );
+    this._activateHowler(howler, { autoplay, crossfadeMs, eqEnabled });
+  }
+  _getAudioSourceBlobURL(data, mime = '') {
+    // 构造 Blob 时显式携带真实 MIME，避免 WebView2 / Chromium 对无类型 Blob 触发 MEDIA_ERR_SRC_NOT_SUPPORTED
+    const blobOptions = mime ? { type: mime } : undefined;
+    const source = URL.createObjectURL(new Blob([data], blobOptions));
+    this._replaceBlobRecords(source, 0);
     return source;
   }
-  _getAudioSourceFromCache(id) {
+  _getAudioSourceFromCache(id, options = {}) {
+    const { prefetch = false } = options;
     return getTrackSource(id).then(t => {
-      if (!t) return null;
-      return this._getAudioSourceBlobURL(t.source);
+      if (!t?.source) return null;
+      // 过小的缓存几乎一定是试听片段/失败半包，黑胶 VIP 也该丢弃重拉
+      // 完整 320k 约 2.4MB/分钟；小于 200KB 直接视为无效
+      const size =
+        t.source.byteLength ?? t.source.size ?? (t.source.length || 0);
+      if (size > 0 && size < 200 * 1024) {
+        console.warn(`[Player] 丢弃过短音源缓存 id=${id} size=${size}`);
+        deleteTrackSource(id).catch(() => {});
+        return null;
+      }
+
+      // 校验缓存魔数，拦截历史写入的 HTML/JSON 坏包
+      const magic = detectAudioMagic(t.source);
+      if (!magic.valid) {
+        console.warn(
+          `[Player] 丢弃损坏/非音频缓存 id=${id} reason=${magic.reason}`
+        );
+        deleteTrackSource(id).catch(() => {});
+        return null;
+      }
+
+      // 预缓存下一首若已命中有效缓存，直接结束，不创建/吊销当前曲目的 Blob URL，也不污染当前音质标记
+      if (prefetch) {
+        return 'cached';
+      }
+
+      const mime = t.mime || magic.mime || extToAudioMime(t.ext) || '';
+      const ext = t.ext || magic.ext || mimeToAudioExt(mime) || '';
+      this._audioSourceMeta = formatQualityBadge(
+        t.from || 'netease',
+        t.bitRate,
+        ext,
+        t.level || ''
+      );
+      if (
+        this._currentPlayContext &&
+        String(this._currentPlayContext.trackId) === String(id)
+      ) {
+        this._currentPlayContext.sourceType = 'cache';
+        this._currentPlayContext.actualLevel = t.level || '';
+        this._currentPlayContext.ext = ext;
+      }
+      return this._getAudioSourceBlobURL(t.source, mime);
     });
   }
-  _getAudioSourceFromNetease(track) {
+  _isTrialSongUrl(info) {
+    if (!info) return true;
+    // 明确试听片段
+    if (info.freeTrialInfo != null) return true;
+    // 部分接口用 privilege 标记试听消耗
+    const ftp = info.freeTrialPrivilege;
+    if (ftp && (ftp.resConsumable === true || ftp.userConsumable === true)) {
+      // 黑胶 VIP 正常全曲时这两项多为 false；true 表示仍是试听策略
+      return true;
+    }
+    // type === 1 在部分版本表示试听；仅当同时没有正常 br 时才判试听
+    // 不单靠 type，避免 VIP 正常返回被误杀
+    return false;
+  }
+  _getAudioSourceFromNetease(track, options = {}) {
+    const { levelOverride = null, prefetch = false } = options;
     if (isAccountLoggedIn()) {
-      return getMP3(track.id).then(result => {
-        if (!result.data[0]) return null;
-        if (!result.data[0].url) return null;
-        if (result.data[0].freeTrialInfo !== null) return null; // 跳过只能试听的歌曲
-        const source = result.data[0].url.replace(/^http:/, 'https:');
+      const requestedLevel = resolveQualityLevel(
+        levelOverride ?? store.state.settings?.musicQuality
+      );
+      return getMP3(track.id, requestedLevel).then(result => {
+        // API 失败时 result 可能为 undefined（修复 reject 后更常见）
+        const info = result?.data?.[0];
+        if (!info?.url) return null;
+        if (this._isTrialSongUrl(info)) {
+          console.warn(
+            `[Player] 跳过试听片段 id=${track.id}`,
+            info.freeTrialInfo || info.freeTrialPrivilege
+          );
+          return null;
+        }
+        const source = String(info.url).replace(/^http:/, 'https:');
+        const actualExt = normalizeExt(info.type) || extractExtFromUrl(source);
+        const actualLevel = String(info.level || '')
+          .trim()
+          .toLowerCase();
+
+        if (!prefetch) {
+          this._audioSourceMeta = formatQualityBadge(
+            'netease',
+            info.br,
+            actualExt,
+            actualLevel
+          );
+          if (
+            this._currentPlayContext &&
+            this._currentPlayContext.trackId === track.id
+          ) {
+            this._currentPlayContext.sourceType = 'netease';
+            this._currentPlayContext.requestedLevel = requestedLevel;
+            this._currentPlayContext.actualLevel =
+              actualLevel || requestedLevel;
+            this._currentPlayContext.ext = actualExt;
+          }
+        }
+        // 仅缓存确认非试听的完整音源，附带真实格式与档位
         if (store.state.settings.automaticallyCacheSongs) {
-          cacheTrackSource(track, source, result.data[0].br);
+          cacheTrackSource(track, source, info.br, 'netease', {
+            ext: actualExt,
+            level: actualLevel,
+          }).catch(() => {});
         }
         return source;
       });
     } else {
+      if (levelOverride) {
+        return Promise.resolve(null);
+      }
       return new Promise(resolve => {
+        if (!prefetch) {
+          this._audioSourceMeta = formatQualityBadge(
+            'netease',
+            128000,
+            'mp3',
+            'standard'
+          );
+          if (
+            this._currentPlayContext &&
+            this._currentPlayContext.trackId === track.id
+          ) {
+            this._currentPlayContext.sourceType = 'netease-outer';
+            this._currentPlayContext.requestedLevel = 'standard';
+            this._currentPlayContext.actualLevel = 'standard';
+            this._currentPlayContext.ext = 'mp3';
+          }
+        }
         resolve(`https://music.163.com/song/media/outer/url?id=${track.id}`);
       });
     }
   }
-  async _getAudioSourceFromUnblockMusic(track) {
+  async _getAudioSourceFromUnblockMusic(track, options = {}) {
+    const { prefetch = false } = options;
     console.debug(`[debug][Player.js] _getAudioSourceFromUnblockMusic`);
 
     if (
@@ -475,35 +1138,105 @@ export default class {
       }
     );
 
-    if (store.state.settings.automaticallyCacheSongs && retrieveSongInfo?.url) {
-      // 对于来自 bilibili 的音源
-      // retrieveSongInfo.url 是音频数据的base64编码
-      // 其他音源为实际url
-      const url =
-        retrieveSongInfo.source === 'bilibili'
-          ? `data:application/octet-stream;base64,${retrieveSongInfo.url}`
-          : retrieveSongInfo.url;
-      cacheTrackSource(track, url, 128000, `unm:${retrieveSongInfo.source}`);
-    }
-
-    if (!retrieveSongInfo) {
+    if (!retrieveSongInfo?.url) {
       return null;
     }
 
-    if (retrieveSongInfo.source !== 'bilibili') {
+    const unmFrom = `unm:${retrieveSongInfo.source || 'unm'}`;
+
+    if (retrieveSongInfo.source === 'bilibili') {
+      const buffer = base642Buffer(retrieveSongInfo.url);
+      const magic = detectAudioMagic(buffer);
+      if (!magic.valid) {
+        console.warn('[Player] Bilibili 解灰返回非音频内容，跳过');
+        return null;
+      }
+      const mime = magic.mime || 'audio/mp4';
+      const ext = magic.ext || 'm4a';
+
+      if (store.state.settings.automaticallyCacheSongs) {
+        cacheTrackSource(
+          track,
+          `data:${mime};base64,${retrieveSongInfo.url}`,
+          128000,
+          unmFrom,
+          { mime, ext }
+        ).catch(() => {});
+      }
+
+      if (prefetch) {
+        return 'cached';
+      }
+
+      this._audioSourceMeta = formatQualityBadge(unmFrom, 128000, ext);
+      if (
+        this._currentPlayContext &&
+        this._currentPlayContext.trackId === track.id
+      ) {
+        this._currentPlayContext.sourceType = 'unm';
+        this._currentPlayContext.ext = ext;
+        this._currentPlayContext.unmTried = true;
+      }
+      return this._getAudioSourceBlobURL(buffer, mime);
+    }
+
+    const ext = extractExtFromUrl(retrieveSongInfo.url);
+    if (store.state.settings.automaticallyCacheSongs) {
+      cacheTrackSource(track, retrieveSongInfo.url, 128000, unmFrom, {
+        ext,
+      }).catch(() => {});
+    }
+
+    if (prefetch) {
       return retrieveSongInfo.url;
     }
 
-    const buffer = base642Buffer(retrieveSongInfo.url);
-    return this._getAudioSourceBlobURL(buffer);
+    this._audioSourceMeta = formatQualityBadge(unmFrom, 128000, ext);
+    if (
+      this._currentPlayContext &&
+      this._currentPlayContext.trackId === track.id
+    ) {
+      this._currentPlayContext.sourceType = 'unm';
+      this._currentPlayContext.ext = ext;
+      this._currentPlayContext.unmTried = true;
+    }
+    return retrieveSongInfo.url;
   }
-  _getAudioSource(track) {
-    return this._getAudioSourceFromCache(String(track.id))
+  _getAudioSource(track, options = {}) {
+    const { prefetch = false } = options;
+    if (track?._local || isLocalTrackId(track?.id)) {
+      if (!prefetch) {
+        this._audioSourceMeta = formatQualityBadge(
+          'local',
+          (track._bitrate || 0) * 1000,
+          track._ext
+        );
+        if (
+          this._currentPlayContext &&
+          this._currentPlayContext.trackId === track.id
+        ) {
+          this._currentPlayContext.sourceType = 'local';
+          this._currentPlayContext.ext = normalizeExt(track._ext);
+        }
+      }
+      return Promise.resolve(`/local/audio?id=${encodeURIComponent(track.id)}`);
+    }
+    return this._getAudioSourceFromCache(String(track.id), { prefetch })
       .then(source => {
-        return source ?? this._getAudioSourceFromNetease(track);
+        return source ?? this._getAudioSourceFromNetease(track, { prefetch });
+      })
+      .catch(err => {
+        console.warn('[Player] 获取网易云音源失败，尝试解灰', err);
+        return null;
       })
       .then(source => {
-        return source ?? this._getAudioSourceFromUnblockMusic(track);
+        return (
+          source ?? this._getAudioSourceFromUnblockMusic(track, { prefetch })
+        );
+      })
+      .catch(err => {
+        console.warn('[Player] 获取音源失败', err);
+        return null;
       });
   }
   /**
@@ -516,20 +1249,477 @@ export default class {
       this._currentTrack = { ...this._currentTrack, id };
     }
   }
+  _getUpcomingTrackID() {
+    if (this._isPersonalFM) {
+      const fmNextId = this._personalFMNextTrack?.id;
+      if (!fmNextId || fmNextId == this._personalFMTrack?.id) {
+        return undefined;
+      }
+      return fmNextId;
+    }
+    if (this._repeatMode === 'one') return undefined;
+    const [nextId] = this._getNextTrack();
+    return nextId;
+  }
+  _disposePreloadedEntry(entry) {
+    if (!entry) return;
+    if (entry.howler) {
+      try {
+        entry.howler.off('loaderror');
+        entry.howler.unload();
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    if (entry.blobUrl) {
+      try {
+        URL.revokeObjectURL(entry.blobUrl);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+  clearPreloadedTrack(bumpSeq = true) {
+    if (bumpSeq) {
+      this._preloadSeq += 1;
+    }
+    this._preloadAttemptedKey = '';
+    if (this._preloadedTrack) {
+      const stale = this._preloadedTrack;
+      this._preloadedTrack = null;
+      this._disposePreloadedEntry(stale);
+    }
+  }
+  _invalidatePreloadIfNeeded() {
+    const nextId = this._getUpcomingTrackID();
+    if (this._preloadedTrack && this._preloadedTrack.trackId !== nextId) {
+      this.clearPreloadedTrack();
+    } else {
+      this._preloadAttemptedKey = '';
+    }
+  }
+  _isPreloadedEntryValid(entry, targetId) {
+    if (!entry || entry.trackId !== targetId || entry.failed) return false;
+    if (!entry.howler || entry.howler.state() === 'unloaded') return false;
+    const eqEnabled = store.state.settings?.eqEnabled === true;
+    if (entry.eqEnabled !== eqEnabled) return false;
+    const isLocal = entry.contextSnapshot?.sourceType === 'local';
+    if (!isLocal) {
+      const qualityKey = String(store.state.settings?.musicQuality ?? '320000');
+      if (entry.qualityKey !== qualityKey) return false;
+      if (
+        !entry.blobUrl &&
+        Date.now() - entry.createdAt >= PRELOAD_URL_TTL_MS
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  _takePreloadedTrack(targetId) {
+    if (this._isPreloadedEntryValid(this._preloadedTrack, targetId)) {
+      const entry = this._preloadedTrack;
+      this._preloadedTrack = null;
+      this._preloadSeq += 1;
+      this._preloadAttemptedKey = '';
+      return entry;
+    }
+    if (this._preloadedTrack) {
+      this.clearPreloadedTrack();
+    }
+    return null;
+  }
+  _promotePreloadedTrack(entry, autoplay = true, crossfadeMs = 0) {
+    this._unloadActiveHowlers(crossfadeMs);
+    this._crossfadeTriggeredId = null;
+    this._progress = 0;
+    this._audioSourceMeta = entry.audioSourceMeta;
+
+    const ctx = this._createPlayContext(entry.trackId);
+    ctx.autoplay = autoplay;
+    ctx.sourceType = entry.contextSnapshot?.sourceType || '';
+    ctx.requestedLevel =
+      entry.contextSnapshot?.requestedLevel || ctx.requestedLevel;
+    ctx.actualLevel = entry.contextSnapshot?.actualLevel || '';
+    ctx.ext = entry.contextSnapshot?.ext || '';
+    ctx.unmTried = Boolean(entry.contextSnapshot?.unmTried);
+    this._currentPlayContext = ctx;
+
+    this._replaceBlobRecords(entry.blobUrl || null, crossfadeMs);
+    this._activateHowler(entry.howler, {
+      autoplay,
+      crossfadeMs,
+      eqEnabled: entry.eqEnabled,
+    });
+    console.debug(
+      `[debug][Player.js] promoted preloaded track 👉 ${entry.track?.name} (${entry.audioSourceMeta?.label || ''})`
+    );
+  }
+  _prewarmTrackCover(track) {
+    if (typeof Image === 'undefined') return;
+    const pic = track?.al?.picUrl || '';
+    if (!pic || pic.startsWith('/')) return;
+    const httpsPic = pic.replace(/^http:/, 'https:');
+    const img224 = new Image();
+    img224.src = `${httpsPic}?param=224y224`;
+    const img512 = new Image();
+    img512.src = `${httpsPic}?param=512y512`;
+  }
+  async _resolvePreloadAudioSource(track) {
+    if (!track?.id) return null;
+    if (track._local || isLocalTrackId(track.id)) {
+      const ext = normalizeExt(track._ext);
+      return {
+        sourceUrl: `/local/audio?id=${encodeURIComponent(track.id)}`,
+        blobUrl: null,
+        audioSourceMeta: formatQualityBadge(
+          'local',
+          (track._bitrate || 0) * 1000,
+          track._ext
+        ),
+        sourceType: 'local',
+        requestedLevel: '',
+        actualLevel: '',
+        ext,
+        unmTried: false,
+      };
+    }
+
+    // 1. 优先查 IndexedDB 缓存（独立创建 Blob URL，不干扰当前播放曲目）
+    const cached = await getTrackSource(String(track.id)).catch(() => null);
+    if (cached?.source) {
+      const size =
+        cached.source.byteLength ??
+        cached.source.size ??
+        (cached.source.length || 0);
+      const magic = detectAudioMagic(cached.source);
+      if ((size > 0 && size < 200 * 1024) || !magic.valid) {
+        deleteTrackSource(track.id).catch(() => {});
+      } else {
+        const mime =
+          cached.mime || magic.mime || extToAudioMime(cached.ext) || '';
+        const ext = cached.ext || magic.ext || mimeToAudioExt(mime) || '';
+        const blobUrl = URL.createObjectURL(
+          new Blob([cached.source], mime ? { type: mime } : undefined)
+        );
+        return {
+          sourceUrl: blobUrl,
+          blobUrl,
+          audioSourceMeta: formatQualityBadge(
+            cached.from || 'netease',
+            cached.bitRate,
+            ext,
+            cached.level || ''
+          ),
+          sourceType: 'cache',
+          requestedLevel: resolveQualityLevel(
+            store.state.settings?.musicQuality
+          ),
+          actualLevel: cached.level || '',
+          ext,
+          unmTried: false,
+        };
+      }
+    }
+
+    // 2. 网易云官方音源（/api/song/url/v1 + 旧接口回退）
+    if (isAccountLoggedIn()) {
+      const requestedLevel = resolveQualityLevel(
+        store.state.settings?.musicQuality
+      );
+      const result = await getMP3(track.id, requestedLevel).catch(() => null);
+      const info = result?.data?.[0];
+      if (info?.url && !this._isTrialSongUrl(info)) {
+        const sourceUrl = String(info.url).replace(/^http:/, 'https:');
+        const actualExt =
+          normalizeExt(info.type) || extractExtFromUrl(sourceUrl);
+        const actualLevel = String(info.level || '')
+          .trim()
+          .toLowerCase();
+        if (store.state.settings.automaticallyCacheSongs) {
+          cacheTrackSource(track, sourceUrl, info.br, 'netease', {
+            ext: actualExt,
+            level: actualLevel,
+          }).catch(() => {});
+        }
+        return {
+          sourceUrl,
+          blobUrl: null,
+          audioSourceMeta: formatQualityBadge(
+            'netease',
+            info.br,
+            actualExt,
+            actualLevel
+          ),
+          sourceType: 'netease',
+          requestedLevel,
+          actualLevel: actualLevel || requestedLevel,
+          ext: actualExt,
+          unmTried: false,
+        };
+      }
+    } else {
+      return {
+        sourceUrl: `https://music.163.com/song/media/outer/url?id=${track.id}`,
+        blobUrl: null,
+        audioSourceMeta: formatQualityBadge(
+          'netease',
+          128000,
+          'mp3',
+          'standard'
+        ),
+        sourceType: 'netease-outer',
+        requestedLevel: 'standard',
+        actualLevel: 'standard',
+        ext: 'mp3',
+        unmTried: false,
+      };
+    }
+
+    // 3. 官方无可用源时预解析 UNM 解灰源
+    if (
+      process.env.IS_ELECTRON !== true ||
+      store.state.settings.enableUnblockNeteaseMusic === false
+    ) {
+      return null;
+    }
+    const searchMode =
+      store.state.settings.unmSearchMode === 'order-first' ? 1 : 0;
+    const retrieveSongInfo = await ipcRenderer
+      .invoke('unblock-music', store.state.settings.unmSource, track, {
+        enableFlac: store.state.settings.unmEnableFlac || null,
+        proxyUri: store.state.settings.unmProxyUri || null,
+        searchMode,
+        config: {
+          'joox:cookie': store.state.settings.unmJooxCookie || null,
+          'qq:cookie': store.state.settings.unmQQCookie || null,
+          'ytdl:exe': sanitizeYtDlExe(store.state.settings.unmYtDlExe) || null,
+        },
+      })
+      .catch(() => null);
+    if (!retrieveSongInfo?.url) return null;
+
+    const unmFrom = `unm:${retrieveSongInfo.source || 'unm'}`;
+    if (retrieveSongInfo.source === 'bilibili') {
+      const buffer = base642Buffer(retrieveSongInfo.url);
+      const magic = detectAudioMagic(buffer);
+      if (!magic.valid) return null;
+      const mime = magic.mime || 'audio/mp4';
+      const ext = magic.ext || 'm4a';
+      if (store.state.settings.automaticallyCacheSongs) {
+        cacheTrackSource(
+          track,
+          `data:${mime};base64,${retrieveSongInfo.url}`,
+          128000,
+          unmFrom,
+          { mime, ext }
+        ).catch(() => {});
+      }
+      const blobUrl = URL.createObjectURL(new Blob([buffer], { type: mime }));
+      return {
+        sourceUrl: blobUrl,
+        blobUrl,
+        audioSourceMeta: formatQualityBadge(unmFrom, 128000, ext),
+        sourceType: 'unm',
+        requestedLevel: '',
+        actualLevel: '',
+        ext,
+        unmTried: true,
+      };
+    }
+
+    const ext = extractExtFromUrl(retrieveSongInfo.url);
+    if (store.state.settings.automaticallyCacheSongs) {
+      cacheTrackSource(track, retrieveSongInfo.url, 128000, unmFrom, {
+        ext,
+      }).catch(() => {});
+    }
+    return {
+      sourceUrl: retrieveSongInfo.url,
+      blobUrl: null,
+      audioSourceMeta: formatQualityBadge(unmFrom, 128000, ext),
+      sourceType: 'unm',
+      requestedLevel: '',
+      actualLevel: '',
+      ext,
+      unmTried: true,
+    };
+  }
+  _maybePreloadNextTrack(force = false) {
+    if (store.state.settings?.preloadNextTrack === false) return;
+    if (!force) {
+      if (!this._playing || !this._howler) return;
+      const pos = typeof this._progress === 'number' ? this._progress : 0;
+      const dur =
+        this._howler.duration() || (this._currentTrack?.dt || 0) / 1000;
+      const reachedElapsed = pos >= PRELOAD_TRIGGER_ELAPSED_SEC;
+      const nearEnd = dur > 0 && dur - pos <= PRELOAD_TRIGGER_REMAINING_SEC;
+      if (!reachedElapsed && !nearEnd) return;
+    }
+
+    const nextTrackID = this._getUpcomingTrackID();
+    if (!nextTrackID || nextTrackID === this.currentTrackID) return;
+    if (this._isPreloadedEntryValid(this._preloadedTrack, nextTrackID)) return;
+
+    const qualityKey = String(store.state.settings?.musicQuality ?? '320000');
+    const eqEnabled = store.state.settings?.eqEnabled === true;
+    const attemptKey = `${this.currentTrackID}->${nextTrackID}|q:${qualityKey}|eq:${eqEnabled}`;
+    if (!force && this._preloadAttemptedKey === attemptKey) return;
+    this._preloadAttemptedKey = attemptKey;
+
+    this._preloadNextTrack(nextTrackID);
+  }
+  async _preloadNextTrack(nextTrackID) {
+    if (
+      store.state.settings?.preloadNextTrack === false ||
+      !nextTrackID ||
+      nextTrackID === this.currentTrackID
+    ) {
+      return false;
+    }
+
+    const seq = ++this._preloadSeq;
+    const qualityKey = String(store.state.settings?.musicQuality ?? '320000');
+    const eqEnabled = store.state.settings?.eqEnabled === true;
+
+    let track = null;
+    if (isLocalTrackId(nextTrackID)) {
+      track = this._findLocalTrack(nextTrackID);
+    } else {
+      const data = await getTrackDetail(nextTrackID).catch(() => null);
+      track = data?.songs?.[0] || null;
+    }
+    if (seq !== this._preloadSeq || !track) {
+      return false;
+    }
+
+    // 预热封面与歌词（写入缓存，切歌瞬间即出）
+    this._prewarmTrackCover(track);
+    if (!track._local) {
+      getLyric(track.id).catch(() => {});
+    }
+
+    const resolved = await this._resolvePreloadAudioSource(track).catch(
+      () => null
+    );
+    if (seq !== this._preloadSeq || !resolved?.sourceUrl) {
+      if (resolved?.blobUrl) {
+        try {
+          URL.revokeObjectURL(resolved.blobUrl);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      return false;
+    }
+
+    const playUrl = this._getPlayUrl(resolved.sourceUrl, eqEnabled);
+    const howlerFormat = this._getHowlerFormat(resolved.ext);
+    const howler = markRaw(
+      new Howl({
+        src: [playUrl],
+        html5: true,
+        preload: true,
+        volume: 0,
+        format: howlerFormat,
+      })
+    );
+    if (eqEnabled) {
+      const node = howler._sounds?.[0]?._node;
+      if (node) node.crossOrigin = 'anonymous';
+    }
+
+    const entry = markRaw({
+      trackId: track.id,
+      track,
+      sourceUrl: resolved.sourceUrl,
+      playUrl,
+      blobUrl: resolved.blobUrl || null,
+      howler,
+      audioSourceMeta: resolved.audioSourceMeta,
+      contextSnapshot: {
+        sourceType: resolved.sourceType,
+        requestedLevel: resolved.requestedLevel,
+        actualLevel: resolved.actualLevel,
+        ext: resolved.ext,
+        unmTried: resolved.unmTried,
+      },
+      qualityKey,
+      eqEnabled,
+      createdAt: Date.now(),
+      failed: false,
+    });
+
+    // 后台预加载若发生错误，静默标记失效并释放，不打断当前曲目也不误弹提示
+    howler.on('loaderror', () => {
+      if (this._preloadedTrack?.howler === howler) {
+        entry.failed = true;
+        try {
+          howler.unload();
+        } catch (_) {
+          /* ignore */
+        }
+      }
+    });
+
+    const prev = this._preloadedTrack;
+    this._preloadedTrack = entry;
+    if (prev) {
+      this._disposePreloadedEntry(prev);
+    }
+    console.debug(
+      `[debug][Player.js] preloaded next track 👉 ${track.name} (${resolved.audioSourceMeta?.label || ''})`
+    );
+    return true;
+  }
   _replaceCurrentTrack(
     id,
     autoplay = true,
-    ifUnplayableThen = UNPLAYABLE_CONDITION.PLAY_NEXT_TRACK
+    ifUnplayableThen = UNPLAYABLE_CONDITION.PLAY_NEXT_TRACK,
+    crossfadeMs = 0
   ) {
     // 听歌打卡的对象必须是「上一首完整加载过的歌」：
     // currentTrack 的 id 可能已被乐观更新改写，不能直接拿来当上一首
     const outgoingTrack = this._loadedTrack ?? this._currentTrack;
-    if (autoplay && outgoingTrack?.name) {
+    if (autoplay && outgoingTrack?.name && !outgoingTrack._local) {
       this._scrobble(outgoingTrack, this._howler?.seek());
     }
     this._setCurrentTrackIdOptimistically(id);
+    this._preloadAttemptedKey = '';
+
+    // 命中已预热的下一首待命实例：零等待直接接管播放（省去详情请求、URL 解析与首帧建连）
+    const preloaded = this._takePreloadedTrack(id);
+    if (preloaded) {
+      const track = preloaded.track;
+      this._loadedTrack = track;
+      this._currentTrack = track;
+      this._updateMediaSessionMetaData(track);
+      this._promotePreloadedTrack(preloaded, autoplay, crossfadeMs);
+      return Promise.resolve(true);
+    }
+
+    // 本地音乐直接从已扫描列表读取元数据，不请求网易云接口
+    if (isLocalTrackId(id)) {
+      const localTrack = this._findLocalTrack(id);
+      if (!localTrack) {
+        return Promise.resolve(false);
+      }
+      this._loadedTrack = localTrack;
+      this._currentTrack = localTrack;
+      this._updateMediaSessionMetaData(localTrack);
+      return this._replaceCurrentTrackAudio(
+        localTrack,
+        autoplay,
+        false,
+        ifUnplayableThen,
+        crossfadeMs
+      );
+    }
+
     return getTrackDetail(id).then(data => {
-      const track = data.songs[0];
+      if (id !== this.currentTrackID) return false;
+      const track = data?.songs?.[0];
+      if (!track) return false;
       this._loadedTrack = track;
       this._currentTrack = track;
       this._updateMediaSessionMetaData(track);
@@ -537,7 +1727,8 @@ export default class {
         track,
         autoplay,
         true,
-        ifUnplayableThen
+        ifUnplayableThen,
+        crossfadeMs
       );
     });
   }
@@ -548,19 +1739,27 @@ export default class {
     track,
     autoplay,
     isCacheNextTrack,
-    ifUnplayableThen = UNPLAYABLE_CONDITION.PLAY_NEXT_TRACK
+    ifUnplayableThen = UNPLAYABLE_CONDITION.PLAY_NEXT_TRACK,
+    crossfadeMs = 0
   ) {
+    const ctx = this._createPlayContext(track.id);
+    const ctxSeq = ctx.seq;
+    ctx.autoplay = autoplay;
+    this._currentPlayContext = ctx;
+
     return this._getAudioSource(track).then(source => {
+      // 切歌或再次触发切换音质后，丢弃过期异步回调
+      if (
+        track.id !== this.currentTrackID ||
+        this._currentPlayContext?.seq !== ctxSeq
+      ) {
+        return false;
+      }
       if (source) {
-        let replaced = false;
-        if (track.id === this.currentTrackID) {
-          this._playAudioSource(source, autoplay);
-          replaced = true;
-        }
-        if (isCacheNextTrack) {
-          this._cacheNextTrack();
-        }
-        return replaced;
+        this._playAudioSource(source, autoplay, crossfadeMs);
+        // 下一首预加载由 _setIntervals 在当前歌曲稳定播满 8 秒或接近曲末时静默触发，
+        // 避免刚切歌 0 秒时整首下载抢占当前播放带宽
+        return true;
       } else {
         store.dispatch('showToast', `无法播放 ${track.name}`);
         switch (ifUnplayableThen) {
@@ -582,15 +1781,7 @@ export default class {
     });
   }
   _cacheNextTrack() {
-    let nextTrackID = this._isPersonalFM
-      ? this._personalFMNextTrack?.id ?? 0
-      : this._getNextTrack()[0];
-    if (!nextTrackID) return;
-    if (this._personalFMTrack.id == nextTrackID) return;
-    getTrackDetail(nextTrackID).then(data => {
-      let track = data.songs[0];
-      this._getAudioSource(track);
-    });
+    this._maybePreloadNextTrack(true);
   }
   _loadSelfFromLocalStorage() {
     const player = JSON.parse(localStorage.getItem('player'));
@@ -695,7 +1886,15 @@ export default class {
     }
   }
   _nextTrackCallback() {
-    this._scrobble(this._currentTrack, 0, true);
+    if (!this._currentTrack?._local) {
+      this._scrobble(this._currentTrack, 0, true);
+    }
+    if (this._sleepTimer?.mode === 'afterTrack') {
+      const action = this._sleepTimer.action;
+      this.clearSleepTimer();
+      this._triggerSleepAction(action);
+      return;
+    }
     if (!this.isPersonalFM && this.repeatMode === 'one') {
       this._replaceCurrentTrack(this.currentTrackID);
     } else {
@@ -713,7 +1912,7 @@ export default class {
           this._personalFMNextTrack = undefined;
         } else {
           this._personalFMNextTrack = result.data[0];
-          this._cacheNextTrack(); // cache next track
+          this._invalidatePreloadIfNeeded();
         }
         this._personalFMNextLoading = false;
         return [true, this._personalFMNextTrack];
@@ -744,18 +1943,18 @@ export default class {
     }
     ipcRenderer?.send('pauseDiscordPresence', track);
   }
-  _playNextTrack(isPersonal) {
+  _playNextTrack(isPersonal, crossfadeMs = 0) {
     if (isPersonal) {
       this.playNextFMTrack();
     } else {
-      this.playNextTrack();
+      this.playNextTrack(crossfadeMs);
     }
   }
 
   appendTrack(trackID) {
-    this.list.append(trackID);
+    this.list.push(trackID);
   }
-  playNextTrack() {
+  playNextTrack(crossfadeMs = 0) {
     // TODO: 切换歌曲时增加加载中的状态
     const [trackID, index] = this._getNextTrack();
     if (trackID === undefined) {
@@ -769,7 +1968,12 @@ export default class {
       next = this.current;
     }
     this.current = next;
-    this._replaceCurrentTrack(trackID);
+    this._replaceCurrentTrack(
+      trackID,
+      true,
+      UNPLAYABLE_CONDITION.PLAY_NEXT_TRACK,
+      crossfadeMs
+    );
     return true;
   }
   async playNextFMTrack() {
@@ -848,13 +2052,14 @@ export default class {
       this._pauseDiscordPresence(this._currentTrack);
     });
   }
-  play() {
+  play(fadeInMs = 0) {
     if (this._howler?.playing()) return;
 
+    const fadeDuration = fadeInMs > 0 ? fadeInMs : PLAY_PAUSE_FADE_DURATION;
     this._howler?.play();
 
     this._howler?.once('play', () => {
-      this._howler?.fade(0, this.volume, PLAY_PAUSE_FADE_DURATION);
+      this._howler?.fade(0, this.volume, fadeDuration);
 
       // 播放时确保开启player.
       // 避免因"忘记设置"导致在播放时播放器不显示的Bug
@@ -885,15 +2090,27 @@ export default class {
   seek(time = null, sendMpris = true) {
     // Tauri 桌面歌词依赖 seeked 即时校准进度（Linux mpris 同理）；
     // 判 null 而非 truthy：seek(0) 也应发送，seek(null) 为读取用法不发
-    if ((isCreateMpris || process.env.IS_TAURI) && sendMpris && time !== null) {
-      ipcRenderer?.send('seeked', time);
-    }
     if (time !== null) {
-      this._howler?.seek(time);
-      if (this._playing)
-        this._playDiscordPresence(this._currentTrack, this.seek(null, false));
+      const clamped = this._seekHowler(time);
+      if ((isCreateMpris || process.env.IS_TAURI) && sendMpris) {
+        ipcRenderer?.send('seeked', clamped);
+      }
+      if (this._playing) {
+        this._playDiscordPresence(this._currentTrack, clamped);
+      }
+      return clamped;
     }
-    return this._howler === null ? 0 : this._howler.seek();
+    if (this._howler === null) return 0;
+    const pos = this._howler.seek();
+    if (typeof pos !== 'number') return this._progress;
+    const audioNode = this._howler?._sounds?.[0]?._node;
+    if (
+      audioNode?.seeking ||
+      (Date.now() < this._seekGraceUntil && Math.abs(pos - this._progress) > 3)
+    ) {
+      return this._progress;
+    }
+    return pos;
   }
   mute() {
     if (this.volume === 0) {
@@ -917,6 +2134,7 @@ export default class {
     autoPlayTrackID = 'first'
   ) {
     this._isPersonalFM = false;
+    this.clearPreloadedTrack();
     this.list = trackIDs;
     this.current = 0;
     this._playlistSource = {
@@ -980,6 +2198,8 @@ export default class {
     this._playNextList.push(trackID);
     if (playNow) {
       this.playNextTrack();
+    } else {
+      this._invalidatePreloadIfNeeded();
     }
   }
   playPersonalFM() {
@@ -1000,9 +2220,15 @@ export default class {
 
   sendSelfToIpcMain() {
     if (process.env.IS_ELECTRON !== true) return false;
-    let liked = store.state.liked.songs.includes(this.currentTrack.id);
+    const playing = this.playing === true;
+    const liked = store.state.liked.songs.includes(this.currentTrack?.id);
+    if (this._lastIpcPlaying === playing && this._lastIpcLiked === liked) {
+      return false;
+    }
+    this._lastIpcPlaying = playing;
+    this._lastIpcLiked = liked;
     ipcRenderer?.send('player', {
-      playing: this.playing,
+      playing,
       likedCurrentTrack: liked,
     });
     setTrayLikeState(liked);
@@ -1016,26 +2242,38 @@ export default class {
     } else {
       this.repeatMode = 'on';
     }
+    this._invalidatePreloadIfNeeded();
     if (isCreateMpris) {
       ipcRenderer?.send('switchRepeatMode', this.repeatMode);
     }
   }
   switchShuffle() {
     this.shuffle = !this.shuffle;
+    this._invalidatePreloadIfNeeded();
     if (isCreateMpris) {
       ipcRenderer?.send('switchShuffle', this.shuffle);
     }
   }
   switchReversed() {
     this.reversed = !this.reversed;
+    this._invalidatePreloadIfNeeded();
   }
   /**
    * 切换音质后重载当前曲目音源：
    * 先清除该曲音源缓存（避免命中旧音质），再重新获取音源，保持进度与播放状态
    */
   switchQuality() {
+    this.clearPreloadedTrack();
+    if (
+      !this.currentTrack?.id ||
+      this.currentTrack._local ||
+      isLocalTrackId(this.currentTrack.id)
+    ) {
+      return;
+    }
     const progress = this.progress;
     const autoplay = this.playing;
+    this._currentPlayContext = null;
     deleteTrackSource(this.currentTrack.id)
       .catch(() => {})
       .then(() => {
@@ -1054,8 +2292,80 @@ export default class {
 
   clearPlayNextList() {
     this._playNextList = [];
+    this._invalidatePreloadIfNeeded();
   }
   removeTrackFromQueue(index) {
     this._playNextList.splice(index, 1);
+    this._invalidatePreloadIfNeeded();
+  }
+  movePlayNextTrack(fromIndex, toIndex) {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= this._playNextList.length ||
+      toIndex >= this._playNextList.length
+    ) {
+      return;
+    }
+    const copy = this._playNextList.slice();
+    const [item] = copy.splice(fromIndex, 1);
+    copy.splice(toIndex, 0, item);
+    this._playNextList = copy;
+    this._invalidatePreloadIfNeeded();
+  }
+  moveTrackInList(fromIndex, toIndex) {
+    const arr = this.list.slice();
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= arr.length ||
+      toIndex >= arr.length
+    ) {
+      return;
+    }
+    const curId = this.currentTrackID;
+    const [item] = arr.splice(fromIndex, 1);
+    arr.splice(toIndex, 0, item);
+    if (this.shuffle) {
+      this._shuffledList = arr;
+    } else {
+      this._list = arr;
+    }
+    const newCur = arr.indexOf(curId);
+    if (newCur !== -1) this.current = newCur;
+    this._invalidatePreloadIfNeeded();
+  }
+  removeTrackFromList(index) {
+    const arr = this.list.slice();
+    if (index < 0 || index >= arr.length) return;
+    const curIdx = this.current;
+    arr.splice(index, 1);
+    if (this.shuffle) {
+      this._shuffledList = arr;
+    } else {
+      this._list = arr;
+    }
+    if (index < curIdx) {
+      this.current = Math.max(0, curIdx - 1);
+      this._invalidatePreloadIfNeeded();
+    } else if (index === curIdx && arr.length > 0) {
+      const nextIdx = Math.min(curIdx, arr.length - 1);
+      this.current = nextIdx;
+      this._replaceCurrentTrack(arr[nextIdx]);
+    } else if (arr.length === 0) {
+      this.current = 0;
+      this.clearPreloadedTrack();
+    } else {
+      this._invalidatePreloadIfNeeded();
+    }
+  }
+  clearPlaylist() {
+    this._playNextList = [];
+    this._list = [];
+    this._shuffledList = [];
+    this.current = 0;
+    this.clearPreloadedTrack();
   }
 }

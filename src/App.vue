@@ -1,20 +1,68 @@
 <template>
-  <div id="app" :class="{ 'user-select-none': userSelectNone }">
+  <div
+    id="app"
+    :class="{
+      'user-select-none': userSelectNone,
+      'has-player': enablePlayer && showPlayer,
+    }"
+  >
     <Scrollbar v-show="!showLyrics" ref="scrollbar" />
     <Navbar v-show="showNavbar" ref="navbar" />
     <main
       ref="main"
-      :style="{ overflow: enableScrolling ? 'auto' : 'hidden' }"
-      @scroll="handleScroll"
+      class="main-stage"
+      :class="{ 'scroll-locked': !enableScrolling }"
     >
-      <keep-alive>
-        <router-view v-if="$route.meta.keepAlive"></router-view>
-      </keep-alive>
-      <router-view v-if="!$route.meta.keepAlive"></router-view>
+      <div
+        v-if="visitedTabs.home"
+        ref="scrollerHome"
+        class="tab-scroller primary-tab-pane"
+        :class="[$route.name === 'home' ? 'is-active' : 'is-inactive']"
+        :inert="$route.name !== 'home'"
+        @scroll="handleScroll"
+      >
+        <HomeView :active="$route.name === 'home'" />
+      </div>
+      <div
+        v-if="visitedTabs.explore"
+        ref="scrollerExplore"
+        class="tab-scroller primary-tab-pane"
+        :class="[$route.name === 'explore' ? 'is-active' : 'is-inactive']"
+        :inert="$route.name !== 'explore'"
+        @scroll="handleScroll"
+      >
+        <ExploreView :active="$route.name === 'explore'" />
+      </div>
+      <div
+        v-if="visitedTabs.library && isLooseLoggedIn"
+        ref="scrollerLibrary"
+        class="tab-scroller primary-tab-pane"
+        :class="[$route.name === 'library' ? 'is-active' : 'is-inactive']"
+        :inert="$route.name !== 'library'"
+        @scroll="handleScroll"
+      >
+        <LibraryView :active="$route.name === 'library'" />
+      </div>
+      <div
+        ref="scrollerSecondary"
+        class="tab-scroller secondary-route-pane"
+        :class="[!isPrimaryRoute ? 'is-active' : 'is-inactive']"
+        @scroll="handleScroll"
+      >
+        <router-view v-slot="{ Component, route }">
+          <keep-alive :include="keepAliveComponents">
+            <component
+              :is="isPrimaryRoute ? null : Component"
+              :key="route.meta.keepAlive ? route.name : route.fullPath"
+            />
+          </keep-alive>
+        </router-view>
+      </div>
     </main>
     <transition name="slide-up">
       <Player v-if="enablePlayer" v-show="showPlayer" ref="player" />
     </transition>
+    <PlayQueueDrawer v-if="enablePlayer" />
     <Toast />
     <ModalAddTrackToPlaylist v-if="isAccountLoggedIn" />
     <ModalNewPlaylist v-if="isAccountLoggedIn" />
@@ -30,10 +78,14 @@ import ModalNewPlaylist from './components/ModalNewPlaylist.vue';
 import Scrollbar from './components/Scrollbar.vue';
 import Navbar from './components/Navbar.vue';
 import Player from './components/Player.vue';
+import PlayQueueDrawer from './components/PlayQueueDrawer.vue';
 import Toast from './components/Toast.vue';
 import { ipcRenderer } from './electron/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import Lyrics from './views/lyrics.vue';
+import HomeView from './views/home.vue';
+import ExploreView from './views/explore.vue';
+import LibraryView from './views/library.vue';
 import { mapState } from 'vuex';
 
 export default {
@@ -41,22 +93,46 @@ export default {
   components: {
     Navbar,
     Player,
+    PlayQueueDrawer,
     Toast,
     ModalAddTrackToPlaylist,
     ModalNewPlaylist,
     Lyrics,
     Scrollbar,
+    HomeView,
+    ExploreView,
+    LibraryView,
   },
   data() {
     return {
       isElectron: process.env.IS_ELECTRON, // true || undefined
       userSelectNone: false,
+      visitedTabs: {
+        home: false,
+        explore: false,
+        library: false,
+      },
+      keepAliveComponents: ['Artist', 'ArtistMV', 'Next', 'Search', 'Login'],
     };
   },
   computed: {
-    ...mapState(['showLyrics', 'settings', 'player', 'enableScrolling']),
+    ...mapState([
+      'showLyrics',
+      'settings',
+      'player',
+      'enableScrolling',
+      'data',
+    ]),
     isAccountLoggedIn() {
       return isAccountLoggedIn();
+    },
+    isLooseLoggedIn() {
+      // 依赖 data.loginMode 以便登录/登出时响应式刷新
+      void this.data?.loginMode;
+      return isLooseLoggedIn();
+    },
+    isPrimaryRoute() {
+      return ['home', 'explore', 'library'].includes(this.$route.name);
     },
     showPlayer() {
       return (
@@ -76,12 +152,22 @@ export default {
       return this.$route.name !== 'lastfmCallback';
     },
   },
+  watch: {
+    '$route.name': {
+      immediate: true,
+      handler(name) {
+        if (name === 'home' || name === 'explore' || name === 'library') {
+          this.visitedTabs[name] = true;
+        }
+      },
+    },
+  },
   created() {
     if (this.isElectron) ipcRenderer(this);
     window.addEventListener('keydown', this.handleKeydown);
     this.fetchData();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('keydown', this.handleKeydown);
   },
   methods: {
@@ -105,8 +191,16 @@ export default {
         this.$store.dispatch('fetchCloudDisk');
       }
     },
-    handleScroll() {
-      this.$refs.scrollbar.handleScroll();
+    getActiveScroller() {
+      const name = this.$route?.name;
+      if (name === 'home') return this.$refs.scrollerHome;
+      if (name === 'explore') return this.$refs.scrollerExplore;
+      if (name === 'library') return this.$refs.scrollerLibrary;
+      return this.$refs.scrollerSecondary;
+    },
+    handleScroll(e) {
+      if (e?.target && e.target !== this.getActiveScroller()) return;
+      this.$refs.scrollbar?.handleScroll();
     },
   },
 };
@@ -115,36 +209,65 @@ export default {
 <style lang="scss">
 #app {
   width: 100%;
-  transition: all 0.4s;
 }
 
-main {
+main.main-stage {
   position: fixed;
   top: 0;
   bottom: 0;
   right: 0;
   left: 0;
-  overflow: auto;
+  overflow: hidden;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.tab-scroller {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 64px 10vw 96px 10vw;
   box-sizing: border-box;
   scrollbar-width: none; // firefox
+  contain: strict;
+  transform: translateZ(0);
+  will-change: opacity;
+  &::-webkit-scrollbar {
+    width: 0px;
+  }
+  &.is-active {
+    opacity: 1;
+    z-index: 2;
+    pointer-events: auto;
+  }
+  &.is-inactive {
+    opacity: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+}
+
+.secondary-route-pane.is-inactive {
+  display: none;
+}
+
+main.main-stage.scroll-locked .tab-scroller {
+  overflow: hidden;
 }
 
 @media (max-width: 1336px) {
-  main {
+  .tab-scroller {
     padding: 64px 5vw 96px 5vw;
   }
 }
 
-main::-webkit-scrollbar {
-  width: 0px;
-}
-
 .slide-up-enter-active,
 .slide-up-leave-active {
-  transition: transform 0.4s;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
-.slide-up-enter,
+.slide-up-enter-from,
 .slide-up-leave-to {
   transform: translateY(100%);
 }

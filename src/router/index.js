@@ -1,13 +1,22 @@
-import Vue from 'vue';
-import VueRouter from 'vue-router';
+import {
+  createRouter,
+  createWebHashHistory,
+  createWebHistory,
+} from 'vue-router';
 import { isLooseLoggedIn, isAccountLoggedIn } from '@/utils/auth';
 
-Vue.use(VueRouter);
+// 首页 / 发现 / 音乐库由 App.vue 常驻面板（content-visibility: hidden）直管，
+// 切页零 DOM 拆装、零纹理重建；路由表仅提供空占位避免重复实例化。
+const PrimaryTabPlaceholder = {
+  name: 'PrimaryTabPlaceholder',
+  render: () => null,
+};
+
 const routes = [
   {
     path: '/',
     name: 'home',
-    component: () => import('@/views/home.vue'),
+    component: PrimaryTabPlaceholder,
     meta: {
       keepAlive: true,
       savePosition: true,
@@ -90,7 +99,7 @@ const routes = [
   {
     path: '/explore',
     name: 'explore',
-    component: () => import('@/views/explore.vue'),
+    component: PrimaryTabPlaceholder,
     meta: {
       keepAlive: true,
       savePosition: true,
@@ -99,7 +108,7 @@ const routes = [
   {
     path: '/library',
     name: 'library',
-    component: () => import('@/views/library.vue'),
+    component: PrimaryTabPlaceholder,
     meta: {
       requireLogin: true,
       keepAlive: true,
@@ -134,24 +143,21 @@ const routes = [
   },
 ];
 
-const router = new VueRouter({
-  mode: process.env.IS_ELECTRON ? 'hash' : 'history',
+const router = createRouter({
+  history: process.env.IS_ELECTRON
+    ? createWebHashHistory()
+    : createWebHistory(),
   routes,
 });
 
-const originalPush = VueRouter.prototype.push;
-VueRouter.prototype.push = function push(location) {
-  return originalPush.call(this, location).catch(err => err);
-};
-
 router.beforeEach((to, from, next) => {
-  // 需要登录的逻辑
   if (to.meta.requireAccountLogin) {
     if (isAccountLoggedIn()) {
       next();
     } else {
       next({ path: '/login/account' });
     }
+    return;
   }
   if (to.meta.requireLogin) {
     if (isLooseLoggedIn()) {

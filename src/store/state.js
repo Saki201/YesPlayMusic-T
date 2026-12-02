@@ -12,8 +12,20 @@ updateApp();
 
 export default {
   showLyrics: false,
+  showQueueDrawer: false,
   enableScrolling: true,
   title: 'YesPlayMusic-T',
+  sleepTimer: {
+    mode: 'off', // off | countdown | afterTrack
+    action: 'pause', // pause | exit
+    endAt: 0,
+    remainingSec: 0,
+  },
+  localMusic: {
+    dirs: [],
+    tracks: [],
+    loading: false,
+  },
   liked: {
     songs: [],
     songsWithDetails: [], // 只有前12首

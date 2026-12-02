@@ -186,18 +186,46 @@ fn sanitize_ytdl_exe(raw: &str) -> Option<String> {
     }
 }
 
+const MAX_BILI_AUDIO_BYTES: usize = 100 * 1024 * 1024;
+const BILI_FETCH_TIMEOUT_SECS: u64 = 30;
+
 /// bilivideo 音频需带 Referer 拉取后转 base64（对照 getBiliVideoFile）
-async fn fetch_bili_base64(url: &str) -> Result<String, String> {
-    let client = reqwest::Client::new();
-    let resp = client
+async fn fetch_bili_base64(url: &str, proxy_uri: Option<&str>) -> Result<String, String> {
+    let mut builder = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(BILI_FETCH_TIMEOUT_SECS));
+    if let Some(proxy_str) = proxy_uri.filter(|s| !s.trim().is_empty()) {
+        if let Ok(proxy) = reqwest::Proxy::all(proxy_str) {
+            builder = builder.proxy(proxy);
+        }
+    }
+    let client = builder.build().map_err(|e| e.to_string())?;
+    let mut resp = client
         .get(url)
         .header("Referer", "https://www.bilibili.com/")
         .header("User-Agent", "okhttp/3.4.1")
         .send()
         .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
         .map_err(|e| e.to_string())?;
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+
+    if let Some(len) = resp.content_length() {
+        if len > MAX_BILI_AUDIO_BYTES as u64 {
+            return Err(format!("bilibili 音频体积超限: {len} bytes"));
+        }
+    }
+
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if buf.len().saturating_add(chunk.len()) > MAX_BILI_AUDIO_BYTES {
+            return Err("bilibili 音频体积超过 100MB 上限".to_string());
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    if buf.is_empty() {
+        return Err("bilibili 音频响应为空".to_string());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(&buf))
 }
 
 #[tauri::command]
@@ -239,7 +267,7 @@ pub async fn unblock_music(
 
     // bilibili 音源特判：转 base64（前端按 source === 'bilibili' 处理 data URI）
     if retrieved.url.contains("bilivideo.com") {
-        match fetch_bili_base64(&retrieved.url).await {
+        match fetch_bili_base64(&retrieved.url, ctx.proxy_uri.as_deref()).await {
             Ok(b64) => retrieved.url = b64,
             Err(e) => {
                 eprintln!("[unm] bilibili 音频拉取失败: {e}");
@@ -249,4 +277,21 @@ pub async fn unblock_music(
     }
 
     serde_json::to_value(&retrieved).unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_ytdl_exe;
+
+    #[test]
+    fn sanitize_ytdl_exe_allows_basename_and_rejects_paths() {
+        assert_eq!(sanitize_ytdl_exe("yt-dlp"), Some("yt-dlp".to_string()));
+        assert_eq!(
+            sanitize_ytdl_exe("yt-dlp.exe"),
+            Some("yt-dlp.exe".to_string())
+        );
+        assert_eq!(sanitize_ytdl_exe("C:\\tools\\yt-dlp.exe"), None);
+        assert_eq!(sanitize_ytdl_exe("yt-dlp --exec calc"), None);
+        assert_eq!(sanitize_ytdl_exe("cmd.exe"), None);
+    }
 }

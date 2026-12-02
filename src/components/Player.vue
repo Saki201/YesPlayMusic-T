@@ -7,6 +7,7 @@
         'nyancat-stop': settings.nyancatStyle && !player.playing,
       }"
       @click.stop
+      @mousedown.stop
     >
       <vue-slider
         v-model="player.progress"
@@ -25,26 +26,56 @@
     <div class="controls">
       <div class="playing">
         <div class="container" @click.stop>
-          <img
-            :src="currentTrack.al && currentTrack.al.picUrl | resizeImage(224)"
-            loading="lazy"
-            @click="goToAlbum"
-          />
-          <div class="track-info" :title="audioSource">
-            <div
-              :class="['name', { 'has-list': hasList() }]"
-              @click="hasList() && goToList()"
-            >
-              {{ currentTrack.name }}
+          <div class="cover-wrap" @click="handleCoverClick">
+            <img v-if="coverSrc" :src="coverSrc" loading="lazy" />
+            <div v-else class="cover-fallback">♪</div>
+            <div class="cover-hover-hint" title="查看专辑 / 歌词">
+              <svg-icon icon-class="arrow-up" />
             </div>
-            <div class="artist">
-              <span
-                v-for="(ar, index) in currentTrack.ar"
-                :key="ar.id"
-                @click="ar.id && goToArtist(ar.id)"
+          </div>
+          <div class="track-info" :title="audioSource">
+            <div class="title-row">
+              <div
+                :class="['name', { 'has-list': hasList() }]"
+                @click="hasList() && goToList()"
               >
-                <span :class="{ ar: ar.id }"> {{ ar.name }} </span
-                ><span v-if="index !== currentTrack.ar.length - 1">, </span>
+                {{ currentTrack.name }}
+              </div>
+              <button
+                v-if="qualityBadgeLabel"
+                class="quality-pill"
+                :class="{
+                  unm: isUnmSource,
+                  local: isLocalSource,
+                  hires: isHiResSource,
+                }"
+                :title="qualityBadgeTooltip"
+                @click="openQualityMenu"
+              >
+                {{ qualityBadgeLabel }}
+              </button>
+            </div>
+            <div class="sub-row">
+              <div class="artist">
+                <span
+                  v-for="(ar, index) in currentTrack.ar"
+                  :key="`${ar.id}-${index}`"
+                  @click="ar.id && goToArtist(ar.id)"
+                >
+                  <span :class="{ ar: ar.id }"> {{ ar.name }} </span><span
+                    v-if="index !== currentTrack.ar.length - 1"
+                    >,
+                  </span>
+                </span>
+              </div>
+              <span
+                v-if="
+                  settings.showPlayerTime !== false &&
+                  player.currentTrackDuration > 0
+                "
+                class="time-display"
+              >
+                {{ formattedProgress }} / {{ formattedDuration }}
               </span>
             </div>
           </div>
@@ -55,7 +86,7 @@
                   ? $t('player.unlike')
                   : $t('player.like')
               "
-              @click.native="likeATrack(player.currentTrack.id)"
+              @click="likeATrack(player.currentTrack.id)"
             >
               <svg-icon
                 v-show="!player.isCurrentTrackLiked"
@@ -76,23 +107,23 @@
           <button-icon
             v-show="!player.isPersonalFM"
             :title="$t('player.previous')"
-            @click.native="playPrevTrack"
+            @click="playPrevTrack"
             ><svg-icon icon-class="previous"
           /></button-icon>
           <button-icon
             v-show="player.isPersonalFM"
             title="不喜欢"
-            @click.native="moveToFMTrash"
+            @click="moveToFMTrash"
             ><svg-icon icon-class="thumbs-down"
           /></button-icon>
           <button-icon
             class="play"
             :title="$t(player.playing ? 'player.pause' : 'player.play')"
-            @click.native="playOrPause"
+            @click="playOrPause"
           >
             <svg-icon :icon-class="player.playing ? 'pause' : 'play'"
           /></button-icon>
-          <button-icon :title="$t('player.next')" @click.native="playNextTrack"
+          <button-icon :title="$t('player.next')" @click="playNextTrack"
             ><svg-icon icon-class="next"
           /></button-icon>
         </div>
@@ -101,13 +132,29 @@
       <div class="right-control-buttons">
         <div class="blank"></div>
         <div class="container" @click.stop>
+          <button
+            class="sleep-pill"
+            :class="{ active: sleepTimer.mode !== 'off' }"
+            :title="sleepTimerTooltip"
+            @click="openSleepMenu"
+          >
+            <svg viewBox="0 0 24 24" class="sleep-icon">
+              <path
+                fill="currentColor"
+                d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.1.8-1.2-4.5-2.7z"
+              />
+            </svg>
+            <span v-if="sleepTimerLabel" class="sleep-text">{{
+              sleepTimerLabel
+            }}</span>
+          </button>
           <button-icon
             :title="$t('player.nextUp')"
             :class="{
-              active: $route.name === 'next',
+              active: showQueueDrawer || $route.name === 'next',
               disabled: player.isPersonalFM,
             }"
-            @click.native="goToNextTracksPage"
+            @click="goToNextTracksPage"
             ><svg-icon icon-class="list"
           /></button-icon>
           <button-icon
@@ -120,7 +167,7 @@
                 ? $t('player.repeatTrack')
                 : $t('player.repeat')
             "
-            @click.native="switchRepeatMode"
+            @click="switchRepeatMode"
           >
             <svg-icon
               v-show="player.repeatMode !== 'one'"
@@ -134,18 +181,22 @@
           <button-icon
             :class="{ active: player.shuffle, disabled: player.isPersonalFM }"
             :title="$t('player.shuffle')"
-            @click.native="switchShuffle"
+            @click="switchShuffle"
             ><svg-icon icon-class="shuffle"
           /></button-icon>
           <button-icon
             v-if="settings.enableReversedMode"
             :class="{ active: player.reversed, disabled: player.isPersonalFM }"
             :title="$t('player.reversed')"
-            @click.native="switchReversed"
+            @click="switchReversed"
             ><svg-icon icon-class="sort-up"
           /></button-icon>
-          <div class="volume-control">
-            <button-icon :title="$t('player.mute')" @click.native="mute">
+          <div
+            class="volume-control"
+            title="悬停滚轮可微调音量"
+            @wheel.prevent="handleVolumeWheel"
+          >
+            <button-icon :title="$t('player.mute')" @click="mute">
               <svg-icon v-show="volume > 0.5" icon-class="volume" />
               <svg-icon v-show="volume === 0" icon-class="volume-mute" />
               <svg-icon
@@ -171,7 +222,7 @@
             v-if="isDesktopApp"
             :class="{ active: desktopLyricOn }"
             :title="desktopLyricOn ? '关闭桌面歌词' : '开启桌面歌词'"
-            @click.native="toggleDesktopLyric"
+            @click="toggleDesktopLyric"
           >
             <svg-icon icon-class="desktop-lyric" />
           </button-icon>
@@ -180,12 +231,45 @@
             class="lyrics-button"
             title="歌词"
             style="margin-left: 12px"
-            @click.native="toggleLyrics"
+            @click="toggleLyrics"
             ><svg-icon icon-class="arrow-up"
           /></button-icon>
         </div>
       </div>
     </div>
+
+    <ContextMenu ref="qualityMenu">
+      <div
+        v-for="opt in qualityOptions"
+        :key="opt.value"
+        class="item"
+        @click="selectQuality(opt.value)"
+      >
+        {{ String(settings.musicQuality) === opt.value ? '✓ ' : ''
+        }}{{ opt.label }}
+      </div>
+    </ContextMenu>
+
+    <ContextMenu ref="sleepMenu">
+      <div class="item" @click="startSleepCountdown(15)">15 分钟后</div>
+      <div class="item" @click="startSleepCountdown(30)">30 分钟后</div>
+      <div class="item" @click="startSleepCountdown(45)">45 分钟后</div>
+      <div class="item" @click="startSleepCountdown(60)">60 分钟后</div>
+      <div class="item" @click="startSleepAfterTrack">播完当前歌曲</div>
+      <hr />
+      <div class="item" @click="toggleSleepAction">
+        到期动作：{{
+          sleepAction === 'exit' ? '退出应用' : '暂停播放'
+        }}（点击切换）
+      </div>
+      <div
+        v-if="sleepTimer.mode !== 'off'"
+        class="item"
+        @click="cancelSleepTimer"
+      >
+        取消定时
+      </div>
+    </ContextMenu>
   </div>
 </template>
 
@@ -194,7 +278,8 @@ import { mapState, mapMutations, mapActions } from 'vuex';
 import '@/assets/css/slider.css';
 
 import ButtonIcon from '@/components/ButtonIcon.vue';
-import VueSlider from 'vue-slider-component';
+import ContextMenu from '@/components/ContextMenu.vue';
+import VueSlider from '@/components/VueSlider.vue';
 import { goToListSource, hasListSource } from '@/utils/playList';
 import { formatTrackTime } from '@/utils/common';
 
@@ -202,6 +287,7 @@ export default {
   name: 'Player',
   components: {
     ButtonIcon,
+    ContextMenu,
     VueSlider,
   },
   data() {
@@ -209,12 +295,90 @@ export default {
       mouseDownTarget: null,
       desktopLyricOn: false,
       desktopLyricPoll: null,
+      sleepAction: 'pause',
     };
   },
   computed: {
-    ...mapState(['player', 'settings', 'data']),
+    ...mapState([
+      'player',
+      'settings',
+      'data',
+      'showQueueDrawer',
+      'sleepTimer',
+    ]),
     currentTrack() {
       return this.player.currentTrack;
+    },
+    coverSrc() {
+      const pic = this.currentTrack?.al?.picUrl || '';
+      if (!pic) return '';
+      if (pic.startsWith('/')) return pic;
+      return `${pic.replace(/^http:/, 'https:')}?param=224y224`;
+    },
+    qualityOptions() {
+      return [
+        { value: '128000', label: '标准 128K' },
+        { value: '192000', label: '较高 192K' },
+        { value: '320000', label: '极高 320K' },
+        { value: 'flac', label: '无损 FLAC' },
+        { value: '999000', label: 'Hi-Res' },
+      ];
+    },
+    qualityBadgeLabel() {
+      const meta = this.player.audioSourceBadge;
+      if (meta && meta.label) return meta.label;
+      const q = String(this.settings.musicQuality || '320000');
+      const map = {
+        128000: '128K',
+        192000: '192K',
+        320000: '320K',
+        flac: 'FLAC',
+        999000: 'Hi-Res',
+      };
+      return map[q] || '320K';
+    },
+    isUnmSource() {
+      return (this.player.audioSourceBadge?.source || '').startsWith('unm:');
+    },
+    isLocalSource() {
+      return this.player.audioSourceBadge?.source === 'local';
+    },
+    isHiResSource() {
+      return ['FLAC', 'Hi-Res'].includes(this.qualityBadgeLabel);
+    },
+    qualityBadgeTooltip() {
+      const meta = this.player.audioSourceBadge;
+      if (this.isLocalSource) {
+        return meta?.detail || '本地音频文件';
+      }
+      if (meta?.detail) {
+        return `${meta.detail}（点击切换目标音质）`;
+      }
+      return `点击切换音质（目标音质：${this.qualityBadgeLabel}）`;
+    },
+    formattedProgress() {
+      return formatTrackTime(Math.floor(this.player.progress || 0)) || '0:00';
+    },
+    formattedDuration() {
+      return (
+        formatTrackTime(Math.floor(this.player.currentTrackDuration || 0)) ||
+        '0:00'
+      );
+    },
+    sleepTimerLabel() {
+      if (this.sleepTimer.mode === 'afterTrack') return '播完本首';
+      if (this.sleepTimer.mode === 'countdown') {
+        const s = this.sleepTimer.remainingSec || 0;
+        const m = Math.floor(s / 60);
+        const r = String(s % 60).padStart(2, '0');
+        return `${m}:${r}`;
+      }
+      return '';
+    },
+    sleepTimerTooltip() {
+      if (this.sleepTimer.mode === 'off') return '睡眠定时';
+      const act = this.sleepTimer.action === 'exit' ? '退出应用' : '暂停播放';
+      return `睡眠定时中：${this.sleepTimerLabel}后${act}（点击调整）`;
     },
     volume: {
       get() {
@@ -228,9 +392,10 @@ export default {
       return this.player.playing;
     },
     audioSource() {
-      return this.player._howler?._src.includes('kuwo.cn')
-        ? '音源来自酷我音乐'
-        : '';
+      if (this.player._howler?._src?.includes?.('kuwo.cn')) {
+        return '音源来自酷我音乐';
+      }
+      return this.player.audioSourceBadge?.detail || '';
     },
     isDesktopApp() {
       return process.env.IS_ELECTRON === true || process.env.IS_TAURI === true;
@@ -239,16 +404,17 @@ export default {
   mounted() {
     this.setupMediaControls();
     window.addEventListener('keydown', this.handleKeydown);
+    window.addEventListener('focus', this.refreshDesktopLyricState);
     this.refreshDesktopLyricState();
-    // 托盘开关桌面歌词时同步按钮高亮
-    this.desktopLyricPoll = setInterval(this.refreshDesktopLyricState, 1500);
+    // 由 Rust osd 窗口开关直接事件推送，消除 1.5s 后台 IPC 轮询
+    const ipc = this.getIpc();
+    ipc?.on?.('osdStateChanged', (_, on) => {
+      this.desktopLyricOn = on === true;
+    });
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('keydown', this.handleKeydown);
-    if (this.desktopLyricPoll) {
-      clearInterval(this.desktopLyricPoll);
-      this.desktopLyricPoll = null;
-    }
+    window.removeEventListener('focus', this.refreshDesktopLyricState);
   },
   methods: {
     ...mapMutations(['toggleLyrics']),
@@ -304,9 +470,69 @@ export default {
     },
     goToNextTracksPage() {
       if (this.player.isPersonalFM) return;
-      this.$route.name === 'next'
-        ? this.$router.go(-1)
-        : this.$router.push({ name: 'next' });
+      this.$store.commit('toggleQueueDrawer');
+    },
+    handleCoverClick() {
+      if (!this.player.currentTrack?.al?.id) {
+        this.toggleLyrics();
+        return;
+      }
+      this.goToAlbum();
+    },
+    openQualityMenu(e) {
+      if (this.isLocalSource) return;
+      this.$refs.qualityMenu.openMenu(e);
+    },
+    selectQuality(value) {
+      if (String(this.settings.musicQuality) === value) return;
+      this.$store.commit('changeMusicQuality', value);
+      this.player.switchQuality();
+      const opt = this.qualityOptions.find(q => q.value === value);
+      this.showToast(`已切换至${opt?.label ?? value}`);
+    },
+    openSleepMenu(e) {
+      this.$refs.sleepMenu.openMenu(e);
+    },
+    startSleepCountdown(minutes) {
+      this.player.setSleepTimer(minutes, this.sleepAction);
+      this.showToast(
+        `已设定时：${minutes} 分钟后${
+          this.sleepAction === 'exit' ? '退出应用' : '暂停播放'
+        }`
+      );
+    },
+    startSleepAfterTrack() {
+      this.player.setSleepTimerAfterTrack(this.sleepAction);
+      this.showToast(
+        `已设定时：播完当前歌曲后${
+          this.sleepAction === 'exit' ? '退出应用' : '暂停播放'
+        }`
+      );
+    },
+    toggleSleepAction() {
+      this.sleepAction = this.sleepAction === 'pause' ? 'exit' : 'pause';
+      if (this.sleepTimer.mode === 'countdown') {
+        const leftMin = Math.max(
+          1,
+          Math.ceil((this.sleepTimer.remainingSec || 60) / 60)
+        );
+        this.player.setSleepTimer(leftMin, this.sleepAction);
+      } else if (this.sleepTimer.mode === 'afterTrack') {
+        this.player.setSleepTimerAfterTrack(this.sleepAction);
+      }
+    },
+    cancelSleepTimer() {
+      this.player.clearSleepTimer();
+      this.showToast('已取消睡眠定时');
+    },
+    handleVolumeWheel(e) {
+      const step = 0.05;
+      const delta = e.deltaY < 0 ? step : -step;
+      const next = Math.max(
+        0,
+        Math.min(1, Number((this.volume + delta).toFixed(2)))
+      );
+      this.volume = next;
     },
     formatTrackTime(value) {
       return formatTrackTime(value);
@@ -384,11 +610,11 @@ export default {
   left: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-around;
-  height: 64px;
-  backdrop-filter: saturate(180%) blur(30px);
-  // background-color: rgba(255, 255, 255, 0.86);
+  justify-content: center;
+  height: 56px;
+  box-sizing: border-box;
   background-color: var(--color-navbar-bg);
+  border-top: 1px solid rgba(128, 128, 128, 0.08);
   z-index: 100;
 }
 
@@ -399,14 +625,22 @@ export default {
 }
 
 .progress-bar {
-  margin-top: -6px;
-  margin-bottom: -6px;
+  position: absolute;
+  top: -7px;
+  left: 0;
+  right: 0;
+  margin: 0;
   width: 100%;
+  z-index: 2;
+  &.nyancat {
+    top: -10px;
+  }
 }
 
 .controls {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  align-items: center;
   height: 100%;
   padding: {
     right: 10vw;
@@ -426,30 +660,129 @@ export default {
 
 .playing {
   display: flex;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .playing .container {
   display: flex;
   align-items: center;
-  img {
-    height: 46px;
+  min-width: 0;
+  max-width: 100%;
+  .cover-wrap {
+    position: relative;
+    height: 40px;
+    width: 40px;
+    flex-shrink: 0;
     border-radius: 5px;
-    box-shadow: 0 6px 8px -2px rgba(0, 0, 0, 0.16);
+    overflow: hidden;
     cursor: pointer;
-    user-select: none;
+    box-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.16);
+
+    img,
+    .cover-fallback {
+      height: 40px;
+      width: 40px;
+      object-fit: cover;
+      user-select: none;
+      display: block;
+    }
+    .cover-fallback {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--color-secondary-bg);
+      color: var(--color-text);
+      opacity: 0.6;
+      font-size: 18px;
+    }
+    .cover-hover-hint {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.42);
+      color: #fff;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+      .svg-icon {
+        width: 16px;
+        height: 16px;
+      }
+    }
+    &:hover .cover-hover-hint {
+      opacity: 1;
+    }
   }
   .track-info {
-    height: 46px;
+    height: 40px;
     margin-left: 12px;
     display: flex;
     flex-direction: column;
     justify-content: center;
+    min-width: 0;
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 2px;
+    }
+    .quality-pill {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 3px 6px;
+      border-radius: 5px;
+      background: var(--color-secondary-bg-for-transparent);
+      color: var(--color-text);
+      opacity: 0.78;
+      transition: 0.15s;
+      &:hover {
+        opacity: 1;
+        background: var(--color-primary-bg-for-transparent);
+        color: var(--color-primary);
+      }
+      &.hires {
+        background: rgba(217, 154, 38, 0.18);
+        color: #d99a26;
+      }
+      &.unm {
+        background: rgba(16, 185, 129, 0.16);
+        color: #10b981;
+      }
+      &.local {
+        background: rgba(51, 94, 234, 0.16);
+        color: var(--color-primary);
+        cursor: default;
+      }
+    }
+    .sub-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .time-display {
+      flex-shrink: 0;
+      font-size: 11px;
+      opacity: 0.58;
+      color: var(--color-text);
+      font-variant-numeric: tabular-nums;
+      &::before {
+        content: '·';
+        margin-right: 6px;
+        opacity: 0.7;
+      }
+    }
     .name {
       font-weight: 600;
-      font-size: 16px;
+      font-size: 15px;
+      line-height: 1.25;
       opacity: 0.88;
       color: var(--color-text);
-      margin-bottom: 4px;
       display: -webkit-box;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 1;
@@ -463,6 +796,7 @@ export default {
       }
     }
     .artist {
+      min-width: 0;
       font-size: 12px;
       opacity: 0.58;
       color: var(--color-text);
@@ -495,11 +829,11 @@ export default {
     margin: 0 8px;
   }
   .play {
-    height: 42px;
-    width: 42px;
+    height: 38px;
+    width: 38px;
     .svg-icon {
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
     }
   }
 }
@@ -522,6 +856,34 @@ export default {
   .active .svg-icon {
     color: var(--color-primary);
   }
+  .sleep-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 7px;
+    margin-right: 4px;
+    border-radius: 8px;
+    color: var(--color-text);
+    opacity: 0.72;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    transition: 0.15s;
+
+    .sleep-icon {
+      width: 16px;
+      height: 16px;
+    }
+    &:hover {
+      opacity: 1;
+      background: var(--color-secondary-bg-for-transparent);
+    }
+    &.active {
+      opacity: 1;
+      color: var(--color-primary);
+      background: var(--color-primary-bg-for-transparent);
+    }
+  }
   .volume-control {
     margin-left: 4px;
     display: flex;
@@ -533,7 +895,8 @@ export default {
 }
 
 .like-button {
-  margin-left: 16px;
+  flex-shrink: 0;
+  margin-left: 12px;
 }
 
 .button-icon.disabled {

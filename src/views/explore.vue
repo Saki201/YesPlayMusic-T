@@ -56,7 +56,7 @@
         v-show="showLoadMoreButton && hasMore"
         color="grey"
         :loading="loadingMore"
-        @click.native="getPlaylist"
+        @click="getPlaylist"
         >{{ $t('explore.loadMore') }}</ButtonTwoTone
       >
     </div>
@@ -81,14 +81,8 @@ export default {
     ButtonTwoTone,
     SvgIcon,
   },
-  beforeRouteUpdate(to, from, next) {
-    this.showLoadMoreButton = false;
-    this.hasMore = true;
-    this.playlists = [];
-    this.offset = 1;
-    this.activeCategory = to.query.category;
-    this.getPlaylist();
-    next();
+  props: {
+    active: { type: Boolean, default: true },
   },
   data() {
     return {
@@ -100,6 +94,7 @@ export default {
       hasMore: true,
       allBigCats: ['语种', '风格', '场景', '情感', '主题'],
       showCatOptions: false,
+      lastLoadedCategory: null,
     };
   },
   computed: {
@@ -110,12 +105,40 @@ export default {
       return 'none';
     },
   },
+  watch: {
+    active(val) {
+      if (val) this.onActivate();
+    },
+    '$route.query.category'() {
+      if (this.active) this.onActivate();
+    },
+  },
+  mounted() {
+    if (this.active) this.onActivate();
+  },
   activated() {
-    this.loadData();
-    this.$parent.$refs.scrollbar.restorePosition();
+    this.onActivate();
   },
   methods: {
     ...mapMutations(['togglePlaylistCategory']),
+    onActivate() {
+      this.$nextTick(() => {
+        this.$root?.$refs?.scrollbar?.restorePosition();
+      });
+      const targetCategory = this.$route.query.category || '全部';
+      if (
+        this.playlists.length > 0 &&
+        this.lastLoadedCategory === targetCategory
+      ) {
+        this.show = true;
+        NProgress.done();
+        return;
+      }
+      this.showLoadMoreButton = false;
+      this.hasMore = true;
+      this.playlists = [];
+      this.loadData();
+    },
     loadData() {
       setTimeout(() => {
         if (!this.show) NProgress.start();
@@ -127,6 +150,7 @@ export default {
       } else {
         this.activeCategory = queryCategory;
       }
+      this.lastLoadedCategory = this.activeCategory;
       this.getPlaylist();
     },
     goToCategory(Category) {

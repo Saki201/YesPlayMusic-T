@@ -7,22 +7,32 @@
 
 use axum::{
     body::Body,
-    extract::Request,
-    http::{header, StatusCode, Uri},
+    extract::{Query, Request},
+    http::{header, HeaderMap, StatusCode, Uri},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::get,
     Json, Router,
 };
 use rust_embed::RustEmbed;
+use serde::Deserialize;
 use serde_json::Value;
-use std::{net::ToSocketAddrs, sync::Mutex};
+use std::{
+    net::{IpAddr, ToSocketAddrs},
+    sync::{Mutex, OnceLock},
+};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 const SERVER_ADDR: &str = "127.0.0.1:27232";
+const LOCAL_RANGE_CHUNK: u64 = 2 * 1024 * 1024;
 
-/// 前端构建产物（beforeBuildCommand 先于 cargo 编译执行，保证 dist 已生成）
+static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+/// 发布时嵌入 beforeBuildCommand 生成的 dist，开发页面由 Vue 开发服务器提供。
 #[derive(RustEmbed)]
 #[folder = "../dist/"]
+#[cfg_attr(debug_assertions, allow_missing = true)]
 struct Dist;
 
 /// 当前播放状态缓存，由前端每秒推送（tauriBridge.js → update_player_state 命令）
@@ -32,20 +42,280 @@ async fn player_handler() -> Json<Value> {
     Json(PLAYER_STATE.lock().unwrap().clone())
 }
 
+#[derive(Deserialize)]
+struct LastfmQuery {
+    token: Option<String>,
+}
+
+/// Last.fm 浏览器授权回调：收到 token 后通知主窗口换取 session 并拉起主窗口
+async fn lastfm_callback_handler(Query(q): Query<LastfmQuery>) -> impl IntoResponse {
+    let token = q.token.unwrap_or_default().trim().to_string();
+    if token.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Html(
+                "<!doctype html><meta charset=utf-8><title>Last.fm 授权失败</title>\
+                 <body style='font-family:system-ui;padding:40px;text-align:center'>\
+                 <h2>未收到授权令牌（token）</h2><p>请回到 YesPlayMusic-T 重新发起授权。</p></body>",
+            ),
+        );
+    }
+    if let Some(app) = APP_HANDLE.get() {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.emit("lastfm-callback", serde_json::json!([token]));
+            let _ = win.show();
+            let _ = win.unminimize();
+            let _ = win.set_focus();
+        }
+    }
+    (
+        StatusCode::OK,
+        Html(
+            "<!doctype html><meta charset=utf-8><title>Last.fm 授权成功</title>\
+             <body style='font-family:system-ui;padding:40px;text-align:center;color:#222'>\
+             <h2>Last.fm 授权成功</h2><p>已同步回 YesPlayMusic-T，现在可以安全关闭此页面。</p>\
+             <script>setTimeout(function(){window.close()},1500);</script></body>",
+        ),
+    )
+}
+
+#[derive(Deserialize)]
+struct LocalIdQuery {
+    id: Option<String>,
+}
+
+fn parse_byte_range(range_header: &str, total: u64) -> Option<(u64, u64)> {
+    if total == 0 {
+        return None;
+    }
+    let spec = range_header.trim().strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (start_str, end_str) = first.split_once('-')?;
+    if start_str.is_empty() {
+        let suffix: u64 = end_str.parse().ok()?;
+        let start = total.saturating_sub(suffix);
+        return Some((start, total - 1));
+    }
+    let start: u64 = start_str.parse().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if end_str.is_empty() {
+        (start + LOCAL_RANGE_CHUNK - 1).min(total - 1)
+    } else {
+        end_str.parse::<u64>().ok()?.min(total - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+/// 本地音频文件流（仅限扫描白名单 ID，支持 HTTP 206 Range 拖动进度）
+async fn local_audio_handler(
+    Query(q): Query<LocalIdQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(id) = q.id.as_deref() else {
+        return (StatusCode::BAD_REQUEST, "missing id").into_response();
+    };
+    let Some(entry) = crate::local_music::get_entry(id) else {
+        return (StatusCode::NOT_FOUND, "track not found").into_response();
+    };
+    let Ok(mut file) = tokio::fs::File::open(&entry.path).await else {
+        return (StatusCode::NOT_FOUND, "file open failed").into_response();
+    };
+    let Ok(meta) = file.metadata().await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "stat failed").into_response();
+    };
+    let total = meta.len();
+    let mime = match entry.ext.as_str() {
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "wav" => "audio/wav",
+        "m4a" | "aac" => "audio/mp4",
+        "ogg" => "audio/ogg",
+        "opus" => "audio/opus",
+        _ => "application/octet-stream",
+    };
+
+    if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        let Some((start, end)) = parse_byte_range(range_val, total) else {
+            return (
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(header::CONTENT_RANGE, format!("bytes */{total}"))],
+            )
+                .into_response();
+        };
+        let len = (end - start + 1) as usize;
+        if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "seek failed").into_response();
+        }
+        let mut buf = vec![0u8; len];
+        if file.read_exact(&mut buf).await.is_err() {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "read failed").into_response();
+        }
+        return Response::builder()
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::ACCEPT_RANGES, "bytes")
+            .header(header::CONTENT_LENGTH, len.to_string())
+            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(Body::from(buf))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+
+    // 非 Range 请求：小文件直接返回，大文件也按完整字节流提供
+    let mut buf = Vec::with_capacity(total.min(LOCAL_RANGE_CHUNK) as usize);
+    if file.read_to_end(&mut buf).await.is_err() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "read failed").into_response();
+    }
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_LENGTH, buf.len().to_string())
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(Body::from(buf))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// 本地音频内嵌封面图
+async fn local_cover_handler(Query(q): Query<LocalIdQuery>) -> impl IntoResponse {
+    let Some(id) = q.id.as_deref() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(entry) = crate::local_music::get_entry(id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some((bytes, mime)) = entry.cover else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    (
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "public, max-age=86400".to_string()),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct AudioProxyQuery {
+    url: Option<String>,
+}
+
+fn is_forbidden_proxy_host(host: &str) -> bool {
+    let h = host.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+    if h.is_empty() || h == "localhost" || h.ends_with(".local") {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+            }
+            IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast(),
+        };
+    }
+    false
+}
+
+/// 同源流式音频代理：启用 Web Audio 10 段均衡器时绕过外部音频 CDN CORS 限制
+async fn audio_proxy_handler(
+    Query(q): Query<AudioProxyQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(raw_url) = q.url.as_deref() else {
+        return (StatusCode::BAD_REQUEST, "missing url").into_response();
+    };
+    let Ok(parsed) = url::Url::parse(raw_url) else {
+        return (StatusCode::BAD_REQUEST, "invalid url").into_response();
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return (StatusCode::FORBIDDEN, "unsupported scheme").into_response();
+    }
+    if parsed
+        .host_str()
+        .map(is_forbidden_proxy_host)
+        .unwrap_or(true)
+    {
+        return (StatusCode::FORBIDDEN, "forbidden host").into_response();
+    }
+
+    const AUDIO_PROXY_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+    let Ok(client) = reqwest::Client::builder()
+        .user_agent(AUDIO_PROXY_UA)
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+
+    let host_lower = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    let mut req = client.get(parsed);
+    if host_lower.ends_with("bilivideo.com") || host_lower.ends_with("hdslb.com") {
+        req = req.header(header::REFERER, "https://www.bilibili.com/");
+    }
+    if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        req = req.header(header::RANGE, range);
+    }
+    let Ok(resp) = req.send().await else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+
+    let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::ACCEPT_RANGES, "bytes");
+    for h in [
+        header::CONTENT_TYPE,
+        header::CONTENT_LENGTH,
+        header::CONTENT_RANGE,
+    ] {
+        if let Some(v) = resp.headers().get(&h) {
+            builder = builder.header(h, v);
+        }
+    }
+    builder
+        .body(Body::from_stream(resp.bytes_stream()))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 async fn static_handler(uri: Uri) -> impl IntoResponse {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
 
     match Dist::get(path) {
-        Some(file) => (
-            [(header::CONTENT_TYPE, content_type(path))],
-            file.data,
-        )
-            .into_response(),
+        Some(file) => {
+            if path == "index.html" {
+                (
+                    [
+                        (header::CONTENT_TYPE, content_type(path)),
+                        (header::CACHE_CONTROL, "no-store".to_string()),
+                    ],
+                    file.data,
+                )
+                    .into_response()
+            } else {
+                ([(header::CONTENT_TYPE, content_type(path))], file.data).into_response()
+            }
+        }
         // SPA 路由（无扩展名，如直接访问 /library）回退到 index.html
         None if is_spa_route(path) => match Dist::get("index.html") {
             Some(file) => (
-                [(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string())],
+                [
+                    (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+                    (header::CACHE_CONTROL, "no-store".to_string()),
+                ],
                 file.data,
             )
                 .into_response(),
@@ -146,7 +416,8 @@ fn bind_listener_for_test(
     bind_std_listener(addr)
 }
 
-pub fn start() -> Result<(), String> {
+pub fn start(app: AppHandle) -> Result<(), String> {
+    let _ = APP_HANDLE.set(app);
     // 纯 std 绑定：不依赖 Tokio reactor，可在 setup() 同步上下文里安全调用。
     // 端口冲突在此被 ? 捕获，中止启动（与原行为一致）。
     let std_listener = bind_std_listener(SERVER_ADDR)?;
@@ -171,6 +442,10 @@ pub fn start() -> Result<(), String> {
 
         let router = Router::new()
             .route("/player", get(player_handler))
+            .route("/lastfm/callback", get(lastfm_callback_handler))
+            .route("/local/audio", get(local_audio_handler))
+            .route("/local/cover", get(local_cover_handler))
+            .route("/audio-proxy", get(audio_proxy_handler))
             .nest("/api", ncm)
             .fallback(static_handler);
 

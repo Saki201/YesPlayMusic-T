@@ -6,7 +6,7 @@
     >
       <Cover
         :id="playlist.id"
-        :image-url="playlist.coverImgUrl | resizeImage(1024)"
+        :image-url="$filters.resizeImage(playlist.coverImgUrl, 1024)"
         :show-play-button="true"
         :always-show-shadow="true"
         :click-cover-to-play="true"
@@ -14,7 +14,7 @@
         type="playlist"
         :cover-hover="false"
         :play-button-size="18"
-        @click.right.native="openMenu"
+        @click.right="openMenu"
       />
       <div class="info">
         <div class="title" @click.right="openMenu"
@@ -42,14 +42,15 @@
         </div>
         <div class="date-and-count">
           {{ $t('playlist.updatedAt') }}
-          {{ playlist.updateTime | formatDate }} · {{ playlist.trackCount }}
+          {{ $filters.formatDate(playlist.updateTime) }} ·
+          {{ playlist.trackCount }}
           {{ $t('common.songs') }}
         </div>
         <div class="description" @click="toggleFullDescription">
           {{ playlist.description }}
         </div>
         <div class="buttons">
-          <ButtonTwoTone icon-class="play" @click.native="playPlaylistByID()">
+          <ButtonTwoTone icon-class="play" @click="playPlaylistByID()">
             {{ $t('common.play') }}
           </ButtonTwoTone>
           <ButtonTwoTone
@@ -62,7 +63,7 @@
             :background-color="
               playlist.subscribed ? 'var(--color-secondary-bg)' : ''
             "
-            @click.native="likePlaylist"
+            @click="likePlaylist"
           >
           </ButtonTwoTone>
           <ButtonTwoTone
@@ -70,7 +71,7 @@
             :icon-button="true"
             :horizontal-padding="0"
             color="grey"
-            @click.native="openMenu"
+            @click="openMenu"
           >
           </ButtonTwoTone>
         </div>
@@ -109,7 +110,7 @@
           class="play-button"
           icon-class="play"
           color="grey"
-          @click.native="playPlaylistByID()"
+          @click="playPlaylistByID()"
         >
           {{ $t('common.play') }}
         </ButtonTwoTone>
@@ -123,7 +124,7 @@
           :background-color="
             playlist.subscribed ? 'var(--color-secondary-bg)' : ''
           "
-          @click.native="likePlaylist"
+          @click="likePlaylist"
         >
         </ButtonTwoTone>
         <ButtonTwoTone
@@ -131,7 +132,7 @@
           :icon-button="true"
           :horizontal-padding="0"
           color="grey"
-          @click.native="openMenu"
+          @click="openMenu"
         >
         </ButtonTwoTone>
       </div>
@@ -141,26 +142,50 @@
       <h1>
         <img
           class="avatar"
-          :src="data.user.avatarUrl | resizeImage"
+          :src="$filters.resizeImage(data.user.avatarUrl)"
           loading="lazy"
         />
         {{ data.user.nickname }}{{ $t('library.sLikedSongs') }}
       </h1>
-      <div class="search-box-likepage" @click="searchInPlaylist()">
-        <div class="container" :class="{ active: inputFocus }">
-          <svg-icon icon-class="search" />
-          <div class="input" :style="{ width: searchInputWidth }">
-            <input
-              v-if="displaySearchInPlaylist"
-              v-model.trim="inputSearchKeyWords"
-              v-focus
-              :placeholder="inputFocus ? '' : $t('playlist.search')"
-              @input="inputDebounce()"
-              @focus="inputFocus = true"
-              @blur="inputFocus = false"
-            />
-          </div>
-        </div>
+    </div>
+
+    <!-- 歌单内快捷过滤与排序工具栏 -->
+    <div v-if="tracks.length > 0" class="playlist-toolbar">
+      <div class="toolbar-search" :class="{ active: inputFocus }">
+        <svg-icon icon-class="search" />
+        <input
+          v-model.trim="inputSearchKeyWords"
+          type="text"
+          placeholder="搜索歌单内歌曲、歌手或专辑..."
+          @input="inputDebounce()"
+          @focus="inputFocus = true"
+          @blur="inputFocus = false"
+        />
+        <button
+          v-if="inputSearchKeyWords"
+          class="clear-btn"
+          title="清除筛选"
+          @click="clearToolbarSearch"
+        >
+          ✕
+        </button>
+      </div>
+      <div class="toolbar-sort">
+        <span v-if="searchKeyWords" class="match-count">
+          命中 {{ filteredTracks.length }} / {{ tracks.length }} 首
+        </span>
+        <button
+          v-for="opt in sortOptions"
+          :key="opt.key"
+          class="sort-btn"
+          :class="{ active: sortKey === opt.key }"
+          @click="toggleSort(opt.key)"
+        >
+          {{ opt.label
+          }}<span v-if="sortKey === opt.key && opt.key !== 'default'">{{
+            sortOrder === 'asc' ? ' ↑' : ' ↓'
+          }}</span>
+        </button>
       </div>
     </div>
 
@@ -178,7 +203,7 @@
         v-show="hasMore"
         color="grey"
         :loading="loadingMore"
-        @click.native="loadMore(100)"
+        @click="loadMore(100)"
         >{{ $t('explore.loadMore') }}</ButtonTwoTone
       >
     </div>
@@ -339,7 +364,7 @@ export default {
   },
   directives: {
     focus: {
-      inserted: function (el) {
+      mounted: function (el) {
         el.focus();
       },
     },
@@ -366,10 +391,20 @@ export default {
       inputFocus: false,
       debounceTimeout: null,
       searchInputWidth: '0px', // 搜索框宽度
+      sortKey: 'default', // default | name | artist | duration
+      sortOrder: 'asc',
     };
   },
   computed: {
     ...mapState(['player', 'data']),
+    sortOptions() {
+      return [
+        { key: 'default', label: '默认' },
+        { key: 'name', label: '歌名' },
+        { key: 'artist', label: '歌手' },
+        { key: 'duration', label: '时长' },
+      ];
+    },
     isLikeSongsPage() {
       return this.$route.name === 'likedSongs';
     },
@@ -383,24 +418,43 @@ export default {
       );
     },
     filteredTracks() {
-      return this.tracks.filter(
-        track =>
-          (track.name &&
-            track.name
-              .toLowerCase()
-              .includes(this.searchKeyWords.toLowerCase())) ||
-          (track.al.name &&
-            track.al.name
-              .toLowerCase()
-              .includes(this.searchKeyWords.toLowerCase())) ||
-          track.ar.find(
-            artist =>
-              artist.name &&
-              artist.name
-                .toLowerCase()
-                .includes(this.searchKeyWords.toLowerCase())
+      const kw = (this.searchKeyWords || '').toLowerCase();
+      let list = kw
+        ? this.tracks.filter(
+            track =>
+              (track?.name && track.name.toLowerCase().includes(kw)) ||
+              (track?.al?.name && track.al.name.toLowerCase().includes(kw)) ||
+              (Array.isArray(track?.ar) &&
+                track.ar.find(
+                  artist =>
+                    artist?.name && artist.name.toLowerCase().includes(kw)
+                ))
           )
-      );
+        : this.tracks.slice();
+
+      if (this.sortKey !== 'default') {
+        const dir = this.sortOrder === 'asc' ? 1 : -1;
+        list = list.slice().sort((a, b) => {
+          if (this.sortKey === 'name') {
+            return (
+              String(a?.name || '').localeCompare(
+                String(b?.name || ''),
+                'zh-Hans-CN'
+              ) * dir
+            );
+          }
+          if (this.sortKey === 'artist') {
+            const aa = a?.ar?.[0]?.name || '';
+            const ba = b?.ar?.[0]?.name || '';
+            return String(aa).localeCompare(String(ba), 'zh-Hans-CN') * dir;
+          }
+          if (this.sortKey === 'duration') {
+            return ((a?.dt || 0) - (b?.dt || 0)) * dir;
+          }
+          return 0;
+        });
+      }
+      return list;
     },
   },
   created() {
@@ -425,6 +479,18 @@ export default {
         trackID
       );
     },
+    clearToolbarSearch() {
+      this.inputSearchKeyWords = '';
+      this.searchKeyWords = '';
+    },
+    toggleSort(key) {
+      if (this.sortKey === key && key !== 'default') {
+        this.sortOrder = this.sortOrder === 'asc' ? 'desc' : 'asc';
+      } else {
+        this.sortKey = key;
+        this.sortOrder = 'asc';
+      }
+    },
     likePlaylist(toast = false) {
       if (!isAccountLoggedIn()) {
         this.showToast(locale.t('toast.needToLogin'));
@@ -448,24 +514,68 @@ export default {
     },
     loadData(id, next = undefined) {
       this.id = id;
+      // 先显示骨架，避免失败时整页 v-show=false 永久空白
+      this.show = true;
       getPlaylistDetail(this.id, true)
         .then(data => {
+          if (!data?.playlist) {
+            throw new Error(
+              data?.msg || `歌单详情为空 (code=${data?.code ?? '?'})`
+            );
+          }
           this.playlist = data.playlist;
-          this.tracks = data.playlist.tracks;
+          // tracks 可能为 null / undefined（接口限流、登录态、无权限时）
+          this.tracks = Array.isArray(data.playlist.tracks)
+            ? data.playlist.tracks
+            : [];
           NProgress.done();
           if (next !== undefined) next();
-          this.show = true;
-          this.lastLoadedTrackIndex = data.playlist.tracks.length - 1;
+          this.lastLoadedTrackIndex = Math.max(this.tracks.length - 1, -1);
+          console.debug(
+            '[playlist] loaded',
+            this.id,
+            'tracks=',
+            this.tracks.length,
+            'trackIds=',
+            this.playlist.trackIds?.length
+          );
           return data;
         })
         .then(() => {
-          if (this.playlist.trackCount > this.tracks.length) {
+          // 详情只带前若干首时，用 trackIds 继续拉全量
+          const trackIds = this.playlist?.trackIds || [];
+          if (trackIds.length > this.tracks.length) {
             this.loadingMore = true;
             this.loadMore();
+          } else if (
+            this.tracks.length === 0 &&
+            Array.isArray(this.playlist?.trackIds) &&
+            this.playlist.trackIds.length > 0
+          ) {
+            // tracks 为空但有 trackIds：直接按 id 拉详情
+            this.loadingMore = true;
+            this.lastLoadedTrackIndex = -1;
+            this.loadMore(Math.min(100, this.playlist.trackIds.length));
           }
+        })
+        .catch(err => {
+          NProgress.done();
+          this.show = true;
+          console.error('[playlist] loadData failed', err);
+          const msg =
+            err?.response?.data?.msg ||
+            err?.response?.data?.message ||
+            err?.message ||
+            '歌单加载失败，请检查网络或登录状态';
+          this.showToast(msg);
         });
     },
     loadMore(loadNum = 100) {
+      if (!this.playlist?.trackIds?.length) {
+        this.loadingMore = false;
+        this.hasMore = false;
+        return;
+      }
       let trackIDs = this.playlist.trackIds.filter((t, index) => {
         if (
           index > this.lastLoadedTrackIndex &&
@@ -475,16 +585,30 @@ export default {
         }
       });
       trackIDs = trackIDs.map(t => t.id);
-      getTrackDetail(trackIDs.join(',')).then(data => {
-        this.tracks.push(...data.songs);
-        this.lastLoadedTrackIndex += trackIDs.length;
+      if (!trackIDs.length) {
         this.loadingMore = false;
-        if (this.lastLoadedTrackIndex + 1 === this.playlist.trackIds.length) {
-          this.hasMore = false;
-        } else {
-          this.hasMore = true;
-        }
-      });
+        this.hasMore = false;
+        return;
+      }
+      getTrackDetail(trackIDs.join(','))
+        .then(data => {
+          const songs = Array.isArray(data?.songs) ? data.songs : [];
+          this.tracks.push(...songs);
+          this.lastLoadedTrackIndex += trackIDs.length;
+          this.loadingMore = false;
+          if (this.lastLoadedTrackIndex + 1 >= this.playlist.trackIds.length) {
+            this.hasMore = false;
+          } else {
+            this.hasMore = true;
+          }
+        })
+        .catch(err => {
+          this.loadingMore = false;
+          console.error('[playlist] loadMore failed', err);
+          this.showToast(
+            err?.response?.data?.msg || err?.message || '歌曲列表加载失败'
+          );
+        });
     },
     openMenu(e) {
       this.$refs.playlistMenu.openMenu(e);
@@ -548,6 +672,92 @@ export default {
 <style lang="scss" scoped>
 .playlist {
   margin-top: 32px;
+}
+
+.playlist-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+
+  .toolbar-search {
+    display: flex;
+    align-items: center;
+    height: 34px;
+    width: 280px;
+    max-width: 100%;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--color-secondary-bg-for-transparent);
+    transition: background 0.15s;
+
+    &.active {
+      background: var(--color-primary-bg-for-transparent);
+      .svg-icon {
+        color: var(--color-primary);
+        opacity: 1;
+      }
+    }
+    .svg-icon {
+      width: 15px;
+      height: 15px;
+      color: var(--color-text);
+      opacity: 0.45;
+      margin-right: 8px;
+      flex-shrink: 0;
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--color-text);
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .clear-btn {
+      font-size: 12px;
+      color: var(--color-text);
+      opacity: 0.5;
+      padding: 2px 4px;
+      &:hover {
+        opacity: 1;
+      }
+    }
+  }
+
+  .toolbar-sort {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    .match-count {
+      font-size: 12px;
+      color: var(--color-secondary);
+      margin-right: 6px;
+    }
+    .sort-btn {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      color: var(--color-text);
+      opacity: 0.68;
+      background: var(--color-secondary-bg-for-transparent);
+      transition: 0.15s;
+
+      &:hover {
+        opacity: 1;
+      }
+      &.active {
+        opacity: 1;
+        background: var(--color-primary-bg-for-transparent);
+        color: var(--color-primary);
+      }
+    }
+  }
 }
 .playlist-info {
   display: flex;
@@ -734,7 +944,8 @@ export default {
 }
 
 .gradient-fog {
-  background: linear-gradient(-180deg, #bcc5ce 0%, #929ead 98%),
+  background:
+    linear-gradient(-180deg, #bcc5ce 0%, #929ead 98%),
     radial-gradient(
       at top left,
       rgba(255, 255, 255, 0.3) 0%,

@@ -14,6 +14,10 @@ if (process.env.IS_ELECTRON) {
   baseURL = process.env.VUE_APP_NETEASE_API_URL;
 }
 
+if (process.env.IS_TAURI && !baseURL) {
+  baseURL = '/api';
+}
+
 const service = axios.create({
   baseURL,
   withCredentials: true,

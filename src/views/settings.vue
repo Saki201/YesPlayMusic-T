@@ -1,19 +1,30 @@
 <template>
   <div class="settings-page" @click="clickOutside">
+    <aside class="settings-sidebar">
+      <h2 class="sidebar-title">设置</h2>
+      <nav class="sidebar-nav">
+        <button
+          v-for="tab in navTabs"
+          :key="tab.id"
+          class="nav-item"
+          :class="{ active: activeSection === tab.id }"
+          @click="activeSection = tab.id"
+        >
+          <span class="nav-label">{{ tab.label }}</span>
+        </button>
+      </nav>
+    </aside>
+
     <div class="container">
-      <div v-if="showUserInfo" class="user">
+      <!-- 用户信息卡片 -->
+      <div v-if="showUserInfo && activeSection === 'general'" class="user">
         <div class="left">
           <img class="avatar" :src="data.user.avatarUrl" loading="lazy" />
           <div class="info">
             <div class="nickname">{{ data.user.nickname }}</div>
             <div class="extra-info">
-              <span v-if="data.user.vipType !== 0" class="vip"
-                ><img
-                  class="cvip"
-                  src="data:image/png;base64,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"
-                  loading="lazy"
-                />
-                <span class="text">黑胶VIP</span>
+              <span v-if="data.user.vipType !== 0" class="vip">
+                <span class="vip-badge">黑胶VIP</span>
               </span>
               <span v-else class="text">{{ data.user.signature }}</span>
             </div>
@@ -27,292 +38,183 @@
         </div>
       </div>
 
-      <div class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.language') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="lang">
-            <option value="en">🇬🇧 English</option>
-            <option value="tr">🇹🇷 Türkçe</option>
-            <option value="zh-CN">🇨🇳 简体中文</option>
-            <option value="zh-TW">繁體中文</option>
-          </select>
-        </div>
-      </div>
-      <div class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.appearance.text') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="appearance">
-            <option value="auto">{{ $t('settings.appearance.auto') }}</option>
-            <option value="light"
-              >🌞 {{ $t('settings.appearance.light') }}</option
-            >
-            <option value="dark"
-              >🌚 {{ $t('settings.appearance.dark') }}</option
-            >
-          </select>
-        </div>
-      </div>
-      <div v-if="isElectron" class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.trayIcon.text') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="trayIconTheme">
-            <option value="auto">{{ $t('settings.trayIcon.auto') }}</option>
-            <option value="light">{{ $t('settings.trayIcon.light') }}</option>
-            <option value="dark">{{ $t('settings.trayIcon.dark') }}</option>
-          </select>
-        </div>
-      </div>
-      <div class="item">
-        <div class="left">
-          <div class="title">
-            {{ $t('settings.MusicGenrePreference.text') }}
-          </div>
-        </div>
-        <div class="right">
-          <select v-model="musicLanguage">
-            <option value="all">{{
-              $t('settings.MusicGenrePreference.none')
-            }}</option>
-            <option value="zh">{{
-              $t('settings.MusicGenrePreference.mandarin')
-            }}</option>
-            <option value="ea">{{
-              $t('settings.MusicGenrePreference.western')
-            }}</option>
-            <option value="jp">{{
-              $t('settings.MusicGenrePreference.japanese')
-            }}</option>
-            <option value="kr">{{
-              $t('settings.MusicGenrePreference.korean')
-            }}</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- <h3>音质</h3> -->
-      <div class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.musicQuality.text') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="musicQuality">
-            <option value="128000">
-              {{ $t('settings.musicQuality.low') }} - 128Kbps
-            </option>
-            <option value="192000">
-              {{ $t('settings.musicQuality.medium') }} - 192Kbps
-            </option>
-            <option value="320000">
-              {{ $t('settings.musicQuality.high') }} - 320Kbps
-            </option>
-            <option value="flac">
-              {{ $t('settings.musicQuality.lossless') }} - FLAC
-            </option>
-            <option value="999000">Hi-Res</option>
-          </select>
-        </div>
-      </div>
-      <div v-if="isElectron" class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.deviceSelector') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="outputDevice">
-            <option
-              v-for="device in allOutputDevices"
-              :key="device.deviceId"
-              :value="device.deviceId"
-              :selected="device.deviceId == outputDevice"
-            >
-              {{ $t(device.label) }}
-            </option>
-          </select>
-        </div>
-      </div>
-
-      <h3 v-if="isElectron">缓存</h3>
-      <div v-if="isElectron" class="item">
-        <div class="left">
-          <div class="title">
-            {{ $t('settings.automaticallyCacheSongs') }}
-          </div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="automatically-cache-songs"
-              v-model="automaticallyCacheSongs"
-              type="checkbox"
-              name="automatically-cache-songs"
-            />
-            <label for="automatically-cache-songs"></label>
-          </div>
-        </div>
-      </div>
-      <div v-if="isElectron" class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.cacheLimit.text') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="cacheLimit">
-            <option :value="false">
-              {{ $t('settings.cacheLimit.none') }}
-            </option>
-            <option :value="512"> 500MB </option>
-            <option :value="1024"> 1GB </option>
-            <option :value="2048"> 2GB </option>
-            <option :value="4096"> 4GB </option>
-            <option :value="8192"> 8GB </option>
-          </select>
-        </div>
-      </div>
-      <div v-if="isElectron" class="item">
-        <div class="left">
-          <div class="title">
-            {{
-              $t('settings.cacheCount', {
-                song: tracksCache.length,
-                size: tracksCache.size,
-              })
-            }}</div
-          >
-        </div>
-        <div class="right">
-          <button @click="clearCache()">
-            {{ $t('settings.clearSongsCache') }}
-          </button>
-        </div>
-      </div>
-
-      <h3>{{ $t('settings.lyric') }}</h3>
-      <div class="item">
-        <div class="left">
-          <div class="title">{{ $t('settings.showLyricsTranslation') }}</div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="show-lyrics-translation"
-              v-model="showLyricsTranslation"
-              type="checkbox"
-              name="show-lyrics-translation"
-            />
-            <label for="show-lyrics-translation"></label>
-          </div>
-        </div>
-      </div>
-      <div class="item">
-        <div class="left">
-          <div class="title">{{ $t('settings.lyricsBackground.text') }}</div>
-        </div>
-        <div class="right">
-          <select v-model="lyricsBackground">
-            <option :value="false">
-              {{ $t('settings.lyricsBackground.off') }}
-            </option>
-            <option :value="true">
-              {{ $t('settings.lyricsBackground.on') }}
-            </option>
-            <option value="blur"> 模糊封面 </option>
-            <option value="dynamic">
-              {{ $t('settings.lyricsBackground.dynamic') }}
-            </option>
-          </select>
-        </div>
-      </div>
-      <div class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.showLyricsTime') }} </div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="show-lyrics-time"
-              v-model="showLyricsTime"
-              type="checkbox"
-              name="show-lyrics-time"
-            />
-            <label for="show-lyrics-time"></label>
-          </div>
-        </div>
-      </div>
-      <div class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.lyricFontSize.text') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="lyricFontSize">
-            <option value="16">
-              {{ $t('settings.lyricFontSize.small') }} - 16px
-            </option>
-            <option value="22">
-              {{ $t('settings.lyricFontSize.medium') }} - 22px
-            </option>
-            <option value="28">
-              {{ $t('settings.lyricFontSize.large') }} - 28px
-            </option>
-            <option value="36">
-              {{ $t('settings.lyricFontSize.xlarge') }} - 36px
-            </option>
-          </select>
-        </div>
-      </div>
-      <div v-if="isElectron && isLinux" class="item">
-        <div class="left">
-          <div class="title">
-            {{ $t('settings.unm.enable') }}
-            <a target="_blank" href="https://github.com/osdlyrics/osdlyrics"
-              >OSDLyrics</a
-            >
-            {{ $t('settings.enableOsdlyricsSupport.title') }}
-          </div>
-          <div class="description">
-            {{ $t('settings.enableOsdlyricsSupport.desc1') }}
-            <br />
-            {{ $t('settings.enableOsdlyricsSupport.desc2') }}
-          </div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="enable-osdlyrics-support"
-              v-model="enableOsdlyricsSupport"
-              type="checkbox"
-              name="enable-osdlyrics-support"
-            />
-            <label for="enable-osdlyrics-support"></label>
-          </div>
-        </div>
-      </div>
-
-      <section v-if="isElectron" class="unm-configuration">
-        <h3>UnblockNeteaseMusic</h3>
+      <!-- 1. 常规与外观 -->
+      <section v-show="activeSection === 'general'" class="settings-section">
+        <h3>常规与外观</h3>
         <div class="item">
           <div class="left">
-            <div class="title"
-              >{{ $t('settings.unm.enable') }}
-              <a
-                href="https://github.com/UnblockNeteaseMusic/server"
-                target="blank"
-                >UnblockNeteaseMusic</a
-              ></div
-            >
+            <div class="title">{{ $t('settings.language') }}</div>
+          </div>
+          <div class="right">
+            <select v-model="lang">
+              <option value="en">🇬🇧 English</option>
+              <option value="tr">🇹🇷 Türkçe</option>
+              <option value="zh-CN">🇨🇳 简体中文</option>
+              <option value="zh-TW">繁體中文</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.appearance.text') }}</div>
+          </div>
+          <div class="right">
+            <select v-model="appearance">
+              <option value="auto">{{ $t('settings.appearance.auto') }}</option>
+              <option value="light"
+                >🌞 {{ $t('settings.appearance.light') }}</option
+              >
+              <option value="dark"
+                >🌚 {{ $t('settings.appearance.dark') }}</option
+              >
+            </select>
+          </div>
+        </div>
+
+        <div v-if="isTauri" class="item">
+          <div class="left">
+            <div class="title">窗口背景材质（Windows 11）</div>
+            <div class="description">
+              启用系统级云母（Mica）或亚克力（Acrylic）半透明背景，Win10
+              上自动回退纯色；推荐 Mica，Acrylic
+              实时模糊在部分显卡上滚动开销更高
+            </div>
+          </div>
+          <div class="right">
+            <select v-model="windowBackdrop">
+              <option value="none">关闭（标准纯色）</option>
+              <option value="mica">Mica（云母）</option>
+              <option value="tabbed">Mica Alt（深层云母）</option>
+              <option value="acrylic">Acrylic（亚克力毛玻璃）</option>
+            </select>
+          </div>
+        </div>
+
+        <div v-if="isElectron" class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.trayIcon.text') }}</div>
+          </div>
+          <div class="right">
+            <select v-model="trayIconTheme">
+              <option value="auto">{{ $t('settings.trayIcon.auto') }}</option>
+              <option value="light">{{ $t('settings.trayIcon.light') }}</option>
+              <option value="dark">{{ $t('settings.trayIcon.dark') }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div v-if="isTauri" class="item">
+          <div class="left">
+            <div class="title">任务栏图标显示播放进度条</div>
+            <div class="description">
+              播放时绿色进度、暂停时黄色进度，实时同步到 Windows 任务栏图标
+            </div>
           </div>
           <div class="right">
             <div class="toggle">
               <input
-                id="enable-unblock-netease-music"
-                v-model="enableUnblockNeteaseMusic"
+                id="enable-taskbar-progress"
+                v-model="enableTaskbarProgress"
                 type="checkbox"
-                name="enable-unblock-netease-music"
               />
-              <label for="enable-unblock-netease-music"></label>
+              <label for="enable-taskbar-progress"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">底栏常显当前播放时长</div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="show-player-time"
+                v-model="showPlayerTime"
+                type="checkbox"
+              />
+              <label for="show-player-time"></label>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isTauri" class="item">
+          <div class="left">
+            <div class="title">开机自启动</div>
+            <div class="description">Windows 登录时自动启动 YesPlayMusic-T</div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="enable-autostart"
+                :checked="autostartEnabled"
+                type="checkbox"
+                @change="toggleAutostart($event.target.checked)"
+              />
+              <label for="enable-autostart"></label>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isElectron && !isMac" class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.closeAppOption.text') }}</div>
+          </div>
+          <div class="right">
+            <select v-model="closeAppOption">
+              <option value="ask">
+                {{ $t('settings.closeAppOption.ask') }}
+              </option>
+              <option value="exit">
+                {{ $t('settings.closeAppOption.exit') }}
+              </option>
+              <option value="minimizeToTray">
+                {{ $t('settings.closeAppOption.minimizeToTray') }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">
+              {{ $t('settings.MusicGenrePreference.text') }}
+            </div>
+          </div>
+          <div class="right">
+            <select v-model="musicLanguage">
+              <option value="all">{{
+                $t('settings.MusicGenrePreference.none')
+              }}</option>
+              <option value="zh">{{
+                $t('settings.MusicGenrePreference.mandarin')
+              }}</option>
+              <option value="ea">{{
+                $t('settings.MusicGenrePreference.western')
+              }}</option>
+              <option value="jp">{{
+                $t('settings.MusicGenrePreference.japanese')
+              }}</option>
+              <option value="kr">{{
+                $t('settings.MusicGenrePreference.korean')
+              }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div v-if="isElectron" class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.showLibraryDefault') }}</div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="show-library-default"
+                v-model="showLibraryDefault"
+                type="checkbox"
+              />
+              <label for="show-library-default"></label>
             </div>
           </div>
         </div>
@@ -320,59 +222,109 @@
         <div class="item">
           <div class="left">
             <div class="title">
-              {{ $t('settings.unm.audioSource.title') }}
-            </div>
-            <div class="description">
-              音源的具体代号
-              <a
-                href="https://github.com/UnblockNeteaseMusic/server-rust/blob/main/README.md#支援的所有引擎"
-                target="_blank"
-              >
-                可以点此到 UNM 的说明页面查询。 </a
-              ><br />
-              多个音源请用 <code>,</code> 逗号分隔。<br />
-              留空则使用 UNM 内置的默认值。
-            </div>
-          </div>
-          <div class="right">
-            <input
-              v-model="unmSource"
-              class="text-input margin-right-0"
-              placeholder="例 bilibili, kuwo"
-            />
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title"> {{ $t('settings.unm.enableFlac.title') }} </div>
-            <div class="description">
-              {{ $t('settings.unm.enableFlac.desc') }}
+              {{ $t('settings.showPlaylistsByAppleMusic') }}
             </div>
           </div>
           <div class="right">
             <div class="toggle">
               <input
-                id="unm-enable-flac"
-                v-model="unmEnableFlac"
+                id="show-playlists-by-apple-music"
+                v-model="showPlaylistsByAppleMusic"
                 type="checkbox"
               />
-              <label for="unm-enable-flac" />
+              <label for="show-playlists-by-apple-music"></label>
             </div>
           </div>
         </div>
 
         <div class="item">
           <div class="left">
-            <div class="title"> {{ $t('settings.unm.searchMode.title') }} </div>
+            <div class="title">{{ $t('settings.subTitleDefault') }}</div>
           </div>
           <div class="right">
-            <select v-model="unmSearchMode">
-              <option value="fast-first">
-                {{ $t('settings.unm.searchMode.fast') }}
+            <div class="toggle">
+              <input
+                id="sub-title-default"
+                v-model="subTitleDefault"
+                type="checkbox"
+              />
+              <label for="sub-title-default"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.enableReversedMode') }}</div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="enable-reversed-mode"
+                v-model="enableReversedMode"
+                type="checkbox"
+              />
+              <label for="enable-reversed-mode"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title" style="transform: scaleX(-1)">🐈️ 🏳️‍🌈</div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="nyancat-style"
+                v-model="nyancatStyle"
+                type="checkbox"
+              />
+              <label for="nyancat-style"></label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 播放与音效 -->
+      <section v-show="activeSection === 'playback'" class="settings-section">
+        <h3>播放与音质</h3>
+        <div class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.musicQuality.text') }}</div>
+          </div>
+          <div class="right">
+            <select v-model="musicQuality">
+              <option value="128000">
+                {{ $t('settings.musicQuality.low') }} - 128Kbps
               </option>
-              <option value="order-first">
-                {{ $t('settings.unm.searchMode.order') }}
+              <option value="192000">
+                {{ $t('settings.musicQuality.medium') }} - 192Kbps
+              </option>
+              <option value="320000">
+                {{ $t('settings.musicQuality.high') }} - 320Kbps
+              </option>
+              <option value="flac">
+                {{ $t('settings.musicQuality.lossless') }} - FLAC
+              </option>
+              <option value="999000">Hi-Res</option>
+            </select>
+          </div>
+        </div>
+
+        <div v-if="isElectron" class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.deviceSelector') }}</div>
+          </div>
+          <div class="right">
+            <select v-model="outputDevice">
+              <option
+                v-for="device in allOutputDevices"
+                :key="device.deviceId"
+                :value="device.deviceId"
+                :selected="device.deviceId == outputDevice"
+              >
+                {{ $t(device.label) }}
               </option>
             </select>
           </div>
@@ -380,412 +332,820 @@
 
         <div class="item">
           <div class="left">
-            <div class="title">{{ $t('settings.unm.cookie.joox') }}</div>
+            <div class="title">切歌交叉淡入淡出（Crossfade）</div>
             <div class="description">
-              <a
-                href="https://github.com/UnblockNeteaseMusic/server-rust/tree/main/engines#joox-cookie-設定說明"
-                target="_blank"
-                >{{ $t('settings.unm.cookie.desc1') }}
-              </a>
-              {{ $t('settings.unm.cookie.desc2') }}
+              曲末自动淡出并提前淡入下一首，带来无缝衔接听感
             </div>
           </div>
           <div class="right">
-            <input
-              v-model="unmJooxCookie"
-              class="text-input margin-right-0"
-              placeholder="wmid=..; session_key=.."
-            />
+            <select v-model.number="crossfadeSeconds">
+              <option :value="0">关闭</option>
+              <option :value="2">2 秒</option>
+              <option :value="4">4 秒</option>
+              <option :value="6">6 秒</option>
+              <option :value="8">8 秒</option>
+              <option :value="10">10 秒</option>
+            </select>
           </div>
         </div>
 
         <div class="item">
           <div class="left">
-            <div class="title"> {{ $t('settings.unm.cookie.qq') }} </div>
+            <div class="title">预加载下一首</div>
             <div class="description">
-              <a
-                href="https://github.com/UnblockNeteaseMusic/server-rust/tree/main/engines#qq-cookie-設定說明"
-                target="_blank"
-                >{{ $t('settings.unm.cookie.desc1') }}
-              </a>
-              {{ $t('settings.unm.cookie.desc2') }}
+              当前歌曲播放稳定后提前预热下一首音源、封面与歌词，切歌零等待（关闭自动缓存时也生效）
             </div>
           </div>
           <div class="right">
-            <input
-              v-model="unmQQCookie"
-              class="text-input margin-right-0"
-              placeholder="uin=..; qm_keyst=..;"
-            />
+            <div class="toggle">
+              <input
+                id="preload-next-track"
+                v-model="preloadNextTrack"
+                type="checkbox"
+              />
+              <label for="preload-next-track"></label>
+            </div>
+          </div>
+        </div>
+
+        <h3>10 段音频均衡器（EQ）</h3>
+        <div class="item">
+          <div class="left">
+            <div class="title">启用 Web Audio 10 段均衡器</div>
+            <div class="description">
+              实时调节 31Hz ~ 16kHz 十个频段增益，关闭时保持音频直通零开销
+            </div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input id="eq-enabled" v-model="eqEnabled" type="checkbox" />
+              <label for="eq-enabled"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="eq-panel" :class="{ disabled: !eqEnabled }">
+          <div class="eq-presets">
+            <button
+              v-for="(preset, key) in eqPresets"
+              :key="key"
+              class="preset-btn"
+              :class="{ active: eqPreset === key }"
+              :disabled="!eqEnabled"
+              @click="applyEqPreset(key)"
+            >
+              {{ preset.name }}
+            </button>
+          </div>
+          <div class="eq-sliders">
+            <div v-for="(freq, idx) in eqBands" :key="freq" class="eq-band">
+              <span class="eq-val">{{ formatEqDb(eqGains[idx]) }}</span>
+              <input
+                type="range"
+                min="-12"
+                max="12"
+                step="1"
+                :value="eqGains[idx]"
+                :disabled="!eqEnabled"
+                class="eq-range"
+                @input="onEqBandChange(idx, $event.target.value)"
+              />
+              <span class="eq-freq">{{ formatFreq(freq) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <h3>睡眠定时器</h3>
+        <div class="item">
+          <div class="left">
+            <div class="title"> 当前状态：{{ sleepTimerStatusText }} </div>
+            <div class="description">
+              到期后自动暂停或退出应用，也可以在底栏时钟图标随时调整
+            </div>
+          </div>
+          <div class="right">
+            <select v-model="sleepTimerAction">
+              <option value="pause">到期暂停播放</option>
+              <option value="exit">到期退出应用</option>
+            </select>
+          </div>
+        </div>
+        <div class="sleep-actions">
+          <button @click="setSleep(15)">15 分钟</button>
+          <button @click="setSleep(30)">30 分钟</button>
+          <button @click="setSleep(45)">45 分钟</button>
+          <button @click="setSleep(60)">60 分钟</button>
+          <button @click="setSleepAfterTrack">播完当前歌曲</button>
+          <input
+            v-model.number="customSleepMinutes"
+            type="number"
+            min="1"
+            max="360"
+            class="text-input sleep-custom-input"
+            placeholder="自定义分钟"
+          />
+          <button @click="setSleep(customSleepMinutes)">设定</button>
+          <button
+            v-if="sleepTimer.mode !== 'off'"
+            class="danger-btn"
+            @click="clearSleep"
+          >
+            取消定时
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. 歌词与桌面歌词 -->
+      <section v-show="activeSection === 'lyrics'" class="settings-section">
+        <h3>主歌词页</h3>
+        <div class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.showLyricsTranslation') }}</div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="show-lyrics-translation"
+                v-model="showLyricsTranslation"
+                type="checkbox"
+              />
+              <label for="show-lyrics-translation"></label>
+            </div>
           </div>
         </div>
 
         <div class="item">
           <div class="left">
-            <div class="title"> {{ $t('settings.unm.ytdl') }} </div>
-            <div class="description">
-              <a
-                href="https://github.com/UnblockNeteaseMusic/server-rust/tree/main/engines#ytdlexe-設定說明"
-                target="_blank"
-                >{{ $t('settings.unm.cookie.desc1') }}
-              </a>
-              {{ $t('settings.unm.cookie.desc2') }}
-            </div>
+            <div class="title">{{ $t('settings.lyricsBackground.text') }}</div>
           </div>
           <div class="right">
-            <input
-              v-model="unmYtDlExe"
-              class="text-input margin-right-0"
-              placeholder="ex. youtube-dl"
-            />
+            <select v-model="lyricsBackground">
+              <option :value="false">
+                {{ $t('settings.lyricsBackground.off') }}
+              </option>
+              <option :value="true">
+                {{ $t('settings.lyricsBackground.on') }}
+              </option>
+              <option value="blur">模糊封面</option>
+              <option value="dynamic">
+                {{ $t('settings.lyricsBackground.dynamic') }}
+              </option>
+            </select>
           </div>
         </div>
 
         <div class="item">
           <div class="left">
-            <div class="title"> {{ $t('settings.unm.proxy.title') }} </div>
-            <div class="description">
-              {{ $t('settings.unm.proxy.desc1') }}<br />
-              {{ $t('settings.unm.proxy.desc2') }}
-            </div>
+            <div class="title">{{ $t('settings.showLyricsTime') }}</div>
           </div>
           <div class="right">
+            <div class="toggle">
+              <input
+                id="show-lyrics-time"
+                v-model="showLyricsTime"
+                type="checkbox"
+              />
+              <label for="show-lyrics-time"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">{{ $t('settings.lyricFontSize.text') }}</div>
+          </div>
+          <div class="right">
+            <select v-model="lyricFontSize">
+              <option value="16">
+                {{ $t('settings.lyricFontSize.small') }} - 16px
+              </option>
+              <option value="22">
+                {{ $t('settings.lyricFontSize.medium') }} - 22px
+              </option>
+              <option value="28">
+                {{ $t('settings.lyricFontSize.large') }} - 28px
+              </option>
+              <option value="36">
+                {{ $t('settings.lyricFontSize.xlarge') }} - 36px
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div v-if="isTauri">
+          <h3>桌面歌词（Windows 悬浮窗）</h3>
+          <div class="item">
+            <div class="left">
+              <div class="title">桌面歌词窗口</div>
+              <div class="description">
+                默认全局热键：Alt+Ctrl+D 开关，Alt+Ctrl+K 锁定/解锁点击穿透
+              </div>
+            </div>
+            <div class="right osd-btn-group">
+              <button @click="toggleOsdWindow">
+                {{ osdOpen ? '关闭桌面歌词' : '开启桌面歌词' }}
+              </button>
+              <button v-if="osdOpen" @click="toggleOsdLock">
+                {{ osdConfig.locked ? '解锁穿透' : '锁定穿透' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">逐字扫光高亮（YRC）</div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="osd-word-progress"
+                  :checked="osdConfig.showWordProgress"
+                  type="checkbox"
+                  @change="
+                    updateOsdField('showWordProgress', $event.target.checked)
+                  "
+                />
+                <label for="osd-word-progress"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">布局模式</div>
+              <div class="description">
+                双行模式优先显示翻译，无翻译时自动预览下一句歌词
+              </div>
+            </div>
+            <div class="right">
+              <select
+                :value="osdConfig.layout"
+                @change="updateOsdField('layout', $event.target.value)"
+              >
+                <option value="double">双行（含翻译 / 下句预览）</option>
+                <option value="single">单行极简</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">显示翻译行</div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="osd-show-translation"
+                  :checked="osdConfig.showTranslation"
+                  type="checkbox"
+                  @change="
+                    updateOsdField('showTranslation', $event.target.checked)
+                  "
+                />
+                <label for="osd-show-translation"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">文字对齐方式</div>
+            </div>
+            <div class="right">
+              <select
+                :value="osdConfig.align"
+                @change="updateOsdField('align', $event.target.value)"
+              >
+                <option value="left">左对齐</option>
+                <option value="center">居中</option>
+                <option value="right">右对齐</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">字体</div>
+            </div>
+            <div class="right">
+              <select
+                :value="osdConfig.fontFamily"
+                @change="updateOsdField('fontFamily', $event.target.value)"
+              >
+                <option value="">系统默认（微软雅黑）</option>
+                <option value="'Microsoft YaHei UI'">微软雅黑 UI</option>
+                <option value="'HarmonyOS Sans SC'">HarmonyOS Sans</option>
+                <option value="'Noto Sans SC'">思源黑体</option>
+                <option value="'DengXian'">等线</option>
+                <option value="'KaiTi'">楷体</option>
+                <option value="'SimSun'">宋体</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">字号（{{ osdConfig.fontSize }}px）</div>
+            </div>
+            <div class="right slider-inline">
+              <input
+                type="range"
+                min="18"
+                max="54"
+                step="2"
+                :value="osdConfig.fontSize"
+                @input="updateOsdField('fontSize', Number($event.target.value))"
+              />
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">
+                描边粗细（{{ Number(osdConfig.strokeWidth).toFixed(1) }}px）
+              </div>
+            </div>
+            <div class="right slider-inline">
+              <input
+                type="range"
+                min="0"
+                max="2"
+                step="0.2"
+                :value="osdConfig.strokeWidth"
+                @input="
+                  updateOsdField('strokeWidth', Number($event.target.value))
+                "
+              />
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">配色模式</div>
+            </div>
+            <div class="right color-row">
+              <select
+                :value="osdConfig.colorMode"
+                @change="updateOsdField('colorMode', $event.target.value)"
+              >
+                <option value="cover">封面智能渐变取色</option>
+                <option value="custom">自定义双色渐变</option>
+              </select>
+              <input
+                v-if="osdConfig.colorMode === 'custom'"
+                type="color"
+                :value="osdConfig.fontColor"
+                title="主颜色"
+                class="color-picker"
+                @input="updateOsdField('fontColor', $event.target.value)"
+              />
+              <input
+                v-if="osdConfig.colorMode === 'custom'"
+                type="color"
+                :value="osdConfig.fontColor2"
+                title="副颜色"
+                class="color-picker"
+                @input="updateOsdField('fontColor2', $event.target.value)"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 解灰与网络 -->
+      <section v-show="activeSection === 'network'" class="settings-section">
+        <div v-if="isElectron" class="unm-configuration">
+          <h3>UnblockNeteaseMusic 解灰</h3>
+          <div class="item">
+            <div class="left">
+              <div class="title">
+                {{ $t('settings.unm.enable') }}
+                <a
+                  href="https://github.com/UnblockNeteaseMusic/server"
+                  target="blank"
+                  >UnblockNeteaseMusic</a
+                >
+              </div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="enable-unblock-netease-music"
+                  v-model="enableUnblockNeteaseMusic"
+                  type="checkbox"
+                />
+                <label for="enable-unblock-netease-music"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">{{
+                $t('settings.unm.audioSource.title')
+              }}</div>
+              <div class="description">
+                当前内置音源：<code>ytdl, bilibili, pyncm, kugou</code
+                >，留空使用默认顺序。
+              </div>
+            </div>
+            <div class="right">
+              <input
+                v-model="unmSource"
+                class="text-input margin-right-0"
+                placeholder="例 ytdl, bilibili, pyncm, kugou"
+              />
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.unm.enableFlac.title') }}</div>
+              <div class="description">
+                {{ $t('settings.unm.enableFlac.desc') }}
+              </div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="unm-enable-flac"
+                  v-model="unmEnableFlac"
+                  type="checkbox"
+                />
+                <label for="unm-enable-flac" />
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.unm.searchMode.title') }}</div>
+            </div>
+            <div class="right">
+              <select v-model="unmSearchMode">
+                <option value="fast-first">
+                  {{ $t('settings.unm.searchMode.fast') }}
+                </option>
+                <option value="order-first">
+                  {{ $t('settings.unm.searchMode.order') }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.unm.cookie.joox') }}</div>
+            </div>
+            <div class="right">
+              <input
+                v-model="unmJooxCookie"
+                class="text-input margin-right-0"
+                placeholder="wmid=..; session_key=.."
+              />
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.unm.cookie.qq') }}</div>
+            </div>
+            <div class="right">
+              <input
+                v-model="unmQQCookie"
+                class="text-input margin-right-0"
+                placeholder="uin=..; qm_keyst=..;"
+              />
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.unm.ytdl') }}</div>
+            </div>
+            <div class="right">
+              <input
+                v-model="unmYtDlExe"
+                class="text-input margin-right-0"
+                placeholder="ex. yt-dlp"
+              />
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.unm.proxy.title') }}</div>
+              <div class="description">
+                {{ $t('settings.unm.proxy.desc1') }}
+              </div>
+            </div>
+            <div class="right">
+              <input
+                v-model="unmProxyUri"
+                class="text-input margin-right-0"
+                placeholder="ex. http://127.0.0.1:7890"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isElectron">
+          <h3>代理</h3>
+          <div class="item">
+            <div class="left">
+              <div class="title">代理协议</div>
+              <div class="description">
+                API 请求代理即时生效；WebView2 媒体流量代理重启后生效
+              </div>
+            </div>
+            <div class="right">
+              <select v-model="proxyProtocol">
+                <option value="noProxy">关闭代理</option>
+                <option value="HTTP">HTTP 代理</option>
+                <option value="HTTPS">HTTPS 代理</option>
+              </select>
+            </div>
+          </div>
+          <div
+            id="proxy-form"
+            :class="{ disabled: proxyProtocol === 'noProxy' }"
+          >
             <input
-              v-model="unmProxyUri"
-              class="text-input margin-right-0"
-              placeholder="ex. https://192.168.11.45"
+              v-model="proxyServer"
+              class="text-input"
+              placeholder="服务器地址"
+              :disabled="proxyProtocol === 'noProxy'"
+            /><input
+              v-model="proxyPort"
+              class="text-input"
+              placeholder="端口"
+              type="number"
+              min="1"
+              max="65535"
+              :disabled="proxyProtocol === 'noProxy'"
+            />
+            <button @click="sendProxyConfig">更新代理</button>
+          </div>
+        </div>
+
+        <div v-if="isElectron">
+          <h3>Real IP</h3>
+          <div class="item">
+            <div class="left">
+              <div class="title">Real IP</div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="enable-real-ip"
+                  v-model="enableRealIP"
+                  type="checkbox"
+                />
+                <label for="enable-real-ip"></label>
+              </div>
+            </div>
+          </div>
+          <div id="real-ip" :class="{ disabled: !enableRealIP }">
+            <input
+              v-model="realIP"
+              class="text-input"
+              placeholder="IP地址"
+              :disabled="!enableRealIP"
             />
           </div>
         </div>
       </section>
 
-      <h3>{{ $t('settings.customization') }}</h3>
-      <div class="item">
-        <div class="left">
-          <div class="title">
-            {{
-              isLastfmConnected
-                ? `已连接到 Last.fm (${lastfm.name})`
-                : '连接 Last.fm '
-            }}</div
-          >
-        </div>
-        <div class="right">
-          <button v-if="isLastfmConnected" @click="lastfmDisconnect()"
-            >断开连接
-          </button>
-          <button v-else @click="lastfmConnect()"> 授权连接 </button>
-        </div>
-      </div>
-      <div v-if="isElectron" class="item">
-        <div class="left">
-          <div class="title">
-            {{ $t('settings.enableDiscordRichPresence') }}</div
-          >
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="enable-discord-rich-presence"
-              v-model="enableDiscordRichPresence"
-              type="checkbox"
-              name="enable-discord-rich-presence"
-            />
-            <label for="enable-discord-rich-presence"></label>
-          </div>
-        </div>
-      </div>
-
-      <h3>{{ $t('settings.others') }}</h3>
-      <div v-if="isElectron && !isMac" class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.closeAppOption.text') }} </div>
-        </div>
-        <div class="right">
-          <select v-model="closeAppOption">
-            <option value="ask">
-              {{ $t('settings.closeAppOption.ask') }}
-            </option>
-            <option value="exit">
-              {{ $t('settings.closeAppOption.exit') }}
-            </option>
-            <option value="minimizeToTray">
-              {{ $t('settings.closeAppOption.minimizeToTray') }}
-            </option>
-          </select>
-        </div>
-      </div>
-
-      <div v-if="isElectron && isLinux" class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.enableCustomTitlebar') }} </div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="enable-custom-titlebar"
-              v-model="enableCustomTitlebar"
-              type="checkbox"
-              name="enable-custom-titlebar"
-            />
-            <label for="enable-custom-titlebar"></label>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="isElectron" class="item">
-        <div class="left">
-          <div class="title"> {{ $t('settings.showLibraryDefault') }}</div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="show-library-default"
-              v-model="showLibraryDefault"
-              type="checkbox"
-              name="show-library-default"
-            />
-            <label for="show-library-default"></label>
-          </div>
-        </div>
-      </div>
-
-      <div class="item">
-        <div class="left">
-          <div class="title">
-            {{ $t('settings.showPlaylistsByAppleMusic') }}</div
-          >
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="show-playlists-by-apple-music"
-              v-model="showPlaylistsByAppleMusic"
-              type="checkbox"
-              name="show-playlists-by-apple-music"
-            />
-            <label for="show-playlists-by-apple-music"></label>
-          </div>
-        </div>
-      </div>
-
-      <div class="item">
-        <div class="left">
-          <div class="title">{{ $t('settings.subTitleDefault') }}</div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="sub-title-default"
-              v-model="subTitleDefault"
-              type="checkbox"
-              name="sub-title-default"
-            />
-            <label for="sub-title-default"></label>
-          </div>
-        </div>
-      </div>
-
-      <div class="item">
-        <div class="left">
-          <div class="title">{{ $t('settings.enableReversedMode') }}</div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="enable-reversed-mode"
-              v-model="enableReversedMode"
-              type="checkbox"
-              name="enable-reversed-mode"
-            />
-            <label for="enable-reversed-mode"></label>
-          </div>
-        </div>
-      </div>
-
-      <div class="item">
-        <div class="left">
-          <div class="title" style="transform: scaleX(-1)">🐈️ 🏳️‍🌈</div>
-        </div>
-        <div class="right">
-          <div class="toggle">
-            <input
-              id="nyancat-style"
-              v-model="nyancatStyle"
-              type="checkbox"
-              name="nyancat-style"
-            />
-            <label for="nyancat-style"></label>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="isElectron">
-        <h3>代理</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title"> 代理协议 </div>
-          </div>
-          <div class="right">
-            <select v-model="proxyProtocol">
-              <option value="noProxy"> 关闭代理 </option>
-              <option value="HTTP"> HTTP 代理 </option>
-              <option value="HTTPS"> HTTPS 代理 </option>
-              <!-- <option value="SOCKS"> SOCKS 代理 </option> -->
-            </select>
-          </div>
-        </div>
-        <div id="proxy-form" :class="{ disabled: proxyProtocol === 'noProxy' }">
-          <input
-            v-model="proxyServer"
-            class="text-input"
-            placeholder="服务器地址"
-            :disabled="proxyProtocol === 'noProxy'"
-          /><input
-            v-model="proxyPort"
-            class="text-input"
-            placeholder="端口"
-            type="number"
-            min="1"
-            max="65535"
-            :disabled="proxyProtocol === 'noProxy'"
-          />
-          <button @click="sendProxyConfig">更新代理</button>
-        </div>
-      </div>
-      <div v-if="isElectron">
-        <h3>Real IP</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title"> Real IP </div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="enable-real-ip"
-                v-model="enableRealIP"
-                type="checkbox"
-                name="enable-real-ip"
-              />
-              <label for="enable-real-ip"></label>
+      <!-- 5. 快捷键与第三方集成 -->
+      <section
+        v-show="activeSection === 'integrations'"
+        class="settings-section"
+      >
+        <div v-if="isElectron">
+          <h3>快捷键</h3>
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.enableGlobalShortcut') }}</div>
             </div>
-          </div>
-        </div>
-        <div id="real-ip" :class="{ disabled: !enableRealIP }">
-          <input
-            v-model="realIP"
-            class="text-input"
-            placeholder="IP地址"
-            :disabled="!enableRealIP"
-          />
-        </div>
-      </div>
-
-      <div v-if="isElectron">
-        <h3>快捷键</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title"> {{ $t('settings.enableGlobalShortcut') }}</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="enable-enable-global-shortcut"
-                v-model="enableGlobalShortcut"
-                type="checkbox"
-                name="enable-enable-global-shortcut"
-              />
-              <label for="enable-enable-global-shortcut"></label>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="enable-enable-global-shortcut"
+                  v-model="enableGlobalShortcut"
+                  type="checkbox"
+                />
+                <label for="enable-enable-global-shortcut"></label>
+              </div>
             </div>
-          </div>
-        </div>
-        <div
-          id="shortcut-table"
-          :class="{ 'global-disabled': !enableGlobalShortcut }"
-          tabindex="0"
-          @keydown="handleShortcutKeydown"
-        >
-          <div class="row row-head">
-            <div class="col">功能</div>
-            <div class="col">快捷键</div>
-            <div class="col">全局快捷键</div>
           </div>
           <div
-            v-for="shortcut in settings.shortcuts"
-            :key="shortcut.id"
-            class="row"
+            id="shortcut-table"
+            :class="{ 'global-disabled': !enableGlobalShortcut }"
+            tabindex="0"
+            @keydown="handleShortcutKeydown"
           >
-            <div class="col">{{ shortcut.name }}</div>
-            <div class="col">
-              <div
-                class="keyboard-input"
-                :class="{
-                  active:
+            <div class="row row-head">
+              <div class="col">功能</div>
+              <div class="col">快捷键</div>
+              <div class="col">全局快捷键</div>
+            </div>
+            <div
+              v-for="shortcut in settings.shortcuts"
+              :key="shortcut.id"
+              class="row"
+            >
+              <div class="col">{{ shortcut.name }}</div>
+              <div class="col">
+                <div
+                  class="keyboard-input"
+                  :class="{
+                    active:
+                      shortcutInput.id === shortcut.id &&
+                      shortcutInput.type === 'shortcut',
+                  }"
+                  @click.stop="readyToRecordShortcut(shortcut.id, 'shortcut')"
+                >
+                  {{
                     shortcutInput.id === shortcut.id &&
-                    shortcutInput.type === 'shortcut',
-                }"
-                @click.stop="readyToRecordShortcut(shortcut.id, 'shortcut')"
-              >
+                    shortcutInput.type === 'shortcut' &&
+                    recordedShortcutComputed !== ''
+                      ? formatShortcut(recordedShortcutComputed)
+                      : formatShortcut(shortcut.shortcut)
+                  }}
+                </div>
+              </div>
+              <div class="col">
+                <div
+                  class="keyboard-input"
+                  :class="{
+                    active:
+                      shortcutInput.id === shortcut.id &&
+                      shortcutInput.type === 'globalShortcut' &&
+                      enableGlobalShortcut,
+                  }"
+                  @click.stop="
+                    readyToRecordShortcut(shortcut.id, 'globalShortcut')
+                  "
+                  >{{
+                    shortcutInput.id === shortcut.id &&
+                    shortcutInput.type === 'globalShortcut' &&
+                    recordedShortcutComputed !== ''
+                      ? formatShortcut(recordedShortcutComputed)
+                      : formatShortcut(shortcut.globalShortcut)
+                  }}</div
+                >
+              </div>
+            </div>
+            <button
+              class="restore-default-shortcut"
+              @click="restoreDefaultShortcuts"
+              >恢复默认快捷键</button
+            >
+          </div>
+        </div>
+
+        <h3>第三方集成</h3>
+        <div class="item">
+          <div class="left">
+            <div class="title">
+              {{
+                isLastfmConnected
+                  ? `已连接到 Last.fm (${lastfm.name})`
+                  : '连接 Last.fm'
+              }}
+            </div>
+            <div class="description">
+              授权页将在系统浏览器打开，完成后通过本地 127.0.0.1:27232
+              自动回调登录
+            </div>
+          </div>
+          <div class="right">
+            <button v-if="isLastfmConnected" @click="lastfmDisconnect()">
+              断开连接
+            </button>
+            <button v-else @click="lastfmConnect()">授权连接</button>
+          </div>
+        </div>
+
+        <div v-if="isElectron" class="item">
+          <div class="left">
+            <div class="title">
+              {{ $t('settings.enableDiscordRichPresence') }}
+            </div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="enable-discord-rich-presence"
+                v-model="enableDiscordRichPresence"
+                type="checkbox"
+              />
+              <label for="enable-discord-rich-presence"></label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. 缓存、本地音乐与关于 -->
+      <section v-show="activeSection === 'storage'" class="settings-section">
+        <div v-if="isElectron">
+          <h3>音源缓存</h3>
+          <div class="item">
+            <div class="left">
+              <div class="title">
+                {{ $t('settings.automaticallyCacheSongs') }}
+              </div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="automatically-cache-songs"
+                  v-model="automaticallyCacheSongs"
+                  type="checkbox"
+                />
+                <label for="automatically-cache-songs"></label>
+              </div>
+            </div>
+          </div>
+          <div class="item">
+            <div class="left">
+              <div class="title">{{ $t('settings.cacheLimit.text') }}</div>
+            </div>
+            <div class="right">
+              <select v-model="cacheLimit">
+                <option :value="false">
+                  {{ $t('settings.cacheLimit.none') }}
+                </option>
+                <option :value="512">500MB</option>
+                <option :value="1024">1GB</option>
+                <option :value="2048">2GB</option>
+                <option :value="4096">4GB</option>
+                <option :value="8192">8GB</option>
+              </select>
+            </div>
+          </div>
+          <div class="item">
+            <div class="left">
+              <div class="title">
                 {{
-                  shortcutInput.id === shortcut.id &&
-                  shortcutInput.type === 'shortcut' &&
-                  recordedShortcutComputed !== ''
-                    ? formatShortcut(recordedShortcutComputed)
-                    : formatShortcut(shortcut.shortcut)
+                  $t('settings.cacheCount', {
+                    song: tracksCache.length,
+                    size: tracksCache.size,
+                  })
                 }}
               </div>
             </div>
-            <div class="col">
-              <div
-                class="keyboard-input"
-                :class="{
-                  active:
-                    shortcutInput.id === shortcut.id &&
-                    shortcutInput.type === 'globalShortcut' &&
-                    enableGlobalShortcut,
-                }"
-                @click.stop="
-                  readyToRecordShortcut(shortcut.id, 'globalShortcut')
-                "
-                >{{
-                  shortcutInput.id === shortcut.id &&
-                  shortcutInput.type === 'globalShortcut' &&
-                  recordedShortcutComputed !== ''
-                    ? formatShortcut(recordedShortcutComputed)
-                    : formatShortcut(shortcut.globalShortcut)
-                }}</div
-              >
+            <div class="right">
+              <button @click="clearCache()">
+                {{ $t('settings.clearSongsCache') }}
+              </button>
             </div>
           </div>
-          <button
-            class="restore-default-shortcut"
-            @click="restoreDefaultShortcuts"
-            >恢复默认快捷键</button
-          >
         </div>
-      </div>
 
-      <div class="footer">
-        <p class="author"
-          >MADE BY
-          <a href="http://github.com/qier222" target="_blank">QIER222</a>&<a
-            href="https://github.com/Saki201"
-            target="_blank"
-            >Saki201</a
-          ></p
-        >
-        <p class="version">v{{ version }}</p>
+        <div v-if="isTauri">
+          <h3>本地音乐文件夹</h3>
+          <div class="item">
+            <div class="left">
+              <div class="title">
+                已扫描 {{ localMusic.tracks.length }} 首本地音频
+              </div>
+              <div class="description">
+                支持 MP3 / FLAC / WAV / M4A / AAC / OGG /
+                OPUS，自动读取标签与内嵌封面，可在「音乐库 → 本地音乐」播放
+              </div>
+            </div>
+            <div class="right osd-btn-group">
+              <button @click="addLocalMusicDir">添加文件夹</button>
+              <button
+                v-if="localMusic.dirs.length"
+                :disabled="localMusic.loading"
+                @click="rescanLocalMusic"
+              >
+                {{ localMusic.loading ? '扫描中...' : '重新扫描' }}
+              </button>
+            </div>
+          </div>
+          <div v-if="localMusic.dirs.length" class="local-dirs-list">
+            <div v-for="dir in localMusic.dirs" :key="dir" class="dir-row">
+              <span class="dir-path">{{ dir }}</span>
+              <button class="danger-btn" @click="removeLocalMusicDir(dir)">
+                移除
+              </button>
+            </div>
+          </div>
+        </div>
 
-        <a
-          v-if="!isElectron"
-          href="https://vercel.com/?utm_source=ohmusic&utm_campaign=oss"
-        >
-          <img
-            height="36"
-            src="https://www.datocms-assets.com/31049/1618983297-powered-by-vercel.svg"
-          />
-        </a>
-      </div>
+        <div class="footer">
+          <p class="author">
+            MADE BY
+            <a href="http://github.com/qier222" target="_blank">QIER222</a>
+            &amp;
+            <a href="https://github.com/Saki201" target="_blank">Saki201</a>
+          </p>
+          <p class="version">YesPlayMusic-T v{{ version }}</p>
+        </div>
+      </section>
     </div>
   </div>
 </template>
@@ -794,8 +1154,13 @@
 import { mapState, mapActions } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
 import { auth as lastfmAuth } from '@/api/lastfm';
-import { changeAppearance, bytesToSize } from '@/utils/common';
+import {
+  changeAppearance,
+  applyWindowBackdrop,
+  bytesToSize,
+} from '@/utils/common';
 import { countDBSize, clearDB } from '@/utils/db';
+import { EQ_BANDS, EQ_PRESETS } from '@/utils/audioEngine';
 import pkg from '../../package.json';
 
 const electron =
@@ -809,6 +1174,7 @@ export default {
   name: 'Settings',
   data() {
     return {
+      activeSection: 'general',
       tracksCache: {
         size: '0KB',
         length: 0,
@@ -825,12 +1191,51 @@ export default {
         recording: false,
       },
       recordedShortcut: [],
+      autostartEnabled: false,
+      osdOpen: false,
+      osdConfig: {
+        fontSize: 30,
+        fontFamily: '',
+        align: 'center',
+        layout: 'double',
+        strokeWidth: 0.6,
+        showTranslation: true,
+        colorMode: 'custom',
+        fontColor: '#2e66f0',
+        fontColor2: '#7aa2ff',
+        showWordProgress: true,
+        locked: false,
+      },
+      sleepTimerAction: 'pause',
+      customSleepMinutes: 25,
+      eqBands: EQ_BANDS,
+      eqPresets: EQ_PRESETS,
     };
   },
   computed: {
-    ...mapState(['player', 'settings', 'data', 'lastfm']),
+    ...mapState([
+      'player',
+      'settings',
+      'data',
+      'lastfm',
+      'sleepTimer',
+      'localMusic',
+    ]),
+    navTabs() {
+      return [
+        { id: 'general', label: '常规与外观' },
+        { id: 'playback', label: '播放与音效' },
+        { id: 'lyrics', label: '歌词与桌面歌词' },
+        { id: 'network', label: '解灰与网络' },
+        { id: 'integrations', label: '快捷键与集成' },
+        { id: 'storage', label: '缓存与本地音乐' },
+      ];
+    },
     isElectron() {
       return process.env.IS_ELECTRON;
+    },
+    isTauri() {
+      return process.env.IS_TAURI === true;
     },
     isMac() {
       return /macintosh|mac os x/i.test(navigator.userAgent);
@@ -844,52 +1249,45 @@ export default {
     showUserInfo() {
       return isLooseLoggedIn() && this.data.user.nickname;
     },
+    sleepTimerStatusText() {
+      if (this.sleepTimer.mode === 'off') return '未开启';
+      const act = this.sleepTimer.action === 'exit' ? '退出应用' : '暂停播放';
+      if (this.sleepTimer.mode === 'afterTrack') {
+        return `播完当前歌曲后${act}`;
+      }
+      const s = this.sleepTimer.remainingSec || 0;
+      const m = Math.floor(s / 60);
+      const r = String(s % 60).padStart(2, '0');
+      return `剩余 ${m}:${r} 后${act}`;
+    },
     recordedShortcutComputed() {
       let shortcut = [];
       this.recordedShortcut.map(e => {
         if (e.keyCode >= 65 && e.keyCode <= 90) {
-          // A-Z
           shortcut.push(e.code.replace('Key', ''));
         } else if (e.key === 'Meta') {
-          // ⌘ Command on macOS
           shortcut.push('Command');
         } else if (['Alt', 'Control', 'Shift'].includes(e.key)) {
           shortcut.push(e.key);
         } else if (e.keyCode >= 48 && e.keyCode <= 57) {
-          // 0-9
           shortcut.push(e.code.replace('Digit', ''));
         } else if (e.keyCode >= 112 && e.keyCode <= 123) {
-          // F1-F12
           shortcut.push(e.code);
         } else if (
           ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)
         ) {
-          // Arrows
           shortcut.push(e.code.replace('Arrow', ''));
         } else if (validShortcutCodes.includes(e.key)) {
           shortcut.push(e.key);
         }
       });
-      const sortTable = {
-        Control: 1,
-        Shift: 2,
-        Alt: 3,
-        Command: 4,
-      };
+      const sortTable = { Control: 1, Shift: 2, Alt: 3, Command: 4 };
       shortcut = shortcut.sort((a, b) => {
         if (!sortTable[a] || !sortTable[b]) return 0;
-        if (sortTable[a] - sortTable[b] <= -1) {
-          return -1;
-        } else if (sortTable[a] - sortTable[b] >= 1) {
-          return 1;
-        } else {
-          return 0;
-        }
+        return sortTable[a] - sortTable[b];
       });
-      shortcut = shortcut.join('+');
-      return shortcut;
+      return shortcut.join('+');
     },
-
     lang: {
       get() {
         return this.settings.lang;
@@ -912,30 +1310,99 @@ export default {
     },
     appearance: {
       get() {
-        if (this.settings.appearance === undefined) return 'auto';
-        return this.settings.appearance;
+        return this.settings.appearance ?? 'auto';
       },
       set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'appearance',
-          value,
-        });
+        this.$store.commit('updateSettings', { key: 'appearance', value });
         changeAppearance(value);
       },
     },
-    trayIconTheme: {
+    windowBackdrop: {
       get() {
-        if (this.settings.trayIconTheme === undefined) return 'auto';
-        return this.settings.trayIconTheme;
+        return this.settings.windowBackdrop || 'none';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', { key: 'windowBackdrop', value });
+        applyWindowBackdrop(value, this.appearance);
+      },
+    },
+    enableTaskbarProgress: {
+      get() {
+        return this.settings.enableTaskbarProgress !== false;
       },
       set(value) {
         this.$store.commit('updateSettings', {
-          key: 'trayIconTheme',
+          key: 'enableTaskbarProgress',
           value,
         });
-        if (this.isElectron) {
-          ipcRenderer.send('updateTrayIcon', value);
+        ipcRenderer?.send('setTaskbarProgressEnabled', value);
+      },
+    },
+    showPlayerTime: {
+      get() {
+        return this.settings.showPlayerTime !== false;
+      },
+      set(value) {
+        this.$store.commit('updateSettings', { key: 'showPlayerTime', value });
+      },
+    },
+    crossfadeSeconds: {
+      get() {
+        return Number(this.settings.crossfadeSeconds) || 0;
+      },
+      set(value) {
+        this.$store.commit('updateSettings', {
+          key: 'crossfadeSeconds',
+          value: Number(value) || 0,
+        });
+      },
+    },
+    preloadNextTrack: {
+      get() {
+        return this.settings.preloadNextTrack !== false;
+      },
+      set(value) {
+        this.$store.commit('updateSettings', {
+          key: 'preloadNextTrack',
+          value: Boolean(value),
+        });
+        if (!value) {
+          this.player.clearPreloadedTrack();
+        } else {
+          this.player._maybePreloadNextTrack();
         }
+      },
+    },
+    eqEnabled: {
+      get() {
+        return this.settings.eqEnabled === true;
+      },
+      set(value) {
+        this.$store.commit('updateSettings', { key: 'eqEnabled', value });
+        this.player.updateEqualizer(value, this.eqGains);
+      },
+    },
+    eqPreset: {
+      get() {
+        return this.settings.eqPreset || 'flat';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', { key: 'eqPreset', value });
+      },
+    },
+    eqGains() {
+      const g = this.settings.eqGains;
+      return Array.isArray(g) && g.length === 10
+        ? g
+        : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    },
+    trayIconTheme: {
+      get() {
+        return this.settings.trayIconTheme ?? 'auto';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', { key: 'trayIconTheme', value });
+        if (this.isElectron) ipcRenderer.send('updateTrayIcon', value);
       },
     },
     musicQuality: {
@@ -945,13 +1412,13 @@ export default {
       set(value) {
         if (value === this.settings.musicQuality) return;
         this.$store.commit('changeMusicQuality', value);
+        this.player.clearPreloadedTrack();
         this.clearCache();
       },
     },
     lyricFontSize: {
       get() {
-        if (this.settings.lyricFontSize === undefined) return 28;
-        return this.settings.lyricFontSize;
+        return this.settings.lyricFontSize ?? 28;
       },
       set(value) {
         this.$store.commit('changeLyricFontSize', value);
@@ -962,11 +1429,7 @@ export default {
         const isValidDevice = this.allOutputDevices.find(
           device => device.deviceId === this.settings.outputDevice
         );
-        if (
-          this.settings.outputDevice === undefined ||
-          isValidDevice === undefined
-        )
-          return 'default'; // Default deviceId
+        if (!this.settings.outputDevice || !isValidDevice) return 'default';
         return this.settings.outputDevice;
       },
       set(deviceId) {
@@ -978,8 +1441,7 @@ export default {
     },
     enableUnblockNeteaseMusic: {
       get() {
-        const value = this.settings.enableUnblockNeteaseMusic;
-        return value !== undefined ? value : true;
+        return this.settings.enableUnblockNeteaseMusic !== false;
       },
       set(value) {
         this.$store.commit('updateSettings', {
@@ -990,8 +1452,7 @@ export default {
     },
     showPlaylistsByAppleMusic: {
       get() {
-        if (this.settings.showPlaylistsByAppleMusic === undefined) return true;
-        return this.settings.showPlaylistsByAppleMusic;
+        return this.settings.showPlaylistsByAppleMusic !== false;
       },
       set(value) {
         this.$store.commit('updateSettings', {
@@ -1002,29 +1463,22 @@ export default {
     },
     nyancatStyle: {
       get() {
-        if (this.settings.nyancatStyle === undefined) return false;
-        return this.settings.nyancatStyle;
+        return this.settings.nyancatStyle || false;
       },
       set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'nyancatStyle',
-          value,
-        });
+        this.$store.commit('updateSettings', { key: 'nyancatStyle', value });
       },
     },
     automaticallyCacheSongs: {
       get() {
-        if (this.settings.automaticallyCacheSongs === undefined) return false;
-        return this.settings.automaticallyCacheSongs;
+        return this.settings.automaticallyCacheSongs || false;
       },
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'automaticallyCacheSongs',
           value,
         });
-        if (value === false) {
-          this.clearCache();
-        }
+        if (value === false) this.clearCache();
       },
     },
     showLyricsTranslation: {
@@ -1054,21 +1508,7 @@ export default {
         return this.settings.showLyricsTime;
       },
       set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'showLyricsTime',
-          value,
-        });
-      },
-    },
-    enableOsdlyricsSupport: {
-      get() {
-        return this.settings.enableOsdlyricsSupport;
-      },
-      set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'enableOsdlyricsSupport',
-          value,
-        });
+        this.$store.commit('updateSettings', { key: 'showLyricsTime', value });
       },
     },
     closeAppOption: {
@@ -1076,10 +1516,7 @@ export default {
         return this.settings.closeAppOption;
       },
       set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'closeAppOption',
-          value,
-        });
+        this.$store.commit('updateSettings', { key: 'closeAppOption', value });
       },
     },
     enableDiscordRichPresence: {
@@ -1098,25 +1535,19 @@ export default {
         return this.settings.subTitleDefault;
       },
       set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'subTitleDefault',
-          value,
-        });
+        this.$store.commit('updateSettings', { key: 'subTitleDefault', value });
       },
     },
     enableReversedMode: {
       get() {
-        if (this.settings.enableReversedMode === undefined) return false;
-        return this.settings.enableReversedMode;
+        return this.settings.enableReversedMode || false;
       },
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'enableReversedMode',
           value,
         });
-        if (value === false) {
-          this.$store.state.player.reversed = false;
-        }
+        if (value === false) this.$store.state.player.reversed = false;
       },
     },
     enableGlobalShortcut: {
@@ -1146,10 +1577,7 @@ export default {
         return this.settings.cacheLimit || false;
       },
       set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'cacheLimit',
-          value,
-        });
+        this.$store.commit('updateSettings', { key: 'cacheLimit', value });
       },
     },
     proxyProtocol: {
@@ -1160,7 +1588,7 @@ export default {
         let config = this.settings.proxyConfig || {};
         config.protocol = value;
         if (value === 'noProxy') {
-          ipcRenderer.send('removeProxy');
+          ipcRenderer?.send('removeProxy');
           this.showToast('已关闭代理');
         }
         this.$store.commit('updateSettings', {
@@ -1182,28 +1610,6 @@ export default {
         });
       },
     },
-    enableRealIP: {
-      get() {
-        return this.settings.enableRealIP || false;
-      },
-      set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'enableRealIP',
-          value: value,
-        });
-      },
-    },
-    realIP: {
-      get() {
-        return this.settings.realIP || '';
-      },
-      set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'realIP',
-          value: value,
-        });
-      },
-    },
     proxyPort: {
       get() {
         return this.settings.proxyConfig?.port || '';
@@ -1217,14 +1623,26 @@ export default {
         });
       },
     },
+    enableRealIP: {
+      get() {
+        return this.settings.enableRealIP || false;
+      },
+      set(value) {
+        this.$store.commit('updateSettings', { key: 'enableRealIP', value });
+      },
+    },
+    realIP: {
+      get() {
+        return this.settings.realIP || '';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', { key: 'realIP', value });
+      },
+    },
     unmSource: {
-      /**
-       * @returns {string}
-       */
       get() {
         return this.settings.unmSource || '';
       },
-      /** @param {string?} value */
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'unmSource',
@@ -1237,10 +1655,7 @@ export default {
         return this.settings.unmSearchMode || 'fast-first';
       },
       set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'unmSearchMode',
-          value: value,
-        });
+        this.$store.commit('updateSettings', { key: 'unmSearchMode', value });
       },
     },
     unmEnableFlac: {
@@ -1298,47 +1713,172 @@ export default {
         });
       },
     },
-    enableCustomTitlebar: {
-      get() {
-        return this.settings.linuxEnableCustomTitlebar;
-      },
-      set(value) {
-        this.$store.commit('updateSettings', {
-          key: 'linuxEnableCustomTitlebar',
-          value,
-        });
-      },
-    },
     isLastfmConnected() {
       return this.lastfm.key !== undefined;
     },
   },
   created() {
-    this.countDBSize('tracks');
-    if (process.env.IS_ELECTRON) this.getAllOutputDevices();
+    this.initSettingsView();
   },
   activated() {
-    this.countDBSize('tracks');
-    if (process.env.IS_ELECTRON) this.getAllOutputDevices();
+    this.initSettingsView();
   },
   methods: {
     ...mapActions(['showToast']),
+    initSettingsView() {
+      this.countDBSize();
+      if (process.env.IS_ELECTRON) this.getAllOutputDevices();
+      if (this.isTauri) {
+        this.loadAutostart();
+        this.loadOsdState();
+        this.loadLocalMusicInfo();
+      }
+    },
+    loadAutostart() {
+      ipcRenderer
+        ?.invoke('getAutostart')
+        .then(on => {
+          this.autostartEnabled = on === true;
+        })
+        .catch(() => {});
+    },
+    toggleAutostart(enable) {
+      ipcRenderer
+        ?.invoke('setAutostart', enable)
+        .then(res => {
+          this.autostartEnabled = res === true;
+          this.showToast(enable ? '已开启开机自启动' : '已关闭开机自启动');
+        })
+        .catch(err => {
+          this.showToast(`自启动设置失败：${err}`);
+          this.loadAutostart();
+        });
+    },
+    loadOsdState() {
+      ipcRenderer
+        ?.invoke('osdIsOpen')
+        .then(on => {
+          this.osdOpen = on === true;
+        })
+        .catch(() => {});
+      ipcRenderer
+        ?.invoke('osdGetConfig')
+        .then(cfg => {
+          if (cfg && typeof cfg === 'object') {
+            this.osdConfig = { ...this.osdConfig, ...cfg };
+          }
+        })
+        .catch(() => {});
+    },
+    toggleOsdWindow() {
+      ipcRenderer?.send('osdToggle');
+      this.osdOpen = !this.osdOpen;
+      setTimeout(() => this.loadOsdState(), 300);
+    },
+    toggleOsdLock() {
+      const next = !this.osdConfig.locked;
+      this.osdConfig.locked = next;
+      ipcRenderer?.send('osdLock', next);
+    },
+    updateOsdField(key, value) {
+      this.osdConfig[key] = value;
+      ipcRenderer?.send('osdUpdateConfig', { [key]: value });
+    },
+    formatFreq(f) {
+      return f >= 1000 ? `${f / 1000}k` : `${f}`;
+    },
+    formatEqDb(v) {
+      const n = Number(v) || 0;
+      return n > 0 ? `+${n}` : `${n}`;
+    },
+    applyEqPreset(key) {
+      const preset = EQ_PRESETS[key];
+      if (!preset) return;
+      const gains = preset.gains.slice();
+      this.$store.commit('updateSettings', { key: 'eqPreset', value: key });
+      this.$store.commit('updateSettings', { key: 'eqGains', value: gains });
+      this.player.updateEqualizer(this.eqEnabled, gains);
+    },
+    onEqBandChange(idx, val) {
+      const gains = this.eqGains.slice();
+      gains[idx] = Number(val) || 0;
+      this.$store.commit('updateSettings', {
+        key: 'eqPreset',
+        value: 'custom',
+      });
+      this.$store.commit('updateSettings', { key: 'eqGains', value: gains });
+      this.player.updateEqualizer(this.eqEnabled, gains);
+    },
+    setSleep(minutes) {
+      const mins = Math.max(1, Number(minutes) || 15);
+      this.player.setSleepTimer(mins, this.sleepTimerAction);
+      this.showToast(
+        `已设睡眠定时：${mins} 分钟后${
+          this.sleepTimerAction === 'exit' ? '退出应用' : '暂停播放'
+        }`
+      );
+    },
+    setSleepAfterTrack() {
+      this.player.setSleepTimerAfterTrack(this.sleepTimerAction);
+      this.showToast('已设睡眠定时：播完当前歌曲');
+    },
+    clearSleep() {
+      this.player.clearSleepTimer();
+      this.showToast('已取消睡眠定时');
+    },
+    async loadLocalMusicInfo() {
+      if (!ipcRenderer?.invoke) return;
+      try {
+        const res = await ipcRenderer.invoke('get_local_music');
+        this.$store.commit('updateLocalMusic', {
+          dirs: res?.dirs || [],
+          tracks: res?.tracks || [],
+        });
+      } catch (_) {
+        /* ignore */
+      }
+    },
+    async addLocalMusicDir() {
+      const dir = await ipcRenderer
+        ?.invoke('pick_local_music_dir')
+        .catch(() => null);
+      if (!dir) return;
+      const dirs = Array.from(new Set([...(this.localMusic.dirs || []), dir]));
+      await this.scanLocalDirs(dirs);
+    },
+    async removeLocalMusicDir(dir) {
+      const dirs = (this.localMusic.dirs || []).filter(d => d !== dir);
+      await this.scanLocalDirs(dirs);
+    },
+    async rescanLocalMusic() {
+      await this.scanLocalDirs(this.localMusic.dirs || []);
+    },
+    async scanLocalDirs(dirs) {
+      this.$store.commit('updateLocalMusic', { loading: true });
+      try {
+        const res = await ipcRenderer.invoke('scan_local_music', dirs);
+        this.$store.commit('updateLocalMusic', {
+          dirs: res?.dirs || [],
+          tracks: res?.tracks || [],
+          loading: false,
+        });
+        this.showToast(`扫描完成，共 ${(res?.tracks || []).length} 首本地曲目`);
+      } catch (e) {
+        this.$store.commit('updateLocalMusic', { loading: false });
+        this.showToast(`扫描失败：${e}`);
+      }
+    },
     getAllOutputDevices() {
       navigator.mediaDevices.enumerateDevices().then(devices => {
-        this.allOutputDevices = devices.filter(device => {
-          return device.kind == 'audiooutput';
-        });
-        if (
+        this.allOutputDevices = devices.filter(
+          device => device.kind == 'audiooutput'
+        );
+        if (!(
           this.allOutputDevices.length > 0 &&
           this.allOutputDevices[0].label !== ''
-        ) {
-          this.withoutAudioPriviledge = false;
-        } else {
+        )) {
           this.allOutputDevices = [
-            {
-              deviceId: 'default',
-              label: 'settings.permissionRequired',
-            },
+            { deviceId: 'default', label: 'settings.permissionRequired' },
           ];
         }
       });
@@ -1350,10 +1890,7 @@ export default {
     countDBSize() {
       countDBSize().then(data => {
         if (data === undefined) {
-          this.tracksCache = {
-            size: '0KB',
-            length: 0,
-          };
+          this.tracksCache = { size: '0KB', length: 0 };
           return;
         }
         this.tracksCache.size = bytesToSize(data.bytes);
@@ -1387,9 +1924,9 @@ export default {
         !config.port ||
         config.protocol === 'noProxy'
       ) {
-        ipcRenderer.send('removeProxy');
+        ipcRenderer?.send('removeProxy');
       } else {
-        ipcRenderer.send('setProxy', config);
+        ipcRenderer?.send('setProxy', config);
       }
       this.showToast('已更新代理设置');
     },
@@ -1397,6 +1934,7 @@ export default {
       this.exitRecordShortcut();
     },
     formatShortcut(shortcut) {
+      if (!shortcut) return '';
       shortcut = shortcut
         .replaceAll('+', ' + ')
         .replace('Up', '↑')
@@ -1424,7 +1962,7 @@ export default {
       }
       this.shortcutInput = { id, type, recording: true };
       this.recordedShortcut = [];
-      ipcRenderer.send('switchGlobalShortcutStatusTemporary', 'disable');
+      ipcRenderer?.send('switchGlobalShortcutStatusTemporary', 'disable');
     },
     handleShortcutKeydown(e) {
       if (this.shortcutInput.recording === false) return;
@@ -1432,31 +1970,20 @@ export default {
       if (this.recordedShortcut.find(s => s.keyCode === e.keyCode)) return;
       this.recordedShortcut.push(e);
       if (
-        (e.keyCode >= 65 && e.keyCode <= 90) || // A-Z
-        (e.keyCode >= 48 && e.keyCode <= 57) || // 0-9
-        (e.keyCode >= 112 && e.keyCode <= 123) || // F1-F12
-        ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key) || // Arrows
+        (e.keyCode >= 65 && e.keyCode <= 90) ||
+        (e.keyCode >= 48 && e.keyCode <= 57) ||
+        (e.keyCode >= 112 && e.keyCode <= 123) ||
+        ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key) ||
         validShortcutCodes.includes(e.key)
       ) {
         this.saveShortcut();
       }
     },
-    handleShortcutKeyup(e) {
-      if (this.recordedShortcut.find(s => s.keyCode === e.keyCode)) {
-        this.recordedShortcut = this.recordedShortcut.filter(
-          s => s.keyCode !== e.keyCode
-        );
-      }
-    },
     saveShortcut() {
       const { id, type } = this.shortcutInput;
-      const payload = {
-        id,
-        type,
-        shortcut: this.recordedShortcutComputed,
-      };
+      const payload = { id, type, shortcut: this.recordedShortcutComputed };
       this.$store.commit('updateShortcut', payload);
-      ipcRenderer.send('updateShortcut', payload);
+      ipcRenderer?.send('updateShortcut', payload);
       this.showToast('快捷键已保存');
       this.recordedShortcut = [];
     },
@@ -1464,11 +1991,11 @@ export default {
       if (this.shortcutInput.recording === false) return;
       this.shortcutInput = { id: '', type: '', recording: false };
       this.recordedShortcut = [];
-      ipcRenderer.send('switchGlobalShortcutStatusTemporary', 'enable');
+      ipcRenderer?.send('switchGlobalShortcutStatusTemporary', 'enable');
     },
     restoreDefaultShortcuts() {
       this.$store.commit('restoreDefaultShortcuts');
-      ipcRenderer.send('restoreDefaultShortcuts');
+      ipcRenderer?.send('restoreDefaultShortcuts');
     },
   },
 };
@@ -1478,22 +2005,71 @@ export default {
 .settings-page {
   display: flex;
   justify-content: center;
-  margin-top: 32px;
-}
-.container {
+  align-items: flex-start;
+  gap: 36px;
   margin-top: 24px;
-  width: 720px;
 }
-h2 {
-  margin-top: 48px;
-  font-size: 36px;
-  color: var(--color-text);
+
+.settings-sidebar {
+  position: sticky;
+  top: 24px;
+  width: 196px;
+  flex-shrink: 0;
+
+  .sidebar-title {
+    margin: 0 0 16px 12px;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  .sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .nav-item {
+    width: 100%;
+    text-align: left;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text);
+    background: transparent;
+    opacity: 0.72;
+    transition: 0.16s;
+
+    &:hover {
+      opacity: 1;
+      transform: none;
+      background: var(--color-secondary-bg-for-transparent);
+    }
+    &.active {
+      opacity: 1;
+      color: var(--color-primary);
+      background: var(--color-primary-bg-for-transparent);
+    }
+  }
+}
+
+.container {
+  flex: 1;
+  max-width: 740px;
+  min-width: 0;
+}
+
+.settings-section {
+  h3:first-of-type {
+    margin-top: 8px;
+  }
 }
 
 h3 {
-  margin-top: 48px;
-  padding-bottom: 12px;
-  font-size: 26px;
+  margin-top: 40px;
+  padding-bottom: 10px;
+  font-size: 22px;
   color: var(--color-text);
   border-bottom: 1px solid rgba(128, 128, 128, 0.18);
 }
@@ -1506,35 +2082,37 @@ h3 {
   color: var(--color-text);
   padding: 16px 20px;
   border-radius: 16px;
-  margin-bottom: 48px;
+  margin-bottom: 28px;
+
   img.avatar {
     border-radius: 50%;
-    height: 64px;
-    width: 64px;
+    height: 58px;
+    width: 58px;
   }
-  img.cvip {
-    height: 13px;
-    margin-right: 4px;
+  .vip-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(217, 154, 38, 0.2);
+    color: #d99a26;
   }
   .left {
     display: flex;
     align-items: center;
     .info {
-      margin-left: 24px;
+      margin-left: 18px;
     }
     .nickname {
       font-size: 20px;
       font-weight: 600;
-      margin-bottom: 2px;
+      margin-bottom: 4px;
     }
     .extra-info {
       font-size: 13px;
       .text {
         opacity: 0.68;
-      }
-      .vip {
-        display: flex;
-        align-items: center;
       }
     }
   }
@@ -1547,58 +2125,182 @@ h3 {
     button {
       display: flex;
       align-items: center;
-      font-size: 18px;
+      font-size: 15px;
       font-weight: 600;
-      text-decoration: none;
       border-radius: 10px;
       padding: 8px 12px;
-      opacity: 0.68;
-      color: var(--color-text);
-      transition: 0.2s;
-      margin: {
-        right: 12px;
-        left: 12px;
-      }
+      opacity: 0.76;
       &:hover {
         opacity: 1;
         background: #eaeffd;
         color: #335eea;
-      }
-      &:active {
-        opacity: 1;
-        transform: scale(0.92);
-        transition: 0.2s;
       }
     }
   }
 }
 
 .item {
-  margin: 24px 0;
+  margin: 20px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   color: var(--color-text);
 
   .title {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 500;
-    opacity: 0.78;
+    opacity: 0.85;
+  }
+  .description {
+    font-size: 13px;
+    margin-top: 4px;
+    opacity: 0.62;
+    line-height: 1.45;
+  }
+}
+
+.osd-btn-group {
+  display: flex;
+  gap: 8px;
+}
+
+.slider-inline input[type='range'] {
+  width: 180px;
+  accent-color: var(--color-primary);
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .color-picker {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+  }
+}
+
+.eq-panel {
+  background: var(--color-secondary-bg);
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 12px;
+  transition: opacity 0.2s;
+
+  &.disabled {
+    opacity: 0.45;
   }
 
-  .description {
+  .eq-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+
+    .preset-btn {
+      font-size: 13px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--color-secondary-bg-for-transparent);
+      &:hover {
+        transform: none;
+      }
+      &.active {
+        background: var(--color-primary);
+        color: #fff;
+      }
+    }
+  }
+
+  .eq-sliders {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 6px;
+    align-items: center;
+  }
+
+  .eq-band {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text);
+
+    .eq-val {
+      font-size: 11px;
+      font-weight: 600;
+      opacity: 0.72;
+      font-variant-numeric: tabular-nums;
+    }
+    .eq-range {
+      writing-mode: bt-lr;
+      -webkit-appearance: slider-vertical;
+      width: 24px;
+      height: 108px;
+      accent-color: var(--color-primary);
+    }
+    .eq-freq {
+      font-size: 11px;
+      opacity: 0.6;
+    }
+  }
+}
+
+.sleep-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+
+  .sleep-custom-input {
+    width: 112px;
+    margin-right: 0;
     font-size: 14px;
-    margin-top: 0.5em;
-    opacity: 0.7;
+    padding: 7px 10px;
+  }
+}
+
+.danger-btn {
+  color: #e05260 !important;
+  background: rgba(224, 82, 96, 0.14) !important;
+}
+
+.local-dirs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+
+  .dir-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--color-secondary-bg);
+    color: var(--color-text);
+
+    .dir-path {
+      font-size: 13px;
+      word-break: break-all;
+      opacity: 0.85;
+    }
   }
 }
 
 select {
   min-width: 192px;
-  max-width: 600px;
+  max-width: 400px;
   font-weight: 600;
   border: none;
-  padding: 8px 12px 8px 12px;
+  padding: 8px 12px;
   border-radius: 8px;
   color: var(--color-text);
   background: var(--color-secondary-bg);
@@ -1613,15 +2315,15 @@ select {
 button {
   color: var(--color-text);
   background: var(--color-secondary-bg);
-  padding: 8px 12px 8px 12px;
+  padding: 8px 12px;
   font-weight: 600;
   border-radius: 8px;
-  transition: 0.2s;
+  transition: 0.18s;
   &:hover {
-    transform: scale(1.06);
+    transform: scale(1.03);
   }
   &:active {
-    transform: scale(0.94);
+    transform: scale(0.96);
   }
 }
 
@@ -1631,19 +2333,12 @@ input.text-input.margin-right-0 {
 input.text-input {
   background: var(--color-secondary-bg);
   border: none;
-  margin-right: 22px;
-  padding: 8px 12px 8px 12px;
+  margin-right: 16px;
+  padding: 8px 12px;
   border-radius: 8px;
   color: var(--color-text);
   font-weight: 600;
-  font-size: 16px;
-}
-input::-webkit-outer-spin-button,
-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-}
-input[type='number'] {
-  -moz-appearance: textfield;
+  font-size: 15px;
 }
 
 #proxy-form,
@@ -1654,14 +2349,10 @@ input[type='number'] {
 #proxy-form.disabled,
 #real-ip.disabled {
   opacity: 0.47;
-  button:hover {
-    transform: unset;
-  }
 }
 
 #shortcut-table {
   font-size: 14px;
-  /* border: 1px solid black; */
   user-select: none;
   color: var(--color-text);
   .row {
@@ -1673,22 +2364,21 @@ input[type='number'] {
     font-weight: 500;
   }
   .col {
-    min-width: 192px;
+    min-width: 185px;
     padding: 8px;
     display: flex;
     align-items: center;
-    /* border: 1px solid red; */
     &:first-of-type {
       padding-left: 0;
-      min-width: 128px;
+      min-width: 150px;
     }
   }
   .keyboard-input {
     font-weight: 600;
     background-color: var(--color-secondary-bg);
-    padding: 8px 12px 8px 12px;
+    padding: 8px 12px;
     border-radius: 0.5rem;
-    min-width: 146px;
+    min-width: 150px;
     min-height: 34px;
     box-sizing: border-box;
     &.active {
@@ -1714,7 +2404,7 @@ input[type='number'] {
 
 .footer {
   text-align: center;
-  margin-top: 6rem;
+  margin-top: 4rem;
   color: var(--color-text);
   font-weight: 600;
   .author {
@@ -1727,16 +2417,6 @@ input[type='number'] {
   }
 }
 
-.beforeAnimation {
-  -webkit-transition: 0.2s cubic-bezier(0.24, 0, 0.5, 1);
-  transition: 0.2s cubic-bezier(0.24, 0, 0.5, 1);
-}
-.afterAnimation {
-  box-shadow: 0 0 0 1px hsla(0, 0%, 0%, 0.1), 0 4px 0px 0 hsla(0, 0%, 0%, 0.04),
-    0 4px 9px hsla(0, 0%, 0%, 0.13), 0 3px 3px hsla(0, 0%, 0%, 0.05);
-  -webkit-transition: 0.35s cubic-bezier(0.54, 1.6, 0.5, 1);
-  transition: 0.35s cubic-bezier(0.54, 1.6, 0.5, 1);
-}
 .toggle {
   margin: auto;
 }
@@ -1747,14 +2427,10 @@ input[type='number'] {
 .toggle input + label {
   position: relative;
   display: inline-block;
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
   user-select: none;
-  -webkit-transition: 0.4s ease;
-  transition: 0.4s ease;
-  height: 32px;
-  width: 52px;
+  transition: 0.3s ease;
+  height: 30px;
+  width: 50px;
   background: var(--color-secondary-bg);
   border-radius: 8px;
 }
@@ -1762,10 +2438,9 @@ input[type='number'] {
   content: '';
   position: absolute;
   display: block;
-  -webkit-transition: 0.2s cubic-bezier(0.24, 0, 0.5, 1);
   transition: 0.2s cubic-bezier(0.24, 0, 0.5, 1);
-  height: 32px;
-  width: 52px;
+  height: 30px;
+  width: 50px;
   top: 0;
   left: 0;
   border-radius: 8px;
@@ -1774,23 +2449,37 @@ input[type='number'] {
   content: '';
   position: absolute;
   display: block;
-  box-shadow: 0 0 0 1px hsla(0, 0%, 0%, 0.02), 0 4px 0px 0 hsla(0, 0%, 0%, 0.01),
-    0 4px 9px hsla(0, 0%, 0%, 0.08), 0 3px 3px hsla(0, 0%, 0%, 0.03);
-  -webkit-transition: 0.35s cubic-bezier(0.54, 1.6, 0.5, 1);
-  transition: 0.35s cubic-bezier(0.54, 1.6, 0.5, 1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  transition: 0.3s cubic-bezier(0.54, 1.6, 0.5, 1);
   background: #fff;
-  height: 20px;
-  width: 20px;
+  height: 18px;
+  width: 18px;
   top: 6px;
   left: 6px;
   border-radius: 6px;
 }
 .toggle input:checked + label:before {
   background: var(--color-primary);
-  -webkit-transition: width 0.2s cubic-bezier(0, 0, 0, 0.1);
-  transition: width 0.2s cubic-bezier(0, 0, 0, 0.1);
 }
 .toggle input:checked + label:after {
   left: 26px;
+}
+
+@media (max-width: 960px) {
+  .settings-page {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .settings-sidebar {
+    position: static;
+    width: 100%;
+    .sidebar-nav {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+    .nav-item {
+      width: auto;
+    }
+  }
 }
 </style>

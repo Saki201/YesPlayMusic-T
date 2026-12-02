@@ -63,10 +63,10 @@ Windows 11 通常已自带 WebView2 Runtime。构建 NSIS 安装包需要完整 
 
 ## 开发命令
 
-安装依赖：
+安装 Tauri 开发依赖
 
 ```bash
-pnpm install
+pnpm tauri:install
 ```
 
 启动 Tauri 开发版：

@@ -52,6 +52,21 @@ export default {
   toggleLyrics(state) {
     state.showLyrics = !state.showLyrics;
   },
+  setShowLyrics(state, show) {
+    state.showLyrics = !!show;
+  },
+  toggleQueueDrawer(state) {
+    state.showQueueDrawer = !state.showQueueDrawer;
+  },
+  setShowQueueDrawer(state, show) {
+    state.showQueueDrawer = !!show;
+  },
+  updateSleepTimer(state, timer) {
+    state.sleepTimer = { ...state.sleepTimer, ...timer };
+  },
+  updateLocalMusic(state, payload) {
+    state.localMusic = { ...state.localMusic, ...payload };
+  },
   updateDailyTracks(state, dailyTracks) {
     state.dailyTracks = dailyTracks;
   },

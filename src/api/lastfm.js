@@ -22,10 +22,17 @@ const sign = params => {
 };
 
 export function auth() {
-  const url = process.env.IS_ELECTRON
-    ? `https://www.last.fm/api/auth/?api_key=${apiKey}&cb=${baseUrl}/#/lastfm/callback`
-    : `https://www.last.fm/api/auth/?api_key=${apiKey}&cb=${baseUrl}/lastfm/callback`;
-  window.open(url);
+  let cbUrl = `${baseUrl}/lastfm/callback`;
+  if (process.env.IS_TAURI) {
+    // Tauri 通过本地 127.0.0.1:27232/lastfm/callback 接收系统浏览器回调并转发回主窗口
+    cbUrl = 'http://127.0.0.1:27232/lastfm/callback';
+  } else if (process.env.IS_ELECTRON) {
+    cbUrl = `${baseUrl}/#/lastfm/callback`;
+  }
+  const authUrl = `https://www.last.fm/api/auth/?api_key=${apiKey}&cb=${encodeURIComponent(
+    cbUrl
+  )}`;
+  window.open(authUrl);
 }
 
 export function authGetSession(token) {

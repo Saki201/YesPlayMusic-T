@@ -1,38 +1,38 @@
 @font-face {
   font-family: 'Barlow';
   font-weight: normal;
-  src: url('~@/assets/fonts/Barlow-Regular.woff2') format('woff2'),
-    url('~@/assets/fonts/Barlow-Regular.ttf') format('truetype');
+  src: url('@/assets/fonts/Barlow-Regular.woff2') format('woff2'),
+    url('@/assets/fonts/Barlow-Regular.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Barlow';
   font-weight: medium;
-  src: url('~@/assets/fonts/Barlow-Medium.woff2') format('woff2'),
-    url('~@/assets/fonts/Barlow-Medium.ttf') format('truetype');
+  src: url('@/assets/fonts/Barlow-Medium.woff2') format('woff2'),
+    url('@/assets/fonts/Barlow-Medium.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Barlow';
   font-weight: 600;
-  src: url('~@/assets/fonts/Barlow-SemiBold.woff2') format('woff2'),
-    url('~@/assets/fonts/Barlow-SemiBold.ttf') format('truetype');
+  src: url('@/assets/fonts/Barlow-SemiBold.woff2') format('woff2'),
+    url('@/assets/fonts/Barlow-SemiBold.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Barlow';
   font-weight: bold;
-  src: url('~@/assets/fonts/Barlow-Bold.woff2') format('woff2'),
-    url('~@/assets/fonts/Barlow-Bold.ttf') format('truetype');
+  src: url('@/assets/fonts/Barlow-Bold.woff2') format('woff2'),
+    url('@/assets/fonts/Barlow-Bold.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Barlow';
   font-weight: 800;
-  src: url('~@/assets/fonts/Barlow-ExtraBold.woff2') format('woff2'),
-    url('~@/assets/fonts/Barlow-ExtraBold.ttf') format('truetype');
+  src: url('@/assets/fonts/Barlow-ExtraBold.woff2') format('woff2'),
+    url('@/assets/fonts/Barlow-ExtraBold.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Barlow';
   font-weight: 900;
-  src: url('~@/assets/fonts/Barlow-Black.woff2') format('woff2'),
-    url('~@/assets/fonts/Barlow-Black.ttf') format('truetype');
+  src: url('@/assets/fonts/Barlow-Black.woff2') format('woff2'),
+    url('@/assets/fonts/Barlow-Black.ttf') format('truetype');
 }
 
 :root {
@@ -42,7 +42,7 @@
   --color-primary-bg: #eaeffd;
   --color-secondary: #7a7a7b;
   --color-secondary-bg: #f5f5f7;
-  --color-navbar-bg: rgba(255, 255, 255, 0.86);
+  --color-navbar-bg: rgba(255, 255, 255, 0.96);
   --color-primary-bg-for-transparent: rgba(189, 207, 255, 0.28);
   --color-secondary-bg-for-transparent: rgba(209, 209, 214, 0.28);
   --html-overflow-y: overlay;
@@ -55,9 +55,49 @@
   --color-primary-bg: #bbcdff;
   --color-secondary: #7a7a7b;
   --color-secondary-bg: #323232;
-  --color-navbar-bg: rgba(34, 34, 34, 0.86);
+  --color-navbar-bg: rgba(34, 34, 34, 0.96);
   --color-primary-bg-for-transparent: rgba(255, 255, 255, 0.12);
   --color-secondary-bg-for-transparent: rgba(255, 255, 255, 0.08);
+}
+
+/* Win11 Mica / Acrylic / Mica Alt 系统背景材质透出：
+   DWM 已在窗口底层渲染原生云母/亚克力，禁用重复 CSS backdrop-filter 避免 WebView2 合成掉帧，
+   同时将 main 裁切在顶栏与底栏之间，彻底消除滚动内容穿透重叠 */
+html[data-backdrop='mica'],
+html[data-backdrop='acrylic'],
+html[data-backdrop='tabbed'] {
+  background-color: transparent !important;
+  body {
+    background-color: rgba(255, 255, 255, 0.52) !important;
+    --color-body-bg: rgba(255, 255, 255, 0.48);
+    --color-navbar-bg: rgba(255, 255, 255, 0.72);
+    --color-secondary-bg: rgba(245, 245, 247, 0.65);
+  }
+  body[data-theme='dark'] {
+    background-color: rgba(24, 24, 28, 0.54) !important;
+    --color-body-bg: rgba(24, 24, 28, 0.48);
+    --color-navbar-bg: rgba(24, 24, 28, 0.74);
+    --color-secondary-bg: rgba(50, 50, 56, 0.62);
+  }
+  #app > main {
+    top: 64px;
+    bottom: 0;
+  }
+  #app.has-player > main {
+    bottom: 56px;
+  }
+  #app > main .tab-scroller {
+    padding-top: 12px;
+    padding-bottom: 32px;
+  }
+  nav {
+    backdrop-filter: none !important;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+  }
+  .player {
+    backdrop-filter: none !important;
+    border-top: 1px solid rgba(128, 128, 128, 0.12);
+  }
 }
 
 #app,
@@ -134,4 +174,10 @@ a {
 
 .user-select-none {
   user-select: none;
+}
+
+/* 零优先级兜底：防止任何未显式指定宽高的 SVG 图标退化为浏览器默认 300x150 */
+:where(.svg-icon) {
+  width: 1em;
+  height: 1em;
 }

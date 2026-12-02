@@ -1,6 +1,11 @@
 import axios from 'axios';
 import Dexie from 'dexie';
 import store from '@/store';
+import {
+  extToAudioMime,
+  normalizeExt,
+  validateAndResolveAudioMime,
+} from '@/utils/audioFormat';
 // import pkg from "../../package.json";
 
 const db = new Dexie('yesplaymusic');
@@ -50,38 +55,83 @@ async function deleteExcessCache() {
   }
 }
 
-export function cacheTrackSource(trackInfo, url, bitRate, from = 'netease') {
-  if (!process.env.IS_ELECTRON) return;
+export function cacheTrackSource(
+  trackInfo,
+  url,
+  bitRate,
+  from = 'netease',
+  meta = {}
+) {
+  if (!process.env.IS_ELECTRON) return Promise.resolve(null);
   const name = trackInfo.name;
   const artist =
     (trackInfo.ar && trackInfo.ar[0]?.name) ||
     (trackInfo.artists && trackInfo.artists[0]?.name) ||
     'Unknown';
-  let cover = trackInfo.al.picUrl;
-  if (cover.slice(0, 5) !== 'https') {
-    cover = 'https' + cover.slice(4);
+  let cover = trackInfo.al?.picUrl || '';
+  if (cover) {
+    if (cover.slice(0, 5) !== 'https') {
+      cover = 'https' + cover.slice(4);
+    }
+    axios.get(`${cover}?param=512y512`).catch(() => {});
+    axios.get(`${cover}?param=224y224`).catch(() => {});
+    axios.get(`${cover}?param=1024y1024`).catch(() => {});
   }
-  axios.get(`${cover}?param=512y512`);
-  axios.get(`${cover}?param=224y224`);
-  axios.get(`${cover}?param=1024y1024`);
   return axios
     .get(url, {
       responseType: 'arraybuffer',
     })
     .then(response => {
+      const data = response.data;
+      const contentType =
+        response.headers?.['content-type'] ||
+        response.headers?.['Content-Type'] ||
+        meta.mime ||
+        '';
+      const resolved = validateAndResolveAudioMime(
+        contentType,
+        data,
+        meta.ext || '',
+        url
+      );
+      if (!resolved) {
+        console.warn(
+          `[db.js] 跳过非音频响应缓存 👉 ${name} (Content-Type: ${contentType || 'unknown'}, size: ${data?.byteLength || 0})`
+        );
+        return null;
+      }
+
+      const mime = resolved.mime || extToAudioMime(meta.ext);
+      const ext = resolved.ext || normalizeExt(meta.ext);
+      const level = String(meta.level || '')
+        .trim()
+        .toLowerCase();
+
       db.trackSources.put({
         id: trackInfo.id,
-        source: response.data,
+        source: data,
         bitRate,
         from,
+        mime,
+        ext,
+        level,
         name,
         artist,
         createTime: new Date().getTime(),
       });
-      console.debug(`[debug][db.js] cached track 👉 ${name} by ${artist}`);
-      tracksCacheBytes += response.data.byteLength;
+      console.debug(
+        `[debug][db.js] cached track 👉 ${name} by ${artist} (${mime || ext || 'audio'})`
+      );
+      tracksCacheBytes += data.byteLength;
       deleteExcessCache();
-      return { trackID: trackInfo.id, source: response.data, bitRate };
+      return {
+        trackID: trackInfo.id,
+        source: data,
+        bitRate,
+        mime,
+        ext,
+        level,
+      };
     });
 }
 

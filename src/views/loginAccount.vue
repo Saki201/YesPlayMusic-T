@@ -154,8 +154,22 @@ export default {
     }
     this.getQrCodeKey();
   },
-  beforeDestroy() {
+  activated() {
+    if (this.mode === 'qrCode') {
+      if (!this.qrCodeKey) {
+        this.getQrCodeKey();
+      } else {
+        this.checkQrCodeLogin();
+      }
+    }
+  },
+  deactivated() {
     clearInterval(this.qrCodeCheckInterval);
+    this.qrCodeCheckInterval = null;
+  },
+  beforeUnmount() {
+    clearInterval(this.qrCodeCheckInterval);
+    this.qrCodeCheckInterval = null;
   },
   methods: {
     ...mapMutations(['updateData']),

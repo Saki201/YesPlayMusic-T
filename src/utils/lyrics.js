@@ -1,11 +1,73 @@
 export function lyricParser(lrc) {
+  const yrcRaw =
+    (typeof lrc?.yrc === 'string' ? lrc.yrc : lrc?.yrc?.lyric) || '';
+  const yrcLines = yrcRaw ? parseYrc(yrcRaw) : [];
+  const tlyricRaw = lrc?.tlyric?.lyric || lrc?.ytlrc?.lyric || '';
   return {
-    lyric: parseLyric(lrc?.lrc?.lyric || ''),
-    tlyric: parseLyric(lrc?.tlyric?.lyric || ''),
+    lyric: yrcLines.length ? yrcLines : parseLyric(lrc?.lrc?.lyric || ''),
+    tlyric: parseLyric(tlyricRaw),
     romalyric: parseLyric(lrc?.romalrc?.lyric || ''),
     lyricuser: lrc.lyricUser,
     transuser: lrc.transUser,
+    hasYrc: yrcLines.length > 0,
   };
+}
+
+/**
+ * 解析网易云 YRC 逐字歌词，输出兼容 ParsedLyric 并附带 words: [{ t, end, txt }]
+ */
+export function parseYrc(text) {
+  const out = [];
+  const rows = String(text || '').split(/\r?\n/);
+  for (const rawLine of rows) {
+    const raw = rawLine.trim();
+    if (!raw || raw.startsWith('{')) continue;
+    const head = raw.match(/^\[(\d+),(\d+)\](.*)$/);
+    if (!head) continue;
+    const lineStart = parseInt(head[1], 10) / 1000;
+    const lineDur = parseInt(head[2], 10) / 1000;
+    const body = head[3] || '';
+    const words = [];
+    let re = /\((\d+),(\d+),?-?\d*\)([^(<]*)/g;
+    let m;
+    let matched = false;
+    while ((m = re.exec(body))) {
+      matched = true;
+      if (!m[3]) continue;
+      const wt = parseInt(m[1], 10) / 1000;
+      const wd = parseInt(m[2], 10) / 1000;
+      words.push({ t: wt, end: wt + wd, txt: m[3] });
+    }
+    if (!matched) {
+      re = /<(\d+),(\d+),?-?\d*>([^<]*)/g;
+      while ((m = re.exec(body))) {
+        if (!m[3]) continue;
+        const wt = lineStart + parseInt(m[1], 10) / 1000;
+        const wd = parseInt(m[2], 10) / 1000;
+        words.push({ t: wt, end: wt + wd, txt: m[3] });
+      }
+    }
+    const content = words.map(w => w.txt).join('') || body.replace(/^\s+/, '');
+    if (!content) continue;
+    const mins = Math.floor(lineStart / 60)
+      .toString()
+      .padStart(2, '0');
+    const secs = Math.floor(lineStart % 60)
+      .toString()
+      .padStart(2, '0');
+    const cs = Math.floor((lineStart % 1) * 100)
+      .toString()
+      .padStart(2, '0');
+    out.push({
+      rawTime: `[${mins}:${secs}.${cs}]`,
+      time: lineStart,
+      end: lineStart + lineDur,
+      content: trimContent(content),
+      words: words.length ? words : null,
+    });
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
 }
 
 // regexr.com/6e52n

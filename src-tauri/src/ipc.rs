@@ -16,6 +16,41 @@ use crate::{osd, shortcuts, tray};
 /// 记录进入全屏前窗口是否处于最大化状态，退出全屏时恢复
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
+/// 校验并规范化代理 URL（白名单协议 + 合法 host:port，拒绝空白/控制字符，
+/// 防止恶意配置注入 WebView2 `--proxy-server=` 启动参数）。
+pub(crate) fn sanitize_proxy_url(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | ';' | '&' | '|' | '\\' | '<' | '>'))
+    {
+        return None;
+    }
+    let parsed = url::Url::parse(s).ok()?;
+    if !matches!(
+        parsed.scheme(),
+        "http" | "https" | "socks" | "socks4" | "socks5"
+    ) {
+        return None;
+    }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || (!parsed.path().is_empty() && parsed.path() != "/")
+    {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    let port = parsed.port()?;
+    if host.is_empty() || port == 0 {
+        return None;
+    }
+    Some(format!("{}://{}:{}", parsed.scheme(), host, port))
+}
+
 /// 处理关闭请求（标题栏关闭按钮 + Alt+F4 共用）。
 /// 返回 true 表示阻止默认关闭。
 ///
@@ -105,6 +140,47 @@ pub async fn ipc_send(
         "close" => {
             handle_close(&app);
         }
+        "exitApp" => {
+            app.exit(0);
+        }
+        // Win11 Snap Layouts：上报自绘最大化按钮物理像素矩形
+        "setMaxButtonRect" => {
+            let x = args.first().and_then(Value::as_i64).unwrap_or(0) as i32;
+            let y = args.get(1).and_then(Value::as_i64).unwrap_or(0) as i32;
+            let w = args.get(2).and_then(Value::as_i64).unwrap_or(0) as i32;
+            let h = args.get(3).and_then(Value::as_i64).unwrap_or(0) as i32;
+            crate::taskbar::set_max_button_rect(x, y, w, h);
+        }
+        // Win11 Mica / Acrylic / Mica Alt 背景材质 + 深浅色同步
+        "setWindowBackdrop" => {
+            let mode = args.first().and_then(Value::as_str).unwrap_or("none");
+            let dark = args.get(1).and_then(Value::as_bool).unwrap_or(false);
+            crate::taskbar::apply_backdrop(&app, mode, dark);
+        }
+        // 任务栏播放进度条开关
+        "setTaskbarProgressEnabled" => {
+            let enabled = args.first().and_then(Value::as_bool).unwrap_or(true);
+            crate::taskbar::set_progress_enabled(&app, enabled);
+        }
+        // 开机自启动（tauri-plugin-autostart）
+        "getAutostart" => {
+            use tauri_plugin_autostart::ManagerExt;
+            let enabled = app.autolaunch().is_enabled().unwrap_or(false);
+            return Ok(Value::Bool(enabled));
+        }
+        "setAutostart" => {
+            use tauri_plugin_autostart::ManagerExt;
+            let enable = args.first().and_then(Value::as_bool).unwrap_or(false);
+            let res = if enable {
+                app.autolaunch().enable()
+            } else {
+                app.autolaunch().disable()
+            };
+            if let Err(e) = res {
+                return Err(e.to_string());
+            }
+            return Ok(Value::Bool(enable));
+        }
 
         // ---- 设置同步（store/plugins/sendSettings.js → ipcMain.js 'settings'）----
         "settings" => {
@@ -113,7 +189,12 @@ pub async fn ipc_send(
                     .get("enableGlobalShortcut")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(true);
+                let enable_tb_progress = settings
+                    .get("enableTaskbarProgress")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
                 app.state::<Settings>().update_settings(settings.clone());
+                crate::taskbar::set_progress_enabled(&app, enable_tb_progress);
                 if enable_shortcut {
                     shortcuts::re_register(&app);
                 } else {
@@ -161,8 +242,13 @@ pub async fn ipc_send(
                         _ => String::new(),
                     })
                     .unwrap_or_default();
-                let rules = format!("{protocol}://{server}:{port}");
-                app.state::<Settings>().set_root("proxy", Value::String(rules));
+                let raw_rules = format!("{protocol}://{server}:{port}");
+                if let Some(safe) = sanitize_proxy_url(&raw_rules) {
+                    app.state::<Settings>()
+                        .set_root("proxy", Value::String(safe));
+                } else {
+                    eprintln!("[ipc] 拒绝非法代理配置: {raw_rules}");
+                }
             }
         }
         "removeProxy" => {
@@ -324,9 +410,41 @@ pub fn log_error(app: AppHandle, message: String) {
 /// 前端每秒推送播放状态，缓存给 /player 对外接口；
 /// 桌面歌词窗口开着时顺带以 osd-state 事件转发（页面据此插值进度、检测切歌）
 #[tauri::command]
-pub fn update_player_state(app: AppHandle, state: Value) {
+pub async fn update_player_state(app: AppHandle, state: Value) {
     if app.get_webview_window("lyrics").is_some() {
         let _ = app.emit_to("lyrics", "osd-state", &state);
     }
+    // 任务栏缩略图 + 进度条：播放按钮图标 + 封面 + 标题 + 进度
+    crate::taskbar::update_track(&app, &state);
+    // Windows 原生 SMTC 媒体卡片与系统多媒体按键
+    crate::smtc::update(&state);
     *crate::server::PLAYER_STATE.lock().unwrap() = state;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_proxy_url;
+
+    #[test]
+    fn sanitize_proxy_accepts_valid_rules() {
+        assert_eq!(
+            sanitize_proxy_url("HTTP://127.0.0.1:7890"),
+            Some("http://127.0.0.1:7890".to_string())
+        );
+        assert_eq!(
+            sanitize_proxy_url("socks5://[::1]:1080"),
+            Some("socks5://[::1]:1080".to_string())
+        );
+    }
+
+    #[test]
+    fn sanitize_proxy_rejects_injection_and_invalid_schemes() {
+        assert_eq!(
+            sanitize_proxy_url("http://127.0.0.1:7890 --disable-web-security"),
+            None
+        );
+        assert_eq!(sanitize_proxy_url("file:///etc/passwd"), None);
+        assert_eq!(sanitize_proxy_url("http://127.0.0.1"), None);
+        assert_eq!(sanitize_proxy_url(""), None);
+    }
 }

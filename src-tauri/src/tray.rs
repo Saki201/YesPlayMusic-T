@@ -20,6 +20,7 @@ use crate::settings::Settings;
 static TRAY: Mutex<Option<TrayIcon>> = Mutex::new(None);
 static IS_PLAYING: AtomicBool = AtomicBool::new(false);
 static IS_LIKED: AtomicBool = AtomicBool::new(false);
+static LAST_TOOLTIP: Mutex<String> = Mutex::new(String::new());
 
 fn icon(bytes: &'static [u8]) -> Option<Image<'static>> {
     Image::from_bytes(bytes).ok()
@@ -234,19 +235,28 @@ fn tray_handle() -> Option<TrayIcon> {
 }
 
 pub fn set_tooltip(title: &str) {
+    {
+        let mut last = LAST_TOOLTIP.lock().unwrap();
+        if last.as_str() == title {
+            return;
+        }
+        *last = title.to_string();
+    }
     if let Some(tray) = tray_handle() {
         let _ = tray.set_tooltip(Some(title));
     }
 }
 
 pub fn set_playing(app: &AppHandle, playing: bool) {
-    IS_PLAYING.store(playing, Ordering::Relaxed);
-    rebuild_menu(app);
+    if IS_PLAYING.swap(playing, Ordering::Relaxed) != playing {
+        rebuild_menu(app);
+    }
 }
 
 pub fn set_liked(app: &AppHandle, liked: bool) {
-    IS_LIKED.store(liked, Ordering::Relaxed);
-    rebuild_menu(app);
+    if IS_LIKED.swap(liked, Ordering::Relaxed) != liked {
+        rebuild_menu(app);
+    }
 }
 
 pub fn update_icon(app: &AppHandle) {

@@ -28,7 +28,7 @@
     <div class="index-row">
       <div class="title"> For You </div>
       <div class="for-you-row">
-        <DailyTracksCard ref="DailyTracksCard" />
+        <DailyTracksCard ref="DailyTracksCard" :active="active" />
         <FMCard />
       </div>
     </div>
@@ -83,6 +83,9 @@ import DailyTracksCard from '@/components/DailyTracksCard.vue';
 export default {
   name: 'Home',
   components: { CoverRow, FMCard, DailyTracksCard },
+  props: {
+    active: { type: Boolean, default: true },
+  },
   data() {
     return {
       show: false,
@@ -96,6 +99,7 @@ export default {
         items: [],
         indexs: [],
       },
+      lastLoadedAt: 0,
     };
   },
   computed: {
@@ -104,11 +108,33 @@ export default {
       return byAppleMusic;
     },
   },
+  watch: {
+    active(val) {
+      if (val) this.onActivate();
+    },
+  },
+  mounted() {
+    if (this.active) this.onActivate();
+  },
   activated() {
-    this.loadData();
-    this.$parent.$refs.scrollbar.restorePosition();
+    this.onActivate();
   },
   methods: {
+    onActivate() {
+      this.$nextTick(() => {
+        this.$root?.$refs?.scrollbar?.restorePosition();
+      });
+      // 3 分钟内切回首页直接复用缓存视图，消除切页闪烁与重复请求
+      if (
+        this.show &&
+        this.recommendPlaylist.items.length > 0 &&
+        Date.now() - this.lastLoadedAt < 180000
+      ) {
+        return;
+      }
+      this.lastLoadedAt = Date.now();
+      this.loadData();
+    },
     loadData() {
       setTimeout(() => {
         if (!this.show) NProgress.start();

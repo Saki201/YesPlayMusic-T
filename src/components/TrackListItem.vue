@@ -11,6 +11,7 @@
       v-if="!isAlbum"
       :src="imgUrl"
       loading="lazy"
+      decoding="async"
       :class="{ hover: focus }"
       @click="goToAlbum"
     />
@@ -79,7 +80,7 @@
       </button>
     </div>
     <div v-if="showTrackTime" class="time">
-      {{ track.dt | formatTime }}
+      {{ $filters.formatTime(track.dt) }}
     </div>
 
     <div v-if="track.playCount" class="count"> {{ track.playCount }}</div>
@@ -112,8 +113,9 @@ export default {
   computed: {
     ...mapState(['settings']),
     track() {
+      if (!this.trackProp) return {};
       return this.type === 'cloudDisk'
-        ? this.trackProp.simpleSong
+        ? this.trackProp.simpleSong || {}
         : this.trackProp;
     },
     playable() {
@@ -121,19 +123,21 @@ export default {
     },
     imgUrl() {
       let image =
-        this.track?.al?.picUrl ??
-        this.track?.album?.picUrl ??
+        this.track?.al?.picUrl ||
+        this.track?.album?.picUrl ||
         'https://p2.music.126.net/UeTuwE7pvjBpypWLudqukA==/3132508627578625.jpg';
+      if (image.startsWith('/')) return image;
       return image + '?param=224y224';
     },
     artists() {
-      const { ar, artists } = this.track;
+      const ar = this.track?.ar;
+      const artists = this.track?.artists;
       if (!isNil(ar)) return ar;
       if (!isNil(artists)) return artists;
       return [];
     },
     album() {
-      return this.track.album || this.track.al || this.track?.simpleSong?.al;
+      return this.track?.album || this.track?.al || this.track?.simpleSong?.al;
     },
     subTitle() {
       let tn = undefined;
@@ -148,7 +152,7 @@ export default {
       if (this.$store.state.settings.subTitleDefault) {
         return this.track?.alia?.length > 0 ? this.track.alia[0] : tn;
       } else {
-        return tn === undefined ? this.track.alia[0] : tn;
+        return tn === undefined ? this.track?.alia?.[0] : tn;
       }
     },
     type() {
@@ -161,17 +165,21 @@ export default {
       return (
         (this.track?.tns?.length > 0 &&
           this.track.name !== this.track.tns[0]) ||
-        this.track.alia?.length > 0
+        this.track?.alia?.length > 0
       );
     },
     isPlaylist() {
       return this.type === 'playlist';
     },
     isLiked() {
-      return this.$parent.liked.songs.includes(this.track?.id);
+      if (this.$parent.likedSongSet) {
+        return this.$parent.likedSongSet.has(this.track?.id);
+      }
+      return this.$parent.liked?.songs?.includes(this.track?.id) === true;
     },
     isPlaying() {
-      return this.$store.state.player.currentTrack.id === this.track?.id;
+      // currentTrack 可能尚未初始化为完整对象
+      return this.$store.state.player?.currentTrack?.id === this.track?.id;
     },
     trackClass() {
       let trackClass = [this.type];
@@ -183,11 +191,11 @@ export default {
       return trackClass;
     },
     isMenuOpened() {
-      return this.$parent.rightClickedTrack.id === this.track.id ? true : false;
+      return this.$parent.rightClickedTrack?.id === this.track?.id;
     },
     focus() {
       return (
-        (this.hover && this.$parent.rightClickedTrack.id === 0) ||
+        (this.hover && (this.$parent.rightClickedTrack?.id ?? 0) === 0) ||
         this.isMenuOpened
       );
     },
@@ -271,13 +279,13 @@ button {
   .explicit-symbol {
     opacity: 0.28;
     color: var(--color-text);
-    .svg-icon {
+    :deep(.svg-icon) {
       margin-bottom: -3px;
     }
   }
 
   .explicit-symbol.before-artist {
-    .svg-icon {
+    :deep(.svg-icon) {
       margin-bottom: -3px;
     }
   }
@@ -377,8 +385,14 @@ button {
 }
 
 .track.focus {
-  transition: all 0.3s;
+  transition: background-color 0.15s;
   background: var(--color-secondary-bg);
+}
+
+.track.playlist {
+  height: 64px;
+  box-sizing: border-box;
+  contain: layout style paint;
 }
 
 .track.disable {

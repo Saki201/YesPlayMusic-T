@@ -1,421 +1,462 @@
 <template>
-  <transition name="slide-up">
+  <div
+    class="lyrics-page"
+    :class="{ 'no-lyric': noLyric && rightPanel !== 'comments' }"
+    :data-theme="theme"
+  >
     <div
-      class="lyrics-page"
-      :class="{ 'no-lyric': noLyric && rightPanel !== 'comments' }"
-      :data-theme="theme"
+      v-if="
+        (settings.lyricsBackground === 'blur') |
+          (settings.lyricsBackground === 'dynamic')
+      "
+      class="lyrics-background-stack"
     >
       <div
-        v-if="
-          (settings.lyricsBackground === 'blur') |
-            (settings.lyricsBackground === 'dynamic')
-        "
         class="lyrics-background"
         :class="{
           'dynamic-background': settings.lyricsBackground === 'dynamic',
+          'is-paused': !player.playing || !showLyrics,
+          'is-visible': activeBgLayer === 'a',
         }"
       >
         <div
           class="top-right"
-          :style="{ backgroundImage: `url(${bgImageUrl})` }"
+          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
         />
         <div
           class="bottom-left"
-          :style="{ backgroundImage: `url(${bgImageUrl})` }"
+          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
         />
       </div>
       <div
-        v-if="settings.lyricsBackground === true"
-        class="gradient-background"
-        :style="{ background }"
-      ></div>
-
-      <div class="left-side">
-        <div>
-          <div v-if="settings.showLyricsTime" class="date">
-            {{ date }}
-          </div>
-          <div class="cover">
-            <div class="cover-container">
-              <img :src="imageUrl" loading="lazy" />
-              <div
-                class="shadow"
-                :style="{ backgroundImage: `url(${imageUrl})` }"
-              ></div>
-            </div>
-          </div>
-          <div class="controls">
-            <div class="top-part">
-              <div class="track-info">
-                <div class="title" :title="currentTrack.name">
-                  <router-link
-                    v-if="hasList()"
-                    :to="`${getListPath()}`"
-                    @click.native="toggleLyrics"
-                    >{{ currentTrack.name }}
-                  </router-link>
-                  <span v-else>
-                    {{ currentTrack.name }}
-                  </span>
-                </div>
-                <div class="subtitle">
-                  <router-link
-                    v-if="artist.id !== 0"
-                    :to="`/artist/${artist.id}`"
-                    @click.native="toggleLyrics"
-                    >{{ artist.name }}
-                  </router-link>
-                  <span v-else>
-                    {{ artist.name }}
-                  </span>
-                  <span v-if="album.id !== 0">
-                    -
-                    <router-link
-                      :to="`/album/${album.id}`"
-                      :title="album.name"
-                      @click.native="toggleLyrics"
-                      >{{ album.name }}
-                    </router-link>
-                  </span>
-                </div>
-              </div>
-              <div class="top-right">
-                <div class="volume-control">
-                  <button-icon :title="$t('player.mute')" @click.native="mute">
-                    <svg-icon v-show="volume > 0.5" icon-class="volume" />
-                    <svg-icon v-show="volume === 0" icon-class="volume-mute" />
-                    <svg-icon
-                      v-show="volume <= 0.5 && volume !== 0"
-                      icon-class="volume-half"
-                    />
-                  </button-icon>
-                  <div class="volume-bar">
-                    <vue-slider
-                      v-model="volume"
-                      :min="0"
-                      :max="1"
-                      :interval="0.01"
-                      :drag-on-click="true"
-                      :duration="0"
-                      tooltip="none"
-                      :dot-size="12"
-                    ></vue-slider>
-                  </div>
-                </div>
-                <div class="buttons">
-                  <button-icon
-                    :title="$t('player.like')"
-                    @click.native="likeATrack(player.currentTrack.id)"
-                  >
-                    <svg-icon
-                      :icon-class="
-                        player.isCurrentTrackLiked ? 'heart-solid' : 'heart'
-                      "
-                    />
-                  </button-icon>
-                  <button-icon
-                    :title="$t('contextMenu.addToPlaylist')"
-                    @click.native="addToPlaylist"
-                  >
-                    <svg-icon icon-class="plus" />
-                  </button-icon>
-                  <!-- <button-icon @click.native="openMenu" title="Menu"
-                    ><svg-icon icon-class="more"
-                  /></button-icon> -->
-                </div>
-              </div>
-            </div>
-            <div class="progress-bar">
-              <span>{{ formatTrackTime(player.progress) || '0:00' }}</span>
-              <div class="slider">
-                <vue-slider
-                  v-model="player.progress"
-                  :min="0"
-                  :max="player.currentTrackDuration"
-                  :interval="1"
-                  :drag-on-click="true"
-                  :duration="0"
-                  :dot-size="12"
-                  :height="2"
-                  :tooltip-formatter="formatTrackTime"
-                  :lazy="true"
-                  :silent="true"
-                ></vue-slider>
-              </div>
-              <span>{{ formatTrackTime(player.currentTrackDuration) }}</span>
-            </div>
-            <div class="media-controls">
-              <button-icon
-                v-show="!player.isPersonalFM"
-                :title="
-                  player.repeatMode === 'one'
-                    ? $t('player.repeatTrack')
-                    : $t('player.repeat')
-                "
-                :class="{ active: player.repeatMode !== 'off' }"
-                @click.native="switchRepeatMode"
-              >
-                <svg-icon
-                  v-show="player.repeatMode !== 'one'"
-                  icon-class="repeat"
-                />
-                <svg-icon
-                  v-show="player.repeatMode === 'one'"
-                  icon-class="repeat-1"
-                />
-              </button-icon>
-              <div class="middle">
-                <button-icon
-                  v-show="!player.isPersonalFM"
-                  :title="$t('player.previous')"
-                  @click.native="playPrevTrack"
-                >
-                  <svg-icon icon-class="previous" />
-                </button-icon>
-                <button-icon
-                  v-show="player.isPersonalFM"
-                  title="不喜欢"
-                  @click.native="moveToFMTrash"
-                >
-                  <svg-icon icon-class="thumbs-down" />
-                </button-icon>
-                <button-icon
-                  id="play"
-                  :title="$t(player.playing ? 'player.pause' : 'player.play')"
-                  @click.native="playOrPause"
-                >
-                  <svg-icon :icon-class="player.playing ? 'pause' : 'play'" />
-                </button-icon>
-                <button-icon
-                  :title="$t('player.next')"
-                  @click.native="playNextTrack"
-                >
-                  <svg-icon icon-class="next" />
-                </button-icon>
-              </div>
-              <button-icon
-                v-show="!player.isPersonalFM"
-                :title="$t('player.shuffle')"
-                :class="{ active: player.shuffle }"
-                @click.native="switchShuffle"
-              >
-                <svg-icon icon-class="shuffle" />
-              </button-icon>
-              <button-icon title="音质选择" @click.native="openQualityMenu">
-                <span class="lyric-switch-icon quality-badge">{{
-                  qualityLabel
-                }}</span>
-              </button-icon>
-              <button-icon
-                :title="rightPanel === 'comments' ? '切换到歌词' : '切换到评论'"
-                :class="{ active: rightPanel === 'comments' }"
-                @click.native="toggleComments"
-              >
-                <span class="lyric-switch-icon">{{
-                  rightPanel === 'comments' ? '词' : '评'
-                }}</span>
-              </button-icon>
-              <button-icon
-                v-show="
-                  isShowLyricTypeSwitch &&
-                  $store.state.settings.showLyricsTranslation &&
-                  lyricType === 'translation'
-                "
-                :title="$t('player.translationLyric')"
-                @click.native="switchLyricType"
-              >
-                <span class="lyric-switch-icon">译</span>
-              </button-icon>
-              <button-icon
-                v-show="
-                  isShowLyricTypeSwitch &&
-                  $store.state.settings.showLyricsTranslation &&
-                  lyricType === 'romaPronunciation'
-                "
-                :title="$t('player.PronunciationLyric')"
-                @click.native="switchLyricType"
-              >
-                <span class="lyric-switch-icon">音</span>
-              </button-icon>
-            </div>
-            <ContextMenu ref="qualityMenu">
-              <div
-                v-for="q in qualityOptions"
-                :key="q.value"
-                class="item"
-                @click="setQuality(q.value)"
-              >
-                {{ q.label }}
-                <span
-                  v-if="String(currentQuality) === q.value"
-                  style="margin-left: auto"
-                  >✓</span
-                >
-              </div>
-            </ContextMenu>
-          </div>
-        </div>
-      </div>
-      <div class="right-side">
-        <transition name="slide-fade">
-          <div
-            v-show="!noLyric && rightPanel === 'lyrics'"
-            ref="lyricsContainer"
-            class="lyrics-container"
-            :style="lyricFontSize"
-          >
-            <div id="line-1" class="line"></div>
-            <div
-              v-for="(line, index) in lyricToShow"
-              :id="`line${index}`"
-              :key="index"
-              class="line"
-              :class="{
-                highlight: highlightLyricIndex === index,
-              }"
-              @click="clickLyricLine(line.time)"
-              @dblclick="clickLyricLine(line.time, true)"
-            >
-              <div class="content">
-                <span
-                  v-if="line.contents[0]"
-                  @click.right="openLyricMenu($event, line, 0)"
-                  >{{ line.contents[0] }}</span
-                >
-                <br />
-                <span
-                  v-if="
-                    line.contents[1] &&
-                    $store.state.settings.showLyricsTranslation
-                  "
-                  class="translation"
-                  @click.right="openLyricMenu($event, line, 1)"
-                  >{{ line.contents[1] }}</span
-                >
-              </div>
-            </div>
-            <ContextMenu v-if="!noLyric" ref="lyricMenu">
-              <div class="item" @click="copyLyric(false)">{{
-                $t('contextMenu.copyLyric')
-              }}</div>
-              <div
-                v-if="
-                  rightClickLyric &&
-                  rightClickLyric.contents[1] &&
-                  $store.state.settings.showLyricsTranslation
-                "
-                class="item"
-                @click="copyLyric(true)"
-                >{{ $t('contextMenu.copyLyricWithTranslation') }}</div
-              >
-            </ContextMenu>
-          </div>
-        </transition>
-        <transition name="slide-fade">
-          <div v-show="rightPanel === 'comments'" class="comments-container">
-            <div class="comments-head">
-              评论<span v-if="commentTotal">
-                ({{ commentTotal | formatPlayCount }})</span
-              >
-              <div class="sort-tabs">
-                <a
-                  v-for="s in sortOptions"
-                  :key="s.value"
-                  class="sort-tab"
-                  :class="{ active: commentSortType === s.value }"
-                  @click="changeSort(s.value)"
-                  >{{ s.label }}</a
-                >
-              </div>
-            </div>
-            <div class="comments-list">
-              <CommentItem
-                v-for="c in comments"
-                :key="c.commentId"
-                :comment="c"
-                @like="likeAComment"
-                @reply="startReply"
-              >
-                <div
-                  v-if="c.replyCount"
-                  class="expand-replies"
-                  @click="toggleReplies(c)"
-                  >{{
-                    floorOf(c).open ? '收起回复' : `共 ${c.replyCount} 条回复 >`
-                  }}</div
-                >
-                <div v-if="floorOf(c).open" class="replies">
-                  <CommentItem
-                    v-for="r in floorOf(c).list"
-                    :key="r.commentId"
-                    :comment="r"
-                    is-reply
-                    @like="likeAComment"
-                    @reply="startReply"
-                  />
-                  <a
-                    v-if="floorOf(c).hasMore && !floorOf(c).loading"
-                    class="more-replies"
-                    @click="loadFloor(c)"
-                    >更多回复</a
-                  >
-                  <span v-if="floorOf(c).loading" class="more-replies"
-                    >加载中...</span
-                  >
-                </div>
-              </CommentItem>
-              <button
-                v-if="hasMoreComments && !commentsLoading"
-                class="load-more"
-                @click="loadComments"
-                >加载更多</button
-              >
-              <div v-if="commentsLoading" class="list-hint">加载中...</div>
-              <div v-if="!commentsLoading && !comments.length" class="list-hint"
-                >暂无评论</div
-              >
-            </div>
-            <div class="comment-input-bar">
-              <div v-if="replyTo" class="replying-tip">
-                回复 @{{ replyTo.user.nickname }}
-                <a @click="cancelReply">取消</a>
-              </div>
-              <div class="row">
-                <input
-                  v-model="commentInput"
-                  type="text"
-                  maxlength="140"
-                  :placeholder="
-                    replyTo
-                      ? `回复 @${replyTo.user.nickname}：`
-                      : '随乐而起，有感而发'
-                  "
-                  @keyup.enter="submitComment"
-                  @keydown.stop
-                />
-                <button
-                  :disabled="!commentInput.trim() || commentPosting"
-                  @click="submitComment"
-                  >发送</button
-                >
-              </div>
-            </div>
-          </div>
-        </transition>
-      </div>
-      <div class="close-button" @click="toggleLyrics">
-        <button>
-          <svg-icon icon-class="arrow-down" />
-        </button>
-      </div>
-      <div class="close-button" style="left: 24px" @click="fullscreen">
-        <button>
-          <svg-icon v-if="isFullscreen" icon-class="fullscreen-exit" />
-          <svg-icon v-else icon-class="fullscreen" />
-        </button>
+        class="lyrics-background"
+        :class="{
+          'dynamic-background': settings.lyricsBackground === 'dynamic',
+          'is-paused': !player.playing || !showLyrics,
+          'is-visible': activeBgLayer === 'b',
+        }"
+      >
+        <div
+          class="top-right"
+          :style="{ backgroundImage: bgLayerB ? `url(${bgLayerB})` : 'none' }"
+        />
+        <div
+          class="bottom-left"
+          :style="{ backgroundImage: bgLayerB ? `url(${bgLayerB})` : 'none' }"
+        />
       </div>
     </div>
-  </transition>
+    <div
+      v-if="settings.lyricsBackground === true"
+      class="gradient-background"
+      :style="{ background }"
+    ></div>
+
+    <div class="left-side">
+      <div>
+        <div v-if="settings.showLyricsTime" class="date">
+          {{ date }}
+        </div>
+        <div class="cover">
+          <div class="cover-container">
+            <img :src="imageUrl" loading="lazy" decoding="async" />
+            <div
+              class="shadow"
+              :style="{ backgroundImage: `url(${imageUrl})` }"
+            ></div>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="top-part">
+            <div class="track-info">
+              <div class="title" :title="currentTrack.name">
+                <router-link
+                  v-if="hasList()"
+                  :to="`${getListPath()}`"
+                  @click="toggleLyrics"
+                  >{{ currentTrack.name }}
+                </router-link>
+                <span v-else>
+                  {{ currentTrack.name }}
+                </span>
+              </div>
+              <div class="subtitle">
+                <router-link
+                  v-if="artist.id !== 0"
+                  :to="`/artist/${artist.id}`"
+                  @click="toggleLyrics"
+                  >{{ artist.name }}
+                </router-link>
+                <span v-else>
+                  {{ artist.name }}
+                </span>
+                <span v-if="album.id !== 0">
+                  -
+                  <router-link
+                    :to="`/album/${album.id}`"
+                    :title="album.name"
+                    @click="toggleLyrics"
+                    >{{ album.name }}
+                  </router-link>
+                </span>
+              </div>
+            </div>
+            <div class="top-right">
+              <div class="volume-control">
+                <button-icon :title="$t('player.mute')" @click="mute">
+                  <svg-icon v-show="volume > 0.5" icon-class="volume" />
+                  <svg-icon v-show="volume === 0" icon-class="volume-mute" />
+                  <svg-icon
+                    v-show="volume <= 0.5 && volume !== 0"
+                    icon-class="volume-half"
+                  />
+                </button-icon>
+                <div class="volume-bar">
+                  <vue-slider
+                    v-model="volume"
+                    :min="0"
+                    :max="1"
+                    :interval="0.01"
+                    :drag-on-click="true"
+                    :duration="0"
+                    tooltip="none"
+                    :dot-size="12"
+                  ></vue-slider>
+                </div>
+              </div>
+              <div class="buttons">
+                <button-icon
+                  :title="$t('player.like')"
+                  @click="likeATrack(player.currentTrack.id)"
+                >
+                  <svg-icon
+                    :icon-class="
+                      player.isCurrentTrackLiked ? 'heart-solid' : 'heart'
+                    "
+                  />
+                </button-icon>
+                <button-icon
+                  :title="$t('contextMenu.addToPlaylist')"
+                  @click="addToPlaylist"
+                >
+                  <svg-icon icon-class="plus" />
+                </button-icon>
+                <!-- <button-icon @click="openMenu" title="Menu"
+                    ><svg-icon icon-class="more"
+                  /></button-icon> -->
+              </div>
+            </div>
+          </div>
+          <div class="progress-bar">
+            <span>{{ formatTrackTime(player.progress) || '0:00' }}</span>
+            <div class="slider">
+              <vue-slider
+                v-model="player.progress"
+                :min="0"
+                :max="player.currentTrackDuration"
+                :interval="1"
+                :drag-on-click="true"
+                :duration="0"
+                :dot-size="12"
+                :height="2"
+                :tooltip-formatter="formatTrackTime"
+                :lazy="true"
+                :silent="true"
+              ></vue-slider>
+            </div>
+            <span>{{ formatTrackTime(player.currentTrackDuration) }}</span>
+          </div>
+          <div class="media-controls">
+            <button-icon
+              v-show="!player.isPersonalFM"
+              :title="
+                player.repeatMode === 'one'
+                  ? $t('player.repeatTrack')
+                  : $t('player.repeat')
+              "
+              :class="{ active: player.repeatMode !== 'off' }"
+              @click="switchRepeatMode"
+            >
+              <svg-icon
+                v-show="player.repeatMode !== 'one'"
+                icon-class="repeat"
+              />
+              <svg-icon
+                v-show="player.repeatMode === 'one'"
+                icon-class="repeat-1"
+              />
+            </button-icon>
+            <div class="middle">
+              <button-icon
+                v-show="!player.isPersonalFM"
+                :title="$t('player.previous')"
+                @click="playPrevTrack"
+              >
+                <svg-icon icon-class="previous" />
+              </button-icon>
+              <button-icon
+                v-show="player.isPersonalFM"
+                title="不喜欢"
+                @click="moveToFMTrash"
+              >
+                <svg-icon icon-class="thumbs-down" />
+              </button-icon>
+              <button-icon
+                id="play"
+                :title="$t(player.playing ? 'player.pause' : 'player.play')"
+                @click="playOrPause"
+              >
+                <svg-icon :icon-class="player.playing ? 'pause' : 'play'" />
+              </button-icon>
+              <button-icon :title="$t('player.next')" @click="playNextTrack">
+                <svg-icon icon-class="next" />
+              </button-icon>
+            </div>
+            <button-icon
+              v-show="!player.isPersonalFM"
+              :title="$t('player.shuffle')"
+              :class="{ active: player.shuffle }"
+              @click="switchShuffle"
+            >
+              <svg-icon icon-class="shuffle" />
+            </button-icon>
+            <button-icon :title="qualityTooltip" @click="openQualityMenu">
+              <span class="lyric-switch-icon quality-badge">{{
+                qualityLabel
+              }}</span>
+            </button-icon>
+            <button-icon
+              :title="rightPanel === 'comments' ? '切换到歌词' : '切换到评论'"
+              :class="{ active: rightPanel === 'comments' }"
+              @click="toggleComments"
+            >
+              <span class="lyric-switch-icon">{{
+                rightPanel === 'comments' ? '词' : '评'
+              }}</span>
+            </button-icon>
+            <button-icon
+              v-show="
+                isShowLyricTypeSwitch &&
+                $store.state.settings.showLyricsTranslation &&
+                lyricType === 'translation'
+              "
+              :title="$t('player.translationLyric')"
+              @click="switchLyricType"
+            >
+              <span class="lyric-switch-icon">译</span>
+            </button-icon>
+            <button-icon
+              v-show="
+                isShowLyricTypeSwitch &&
+                $store.state.settings.showLyricsTranslation &&
+                lyricType === 'romaPronunciation'
+              "
+              :title="$t('player.PronunciationLyric')"
+              @click="switchLyricType"
+            >
+              <span class="lyric-switch-icon">音</span>
+            </button-icon>
+          </div>
+          <ContextMenu ref="qualityMenu">
+            <div
+              v-for="q in qualityOptions"
+              :key="q.value"
+              class="item"
+              @click="setQuality(q.value)"
+            >
+              {{ q.label }}
+              <span
+                v-if="String(currentQuality) === q.value"
+                style="margin-left: auto"
+                >✓</span
+              >
+            </div>
+          </ContextMenu>
+        </div>
+      </div>
+    </div>
+    <div class="right-side">
+      <transition name="slide-fade">
+        <div
+          v-show="!noLyric && rightPanel === 'lyrics'"
+          ref="lyricsContainer"
+          class="lyrics-container"
+          :style="lyricFontSize"
+        >
+          <div id="line-1" class="line"></div>
+          <div
+            v-for="(line, index) in lyricToShow"
+            :id="`line${index}`"
+            :key="index"
+            class="line"
+            :class="{
+              highlight: highlightLyricIndex === index,
+            }"
+            @click="clickLyricLine(line.time)"
+            @dblclick="clickLyricLine(line.time, true)"
+          >
+            <div class="content">
+              <span
+                v-if="
+                  highlightLyricIndex === index &&
+                  line.words &&
+                  line.words.length
+                "
+                class="yrc-line"
+                @click.right="openLyricMenu($event, line, 0)"
+              >
+                <span
+                  v-for="(w, wi) in line.words"
+                  :key="wi"
+                  class="yrc-word"
+                  :class="{
+                    sung: currentProgress >= w.end,
+                    singing: currentProgress >= w.t && currentProgress < w.end,
+                  }"
+                  :style="wordFillStyle(w)"
+                  >{{ w.txt }}</span
+                >
+              </span>
+              <span
+                v-else-if="line.contents[0]"
+                @click.right="openLyricMenu($event, line, 0)"
+                >{{ line.contents[0] }}</span
+              >
+              <br />
+              <span
+                v-if="
+                  line.contents[1] &&
+                  $store.state.settings.showLyricsTranslation
+                "
+                class="translation"
+                @click.right="openLyricMenu($event, line, 1)"
+                >{{ line.contents[1] }}</span
+              >
+            </div>
+          </div>
+          <ContextMenu v-if="!noLyric" ref="lyricMenu">
+            <div class="item" @click="copyLyric(false)">{{
+              $t('contextMenu.copyLyric')
+            }}</div>
+            <div
+              v-if="
+                rightClickLyric &&
+                rightClickLyric.contents[1] &&
+                $store.state.settings.showLyricsTranslation
+              "
+              class="item"
+              @click="copyLyric(true)"
+              >{{ $t('contextMenu.copyLyricWithTranslation') }}</div
+            >
+          </ContextMenu>
+        </div>
+      </transition>
+      <transition name="slide-fade">
+        <div v-show="rightPanel === 'comments'" class="comments-container">
+          <div class="comments-head">
+            评论<span v-if="commentTotal">
+              ({{ $filters.formatPlayCount(commentTotal) }})</span
+            >
+            <div class="sort-tabs">
+              <a
+                v-for="s in sortOptions"
+                :key="s.value"
+                class="sort-tab"
+                :class="{ active: commentSortType === s.value }"
+                @click="changeSort(s.value)"
+                >{{ s.label }}</a
+              >
+            </div>
+          </div>
+          <div class="comments-list">
+            <CommentItem
+              v-for="c in comments"
+              :key="c.commentId"
+              :comment="c"
+              @like="likeAComment"
+              @reply="startReply"
+              @seek="seekFromComment"
+            >
+              <div
+                v-if="c.replyCount"
+                class="expand-replies"
+                @click="toggleReplies(c)"
+                >{{
+                  floorOf(c).open ? '收起回复' : `共 ${c.replyCount} 条回复 >`
+                }}</div
+              >
+              <div v-if="floorOf(c).open" class="replies">
+                <CommentItem
+                  v-for="r in floorOf(c).list"
+                  :key="r.commentId"
+                  :comment="r"
+                  is-reply
+                  @like="likeAComment"
+                  @reply="startReply"
+                  @seek="seekFromComment"
+                />
+                <a
+                  v-if="floorOf(c).hasMore && !floorOf(c).loading"
+                  class="more-replies"
+                  @click="loadFloor(c)"
+                  >更多回复</a
+                >
+                <span v-if="floorOf(c).loading" class="more-replies"
+                  >加载中...</span
+                >
+              </div>
+            </CommentItem>
+            <button
+              v-if="hasMoreComments && !commentsLoading"
+              class="load-more"
+              @click="loadComments"
+              >加载更多</button
+            >
+            <div v-if="commentsLoading" class="list-hint">加载中...</div>
+            <div v-if="!commentsLoading && !comments.length" class="list-hint"
+              >暂无评论</div
+            >
+          </div>
+          <div class="comment-input-bar">
+            <div v-if="replyTo" class="replying-tip">
+              回复 @{{ replyTo.user.nickname }}
+              <a @click="cancelReply">取消</a>
+            </div>
+            <div class="row">
+              <input
+                v-model="commentInput"
+                type="text"
+                maxlength="140"
+                :placeholder="
+                  replyTo
+                    ? `回复 @${replyTo.user.nickname}：`
+                    : '随乐而起，有感而发'
+                "
+                @keyup.enter="submitComment"
+                @keydown.stop
+              />
+              <button
+                :disabled="!commentInput.trim() || commentPosting"
+                @click="submitComment"
+                >发送</button
+              >
+            </div>
+          </div>
+        </div>
+      </transition>
+    </div>
+    <div class="close-button" @click="toggleLyrics">
+      <button>
+        <svg-icon icon-class="arrow-down" />
+      </button>
+    </div>
+    <div class="close-button" style="left: 24px" @click="fullscreen">
+      <button>
+        <svg-icon v-if="isFullscreen" icon-class="fullscreen-exit" />
+        <svg-icon v-else icon-class="fullscreen" />
+      </button>
+    </div>
+  </div>
 </template>
 
 <script>
@@ -423,7 +464,7 @@
 // Some of the codes are from https://github.com/sl1673495/vue-netease-music
 
 import { mapState, mapMutations, mapActions } from 'vuex';
-import VueSlider from 'vue-slider-component';
+import VueSlider from '@/components/VueSlider.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import { formatTrackTime } from '@/utils/common';
 import { getLyric } from '@/api/track';
@@ -436,7 +477,8 @@ import {
 import { lyricParser, copyLyric } from '@/utils/lyrics';
 import ButtonIcon from '@/components/ButtonIcon.vue';
 import CommentItem from '@/components/CommentItem.vue';
-import * as Vibrant from 'node-vibrant/dist/vibrant.worker.min.js';
+import VibrantModule from 'node-vibrant/dist/vibrant.worker.min.js';
+const Vibrant = VibrantModule.default || VibrantModule;
 import Color from 'color';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
@@ -465,6 +507,10 @@ export default {
       highlightLyricIndex: -1,
       minimize: true,
       background: '',
+      bgLayerA: '',
+      bgLayerB: '',
+      activeBgLayer: 'a',
+      currentProgress: 0,
       date: this.formatTime(new Date()),
       isFullscreen: !!document.fullscreenElement,
       rightClickLyric: null,
@@ -476,7 +522,8 @@ export default {
       commentCursor: '',
       commentSortType: 2, // 1 推荐 / 2 热度 / 3 时间
       hasMoreComments: false,
-      commentsLoading: false,
+      commentRequest: null,
+      commentRequestSeq: 0,
       floorState: {}, // commentId -> { open, list, hasMore, time, loading }
       replyTo: null,
       commentInput: '',
@@ -488,6 +535,9 @@ export default {
     currentTrack() {
       return this.player.currentTrack;
     },
+    commentsLoading() {
+      return this.commentRequest !== null;
+    },
     volume: {
       get() {
         return this.player.volume;
@@ -497,10 +547,16 @@ export default {
       },
     },
     imageUrl() {
-      return this.player.currentTrack?.al?.picUrl + '?param=1024y1024';
+      const pic = this.player.currentTrack?.al?.picUrl || '';
+      if (!pic) return '';
+      if (pic.startsWith('/')) return pic;
+      return `${pic.replace(/^http:/, 'https:')}?param=512y512`;
     },
     bgImageUrl() {
-      return this.player.currentTrack?.al?.picUrl + '?param=512y512';
+      const pic = this.player.currentTrack?.al?.picUrl || '';
+      if (!pic) return '';
+      if (pic.startsWith('/')) return pic;
+      return `${pic.replace(/^http:/, 'https:')}?param=512y512`;
     },
     isShowLyricTypeSwitch() {
       return this.romalyric.length > 0 && this.tlyric.length > 0;
@@ -516,14 +572,14 @@ export default {
       const lyricFiltered = this.lyric.filter(({ content }) =>
         Boolean(content)
       );
-      // content统一转换数组形式
       if (lyricFiltered.length) {
         lyricFiltered.forEach(l => {
-          const { rawTime, time, content } = l;
-          const lyricItem = { time, content, contents: [content] };
-          const sameTimeTLyric = this.tlyric.find(
-            ({ rawTime: tLyricRawTime }) => tLyricRawTime === rawTime
-          );
+          const { rawTime, time, content, words } = l;
+          const lyricItem = { time, content, words, contents: [content] };
+          const sameTimeTLyric =
+            this.tlyric.find(
+              ({ rawTime: tLyricRawTime }) => tLyricRawTime === rawTime
+            ) || this.tlyric.find(t => Math.abs(t.time - time) < 0.45);
           if (sameTimeTLyric) {
             const { content: tLyricContent } = sameTimeTLyric;
             if (content) {
@@ -532,29 +588,22 @@ export default {
           }
           ret.push(lyricItem);
         });
-      } else {
-        ret = lyricFiltered.map(({ time, content }) => ({
-          time,
-          content,
-          contents: [content],
-        }));
       }
       return ret;
     },
     lyricWithRomaPronunciation() {
       let ret = [];
-      // 空内容的去除
       const lyricFiltered = this.lyric.filter(({ content }) =>
         Boolean(content)
       );
-      // content统一转换数组形式
       if (lyricFiltered.length) {
         lyricFiltered.forEach(l => {
-          const { rawTime, time, content } = l;
-          const lyricItem = { time, content, contents: [content] };
-          const sameTimeRomaLyric = this.romalyric.find(
-            ({ rawTime: tLyricRawTime }) => tLyricRawTime === rawTime
-          );
+          const { rawTime, time, content, words } = l;
+          const lyricItem = { time, content, words, contents: [content] };
+          const sameTimeRomaLyric =
+            this.romalyric.find(
+              ({ rawTime: tLyricRawTime }) => tLyricRawTime === rawTime
+            ) || this.romalyric.find(t => Math.abs(t.time - time) < 0.45);
           if (sameTimeRomaLyric) {
             const { content: romaLyricContent } = sameTimeRomaLyric;
             if (content) {
@@ -563,12 +612,6 @@ export default {
           }
           ret.push(lyricItem);
         });
-      } else {
-        ret = lyricFiltered.map(({ time, content }) => ({
-          time,
-          content,
-          contents: [content],
-        }));
       }
       return ret;
     },
@@ -604,14 +647,23 @@ export default {
       ];
     },
     qualityLabel() {
+      const badgeLabel = this.player.audioSourceBadge?.label;
+      if (badgeLabel) return badgeLabel;
       const map = {
         128000: '128K',
         192000: '192K',
         320000: '320K',
-        flac: '无损',
+        flac: 'FLAC',
         999000: 'Hi-Res',
       };
       return map[String(this.currentQuality)] ?? '320K';
+    },
+    qualityTooltip() {
+      const detail = this.player.audioSourceBadge?.detail;
+      if (detail) {
+        return `${detail}（点击切换目标音质）`;
+      }
+      return '音质选择';
     },
     sortOptions() {
       return [
@@ -622,6 +674,30 @@ export default {
     },
   },
   watch: {
+    bgImageUrl: {
+      immediate: true,
+      handler(newUrl) {
+        if (!newUrl) return;
+        const curActive =
+          this.activeBgLayer === 'a' ? this.bgLayerA : this.bgLayerB;
+        if (curActive === newUrl) return;
+        // 双层缓冲平滑 crossfade：先写入隐藏层，再切换激活层透明度
+        if (!this.bgLayerA && !this.bgLayerB) {
+          this.bgLayerA = newUrl;
+          this.activeBgLayer = 'a';
+        } else if (this.activeBgLayer === 'a') {
+          this.bgLayerB = newUrl;
+          this.$nextTick(() => {
+            this.activeBgLayer = 'b';
+          });
+        } else {
+          this.bgLayerA = newUrl;
+          this.$nextTick(() => {
+            this.activeBgLayer = 'a';
+          });
+        }
+      },
+    },
     currentTrack(newVal, oldVal) {
       this.getLyric();
       this.getCoverColor();
@@ -635,18 +711,22 @@ export default {
     },
     showLyrics(show) {
       if (show) {
+        this.initDate();
         this.setLyricsInterval();
-        this.$store.commit('enableScrolling', false);
       } else {
         clearInterval(this.lyricsInterval);
-        this.$store.commit('enableScrolling', true);
+        this.lyricsInterval = null;
+        clearInterval(this.timer);
+        this.timer = null;
       }
     },
   },
   created() {
     this.getLyric();
     this.getCoverColor();
-    this.initDate();
+    if (this.showLyrics) {
+      this.initDate();
+    }
     document.addEventListener('keydown', e => {
       if (e.key === 'F11') {
         e.preventDefault();
@@ -659,12 +739,13 @@ export default {
       this.isFullscreen = !!document.fullscreenElement;
     });
   },
-  beforeDestroy: function () {
+  beforeUnmount: function () {
+    this.commentRequest = null;
     if (this.timer) {
       clearInterval(this.timer);
     }
   },
-  destroyed() {
+  unmounted() {
     clearInterval(this.lyricsInterval);
   },
   methods: {
@@ -756,6 +837,7 @@ export default {
       }
     },
     resetComments() {
+      this.commentRequest = null;
       this.comments = [];
       this.commentTotal = 0;
       this.commentPageNo = 1;
@@ -769,10 +851,9 @@ export default {
       this.resetComments();
       this.loadComments();
     },
-    loadComments() {
+    async loadComments() {
       const id = this.currentTrack?.id;
       if (!id || this.commentsLoading) return;
-      this.commentsLoading = true;
       const pageNo = this.commentPageNo;
       const params = {
         id,
@@ -781,27 +862,41 @@ export default {
         sortType: this.commentSortType,
       };
       // sortType=3（时间排序）翻页需要 cursor
-      if (this.commentSortType === 3 && pageNo > 1) {
+      if (params.sortType === 3 && pageNo > 1) {
         params.cursor = this.commentCursor;
       }
-      getMusicCommentsNew(params)
-        .then(res => {
-          const data = res?.data;
-          // 请求期间已切歌则丢弃过期数据
-          if (!data || this.currentTrack?.id !== id) return;
-          this.comments =
-            pageNo === 1
-              ? data.comments ?? []
-              : this.comments.concat(data.comments ?? []);
-          this.commentTotal = data.totalCount ?? 0;
-          this.hasMoreComments = data.hasMore ?? false;
-          this.commentPageNo = pageNo + 1;
-          const last = this.comments[this.comments.length - 1];
-          this.commentCursor = last?.time ?? '';
-        })
-        .finally(() => {
-          this.commentsLoading = false;
-        });
+      // 使用原始递增序号令牌，避免 Vue 3 将对象包装成 Proxy 后 === 比较恒为 false
+      const reqId = ++this.commentRequestSeq;
+      this.commentRequest = reqId;
+      try {
+        const res = await getMusicCommentsNew(params);
+        const data = res?.data;
+        // 切歌或切换排序后，只接受当前请求的结果。
+        if (
+          this.commentRequest !== reqId ||
+          this.currentTrack?.id !== id ||
+          !data
+        ) {
+          return;
+        }
+        this.comments =
+          pageNo === 1
+            ? (data.comments ?? [])
+            : this.comments.concat(data.comments ?? []);
+        this.commentTotal = data.totalCount ?? 0;
+        this.hasMoreComments = data.hasMore ?? false;
+        this.commentPageNo = pageNo + 1;
+        const last = this.comments[this.comments.length - 1];
+        this.commentCursor = last?.time ?? '';
+      } catch {
+        if (this.commentRequest === reqId && this.currentTrack?.id === id) {
+          this.$store.dispatch('showToast', '加载评论失败');
+        }
+      } finally {
+        if (this.commentRequest === reqId) {
+          this.commentRequest = null;
+        }
+      }
     },
     likeAComment(comment) {
       if (!isAccountLoggedIn()) {
@@ -881,13 +976,13 @@ export default {
     toggleReplies(comment) {
       const state = this.floorState[comment.commentId];
       if (!state) {
-        this.$set(this.floorState, comment.commentId, {
+        this.floorState[comment.commentId] = {
           open: true,
           list: [],
           hasMore: false,
           time: undefined,
           loading: false,
-        });
+        };
         this.loadFloor(comment);
       } else {
         state.open = !state.open;
@@ -915,9 +1010,14 @@ export default {
         });
     },
     getLyric() {
-      if (!this.currentTrack.id) return;
+      if (!this.currentTrack.id || this.currentTrack._local) {
+        this.lyric = [];
+        this.tlyric = [];
+        this.romalyric = [];
+        return;
+      }
       return getLyric(this.currentTrack.id).then(data => {
-        if (!data?.lrc?.lyric) {
+        if (!data?.lrc?.lyric && !data?.yrc?.lyric) {
           this.lyric = [];
           this.tlyric = [];
           this.romalyric = [];
@@ -998,24 +1098,75 @@ export default {
       }
     },
     setLyricsInterval() {
-      this.lyricsInterval = setInterval(() => {
+      clearInterval(this.lyricsInterval);
+      let lastNonYrcTick = 0;
+      const syncNow = force => {
+        const now = performance.now();
+        const curLine = this.lyric[this.highlightLyricIndex];
+        const hasYrc = Boolean(curLine?.words?.length);
+        const playing = this.player.playing === true;
+        // 仅在播放中且当前行具备逐字时间戳时维持 30fps，其余情况按 180ms 节流，避免全页无效重渲染
+        if (!force && (!playing || !hasYrc) && now - lastNonYrcTick < 180) {
+          return;
+        }
+        lastNonYrcTick = now;
         const progress = this.player.seek(null, false) ?? 0;
         let oldHighlightLyricIndex = this.highlightLyricIndex;
-        this.highlightLyricIndex = this.lyric.findIndex((l, index) => {
+        const nextIdx = this.lyric.findIndex((l, index) => {
           const nextLyric = this.lyric[index + 1];
           return (
             progress >= l.time && (nextLyric ? progress < nextLyric.time : true)
           );
         });
-        if (oldHighlightLyricIndex !== this.highlightLyricIndex) {
-          const el = document.getElementById(`line${this.highlightLyricIndex}`);
-          if (el)
-            el.scrollIntoView({
-              behavior: 'smooth',
-              block: 'center',
-            });
+        if (nextIdx !== oldHighlightLyricIndex) {
+          this.highlightLyricIndex = nextIdx;
+          const scrollBehavior = force ? 'auto' : 'smooth';
+          requestAnimationFrame(() => {
+            const el = document.getElementById(`line${nextIdx}`);
+            if (el) {
+              el.scrollIntoView({
+                behavior: scrollBehavior,
+                block: 'center',
+              });
+            }
+          });
         }
-      }, 50);
+        const nextLineHasYrc = Boolean(this.lyric[nextIdx]?.words?.length);
+        if (
+          nextLineHasYrc &&
+          Math.abs(progress - this.currentProgress) > 0.01
+        ) {
+          this.currentProgress = progress;
+        }
+      };
+      syncNow(true);
+      this.lyricsInterval = setInterval(() => syncNow(false), 33);
+    },
+    wordFillStyle(word) {
+      if (!word) return {};
+      const t = this.currentProgress;
+      let pct = 0;
+      if (t >= word.end) {
+        pct = 100;
+      } else if (t > word.t) {
+        const dur = Math.max(0.02, word.end - word.t);
+        pct = Math.max(0, Math.min(100, ((t - word.t) / dur) * 100));
+      }
+      return { '--wp': `${pct.toFixed(1)}%` };
+    },
+    seekFromComment(seconds) {
+      const dur = this.player.currentTrackDuration || 0;
+      if (typeof seconds !== 'number' || seconds < 0) return;
+      if (dur > 0 && seconds >= dur) {
+        this.$store.dispatch('showToast', '该时间戳超出当前歌曲时长');
+        return;
+      }
+      this.player.seek(seconds);
+      if (!this.player.playing) this.player.play();
+      this.$store.dispatch(
+        'showToast',
+        `已跳转至 ${formatTrackTime(seconds) || '0:00'}`
+      );
     },
     moveToFMTrash() {
       this.player.moveToFMTrash();
@@ -1028,15 +1179,21 @@ export default {
     },
     getCoverColor() {
       if (this.settings.lyricsBackground !== true) return;
-      const cover = this.currentTrack.al?.picUrl + '?param=256y256';
+      const picUrl = this.currentTrack?.al?.picUrl;
+      if (!picUrl) return;
+      const cover = picUrl.replace(/^http:/, 'https:') + '?param=256y256';
       Vibrant.from(cover, { colorCount: 1 })
         .getPalette()
         .then(palette => {
+          // 切歌乐观更新可能触发两次取色，丢弃已过期封面的结果
+          if (this.currentTrack?.al?.picUrl !== picUrl) return;
+          if (!palette?.DarkMuted?._rgb) return;
           const originColor = Color.rgb(palette.DarkMuted._rgb);
           const color = originColor.darken(0.1).rgb().string();
           const color2 = originColor.lighten(0.28).rotate(-30).rgb().string();
           this.background = `linear-gradient(to top left, ${color}, ${color2})`;
-        });
+        })
+        .catch(() => {});
     },
     hasList() {
       return hasListSource();
@@ -1061,7 +1218,10 @@ export default {
   z-index: 200;
   background: var(--color-body-bg);
   display: flex;
-  clip: rect(auto, auto, auto, auto);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  contain: layout style paint;
+  will-change: transform;
 }
 
 .lyrics-background {
@@ -1074,20 +1234,41 @@ export default {
   --brightness-lyrics-background: 50%;
 }
 
+.lyrics-background-stack {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
 .lyrics-background {
-  filter: blur(50px) contrast(var(--contrast-lyrics-background))
+  filter: blur(24px) contrast(var(--contrast-lyrics-background))
     brightness(var(--brightness-lyrics-background));
   position: absolute;
-  height: 100vh;
-  width: 100vw;
+  top: 0;
+  left: 0;
+  height: 50vh;
+  width: 50vw;
+  transform: scale(2) translateZ(0);
+  transform-origin: 0 0;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+  &.is-visible {
+    opacity: 1;
+  }
+  &:not(.is-visible) > div {
+    animation-play-state: paused;
+  }
   .top-right,
   .bottom-left {
     z-index: 0;
-    width: 140vw;
-    height: 140vw;
+    width: 75vmax;
+    height: 75vmax;
     opacity: 0.6;
     position: absolute;
     background-size: cover;
+    will-change: transform;
   }
 
   .top-right {
@@ -1108,6 +1289,10 @@ export default {
   animation: rotate 150s linear infinite;
 }
 
+.dynamic-background.is-paused > div {
+  animation-play-state: paused;
+}
+
 @keyframes rotate {
   0% {
     transform: rotate(0deg);
@@ -1121,6 +1306,7 @@ export default {
   position: absolute;
   height: 100vh;
   width: 100vw;
+  transition: background 0.8s ease;
 }
 
 .left-side {
@@ -1358,6 +1544,28 @@ export default {
           opacity: 0.2;
           font-size: 0.925em;
         }
+
+        .yrc-line {
+          opacity: 1 !important;
+          display: inline;
+
+          .yrc-word {
+            display: inline;
+            opacity: 1 !important;
+            transition: none;
+            color: transparent;
+            background-image: linear-gradient(
+              90deg,
+              var(--color-text) 0%,
+              var(--color-text) var(--wp, 0%),
+              rgba(128, 128, 128, 0.36) var(--wp, 0%),
+              rgba(128, 128, 128, 0.36) 100%
+            );
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+          }
+        }
       }
     }
 
@@ -1546,7 +1754,7 @@ export default {
 }
 
 .close-button {
-  position: fixed;
+  position: absolute;
   top: 24px;
   right: 24px;
   z-index: 300;
@@ -1557,7 +1765,9 @@ export default {
   justify-content: center;
   align-items: center;
   opacity: 0.28;
-  transition: 0.2s;
+  transition:
+    opacity 0.2s,
+    background-color 0.2s;
   -webkit-app-region: no-drag;
 
   .svg-icon {
@@ -1598,10 +1808,11 @@ export default {
 
 .slide-up-enter-active,
 .slide-up-leave-active {
-  transition: all 0.4s;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 
-.slide-up-enter, .slide-up-leave-to /* .fade-leave-active below version 2.1.8 */ {
+.slide-up-enter-from, .slide-up-leave-to /* .fade-leave-active below version 2.1.8 */ {
   transform: translateY(100%);
 }
 
@@ -1613,7 +1824,7 @@ export default {
   transition: all 0.5s cubic-bezier(0.2, 0.2, 0, 1);
 }
 
-.slide-fade-enter,
+.slide-fade-enter-from,
 .slide-fade-leave-to {
   transform: translateX(27vh);
   opacity: 0;

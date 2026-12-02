@@ -39,9 +39,11 @@ export function isTrackPlayable(track) {
 }
 
 export function mapTrackPlayableStatus(tracks, privileges = []) {
-  if (tracks?.length === undefined) return tracks;
+  if (!Array.isArray(tracks)) return [];
+  const privList = Array.isArray(privileges) ? privileges : [];
   return tracks.map(t => {
-    const privilege = privileges.find(item => item.id === t.id) || {};
+    if (!t) return t;
+    const privilege = privList.find(item => item?.id === t.id) || {};
     if (t.privilege) {
       Object.assign(t.privilege, privilege);
     } else {
@@ -112,7 +114,28 @@ export function dailyTask() {
   }
 }
 
-export function changeAppearance(appearance) {
+export function applyWindowBackdrop(backdrop, appearance) {
+  const settings = store?.state?.settings;
+  const mode = backdrop || settings?.windowBackdrop || 'none';
+  let resolvedTheme = appearance || settings?.appearance || 'auto';
+  if (resolvedTheme === 'auto') {
+    resolvedTheme = window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+  }
+  document.documentElement.setAttribute('data-backdrop', mode);
+  if (process.env.IS_TAURI && window.require) {
+    try {
+      window
+        .require('electron')
+        .ipcRenderer.send('setWindowBackdrop', mode, resolvedTheme === 'dark');
+    } catch (_) {
+      /* ignore */
+    }
+  }
+}
+
+export function changeAppearance(appearance, windowBackdrop) {
   if (appearance === 'auto' || appearance === undefined) {
     appearance = window.matchMedia('(prefers-color-scheme: dark)').matches
       ? 'dark'
@@ -121,7 +144,11 @@ export function changeAppearance(appearance) {
   document.body.setAttribute('data-theme', appearance);
   document
     .querySelector('meta[name="theme-color"]')
-    .setAttribute('content', appearance === 'dark' ? '#222' : '#fff');
+    ?.setAttribute('content', appearance === 'dark' ? '#222' : '#fff');
+  applyWindowBackdrop(
+    windowBackdrop ?? store?.state?.settings?.windowBackdrop,
+    appearance
+  );
 }
 
 export function splitSoundtrackAlbumTitle(title) {

@@ -5,7 +5,7 @@ YesPlayMusic-T 是 Electron → Tauri 2 重构的 Windows 桌面版。Electron �
 
 ## 环境要求
 
-- Node.js（任意新版，构建脚本已注入 `--openssl-legacy-provider` 兼容旧版 webpack 4）
+- Node.js >= 18（已升级至 Vite 6 + Vue 3，不再需要 `--openssl-legacy-provider`）
 - pnpm
 - Rust stable（MSVC 工具链）+ Visual Studio C++ 构建工具
 - WebView2 Runtime（Windows 11 自带）
@@ -13,10 +13,12 @@ YesPlayMusic-T 是 Electron → Tauri 2 重构的 Windows 桌面版。Electron �
 ## 常用命令
 
 ```bash
-pnpm install                # 安装依赖（.npmrc 已配置 shamefully-hoist 兼容旧工具链）
+pnpm tauri:install          # 按锁文件安装前端构建依赖
 pnpm tauri:dev              # 开发模式（自动起 Vue dev server + Rust 编译 + 打开窗口）
 pnpm tauri:build            # 产出 NSIS 安装包（src-tauri/target/release/bundle/nsis/）
 ```
+
+开发端口读取 Tauri 配置，API 默认使用同源 `/api`。`.env` 可按需配置，`dist/` 由打包命令生成。
 
 ## 架构
 
@@ -41,7 +43,7 @@ pnpm tauri:build            # 产出 NSIS 安装包（src-tauri/target/release/b
 - `src-tauri/src/unm.rs` —— 解灰（默认音源 ytdl/bilibili/pyncm/kugou）
 - `src/utils/tauriBridge.js` —— 前端桥（必须保持为 main.js 第一个 import）
 - `public/osd-lyrics.html` —— 桌面歌词页面（随 public/ 进 dist，由本地服务托管）
-- `vue.config.js` —— `TAURI_BUILD=1` 时注入 `IS_ELECTRON/IS_TAURI/process.platform` 编译期常量
+- `vite.config.mjs` —— `TAURI_BUILD=1` 时注入 `IS_ELECTRON/IS_TAURI/process.platform` 编译期常量与开发代理
 
 ## 桌面歌词（Tauri 版新增）
 
@@ -65,7 +67,7 @@ WebView 窗口（label `lyrics`）实现：
 ## 与 Electron 版的已知差异
 
 - **关闭询问对话框**无"记住我的选择"勾选框（可在设置页选择关闭行为）；Esc 等同"直接退出"
-- **Last.fm 授权**弹窗流程不可用（Electron 为其开子窗口；Tauri 下在系统浏览器打开，回调无法回到应用）；其余外链正常走系统浏览器
+- **Last.fm 授权**：通过本地 axum 服务 `/lastfm/callback` 接住系统浏览器回调并转发给主窗口完成授权；其余外链正常走系统浏览器
 - **代理设置**：API 请求代理即时生效（随请求参数下发）；WebView2 媒体流量代理需重启应用生效
 - **解灰音源**注册了 ytdl/bilibili/pyncm/kugou 四个默认源（qq/joox/kuwo/migu 未注册）；ytdl 源需要系统安装 yt-dlp
 - macOS（Touch Bar/dock）、Linux（MPRIS/osdlyrics）专属功能不适用，相关 IPC 为 no-op

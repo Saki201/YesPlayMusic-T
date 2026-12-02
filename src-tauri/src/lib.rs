@@ -1,15 +1,23 @@
 mod discord;
 mod ipc;
+mod local_music;
 mod osd;
 mod server;
 mod settings;
 mod shortcuts;
+mod smtc;
+mod taskbar;
 mod tray;
 mod unm;
 mod update;
 
 use serde_json::Value;
 use tauri::{Emitter, Manager};
+
+/// 全部 WebView 共用的浏览器启动参数（None = wry 默认）。
+/// WebView2 同一 user-data-folder 只有一个浏览器进程，后创建的 WebView
+/// 参数若与首个不一致，环境初始化会失败（桌面歌词窗口复用，见 osd::open）。
+pub struct BrowserArgs(pub Option<String>);
 
 pub fn run() {
     tauri::Builder::default()
@@ -34,19 +42,28 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .invoke_handler(tauri::generate_handler![
             ipc::ipc_send,
             ipc::update_player_state,
             ipc::log_error,
             unm::unblock_music,
+            taskbar::set_taskbar_cover,
+            local_music::pick_local_music_dir,
+            local_music::scan_local_music,
+            local_music::get_local_music,
+            local_music::export_track,
         ])
         .setup(|app| {
             // 全局设置（由前端 'settings' channel 推送，对应 electron-store）
             app.manage(settings::Settings::load(app.handle()));
 
-            // 本地服务：静态资源 + /api（网易云 API）+ /player，端口与 Electron 版一致。
+            // 本地服务：静态资源 + /api（网易云 API）+ /player + /local + /lastfm/callback + /audio-proxy
             // 端口绑定失败时直接中止启动，避免窗口加载到其他本地进程暴露的页面。
-            if let Err(e) = server::start() {
+            if let Err(e) = server::start(app.handle().clone()) {
                 eprintln!("[server] {e}");
                 return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, e).into());
             }
@@ -71,16 +88,23 @@ pub fn run() {
             .decorations(false);
 
             // 持久化的代理设置注入 WebView2 启动参数（运行期无法切换，重启生效）
+            // 启动期再过一遍白名单校验，防止外部手动改写 settings.json 注入危险参数
             let proxy = app
                 .state::<settings::Settings>()
                 .get_root("proxy")
                 .and_then(|v| v.as_str().map(String::from))
+                .and_then(|raw| ipc::sanitize_proxy_url(&raw))
                 .unwrap_or_default();
-            if !proxy.is_empty() {
-                builder = builder.additional_browser_args(&format!(
+            let browser_args = (!proxy.is_empty()).then(|| {
+                format!(
                     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server={proxy}"
-                ));
+                )
+            });
+            if let Some(args) = &browser_args {
+                builder = builder.additional_browser_args(args);
             }
+            // 供后续创建的 WebView（桌面歌词）复用相同参数
+            app.manage(BrowserArgs(browser_args));
 
             let win = builder.build()?;
 
@@ -102,6 +126,31 @@ pub fn run() {
                 }
                 _ => {}
             });
+
+            // 任务栏缩略图工具栏（上一首/播放暂停/下一首）+ 封面图标 + 进度条 + Win11 圆角/Snap Layouts
+            taskbar::init(app.handle());
+            let enable_tb_progress = app
+                .state::<settings::Settings>()
+                .get_setting("enableTaskbarProgress")
+                != Some(Value::Bool(false));
+            taskbar::set_progress_enabled(app.handle(), enable_tb_progress);
+            let backdrop = app
+                .state::<settings::Settings>()
+                .get_setting_str("windowBackdrop")
+                .unwrap_or_else(|| "none".to_string());
+            let dark_mode = match app
+                .state::<settings::Settings>()
+                .get_setting_str("appearance")
+                .as_deref()
+            {
+                Some("dark") => true,
+                Some("light") => false,
+                _ => win.theme().map(|t| t == tauri::Theme::Dark).unwrap_or(false),
+            };
+            taskbar::apply_backdrop(app.handle(), &backdrop, dark_mode);
+
+            // Windows 原生 SMTC 媒体控制（锁屏/控制中心/多媒体键）
+            smtc::init(app.handle());
 
             // 系统托盘（Windows 恒启用，对应 platform.js isCreateTray）
             tray::init(app.handle())?;

@@ -87,6 +87,14 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         .focused(false)
         .inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT);
 
+    // WebView2 同一 user-data-folder 只有一个浏览器进程：后创建的 WebView 若带
+    // 不同启动参数，环境初始化直接失败（ERROR_INVALID_STATE），且 tauri 的
+    // build() 仍返回 Ok，产生"僵尸窗口"（is_open 误判已开启、屏幕无内容）。
+    // 因此这里必须与主窗口使用完全一致的参数（lib.rs 计算并 manage）。
+    if let Some(args) = &app.state::<crate::BrowserArgs>().inner().0 {
+        builder = builder.additional_browser_args(args);
+    }
+
     // 首次打开默认停靠屏幕底部居中；此后位置由 window-state 插件恢复覆盖
     if let Ok(Some(monitor)) = app.primary_monitor() {
         let scale = monitor.scale_factor();
@@ -99,6 +107,13 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     }
 
     let win = builder.build()?;
+    // 事件循环侧创建失败时 build() 仍返回 Ok（僵尸窗口）：探测一次窗口通信，
+    // 失败则显式报错并清理，避免 enabled 被误持久化、托盘卡在"关闭桌面歌词"
+    if let Err(e) = win.is_visible() {
+        eprintln!("[osd] 歌词窗口创建异常（事件循环侧失败）: {e}");
+        let _ = win.destroy();
+        return Err(e);
+    }
     // 恢复上次的锁定（点击穿透）状态
     let _ = win.set_ignore_cursor_events(is_locked(app));
 
@@ -109,12 +124,14 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         tauri::WindowEvent::CloseRequested { .. } => {
             set_config_key(&app2, "enabled", Value::Bool(false));
         }
-        // 窗口真正销毁后刷新托盘文案（此时 is_open 已为 false）
+        // 窗口真正销毁后刷新托盘文案并通知主窗口同步底栏按钮状态
         tauri::WindowEvent::Destroyed => {
             tray::rebuild(&app2);
+            let _ = app2.emit_to("main", "osdStateChanged", serde_json::json!([false]));
         }
         _ => {}
     });
+    let _ = app.emit_to("main", "osdStateChanged", serde_json::json!([true]));
     Ok(())
 }
 
@@ -155,6 +172,11 @@ pub fn update_config(app: &AppHandle, patch: &Value) {
             // 仅允许白名单键，避免污染配置
             match k.as_str() {
                 "fontSize"
+                | "fontFamily"
+                | "align"
+                | "layout"
+                | "strokeWidth"
+                | "showTranslation"
                 | "colorMode"
                 | "fontColor"
                 | "fontColor2"

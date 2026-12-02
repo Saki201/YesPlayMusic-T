@@ -50,11 +50,18 @@ export function getPlaylistDetail(id, noCache = false) {
     method: 'get',
     params,
   }).then(data => {
-    if (data.playlist) {
+    if (data?.playlist) {
+      // 接口可能返回 tracks: null / 缺 privileges，避免 map 崩溃导致整页空白
+      const tracks = Array.isArray(data.playlist.tracks)
+        ? data.playlist.tracks
+        : [];
       data.playlist.tracks = mapTrackPlayableStatus(
-        data.playlist.tracks,
-        data.privileges || []
+        tracks,
+        Array.isArray(data.privileges) ? data.privileges : []
       );
+      if (!Array.isArray(data.playlist.trackIds)) {
+        data.playlist.trackIds = tracks.map(t => ({ id: t.id }));
+      }
     }
     return data;
   });

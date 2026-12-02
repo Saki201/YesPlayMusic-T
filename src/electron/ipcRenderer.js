@@ -1,4 +1,5 @@
 import store from '@/store';
+import { authGetSession } from '@/api/lastfm';
 
 const player = store.state.player;
 
@@ -23,6 +24,11 @@ export function ipcRenderer(vueInstance) {
     if (store.state.showLyrics) {
       store.commit('toggleLyrics');
     }
+  });
+
+  // 任务栏缩略图悬停/激活：主进程 show 窗口后通知打开播放/歌词页
+  ipcRenderer.on('openLyrics', () => {
+    store.commit('setShowLyrics', true);
   });
 
   ipcRenderer.on('search', () => {
@@ -90,5 +96,37 @@ export function ipcRenderer(vueInstance) {
 
   ipcRenderer.on('setPosition', (event, position) => {
     player._howler.seek(position);
+  });
+
+  // 应用内桌面歌词快捷键分发（全局快捷键由 Rust 直接处理）
+  ipcRenderer.on('toggleOsdLyrics', () => {
+    ipcRenderer.send('osdToggle');
+  });
+  ipcRenderer.on('toggleOsdLock', () => {
+    ipcRenderer
+      .invoke('osdGetConfig')
+      .then(cfg => {
+        ipcRenderer.send('osdLock', !(cfg && cfg.locked));
+      })
+      .catch(() => {});
+  });
+
+  // Tauri 本地 127.0.0.1:27232/lastfm/callback 回调 token 自动完成授权
+  ipcRenderer.on('lastfm-callback', (event, token) => {
+    if (!token) return;
+    authGetSession(token)
+      .then(res => {
+        const session = res?.data?.session;
+        if (session && session.key) {
+          localStorage.setItem('lastfm', JSON.stringify(session));
+          store.commit('updateLastfm', session);
+          store.dispatch('showToast', `Last.fm 已连接：${session.name}`);
+        } else {
+          store.dispatch('showToast', 'Last.fm 授权失败，请重试');
+        }
+      })
+      .catch(() => {
+        store.dispatch('showToast', 'Last.fm 授权请求失败');
+      });
   });
 }

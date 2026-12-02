@@ -3,28 +3,29 @@
     <img :src="nextTrackCover" style="display: none" loading="lazy" />
     <img
       class="cover"
-      :src="track.album && track.album.picUrl | resizeImage(512)"
+      :src="$filters.resizeImage(track?.album?.picUrl, 360)"
       loading="lazy"
+      decoding="async"
       @click="goToAlbum"
     />
     <div class="right-part">
       <div class="info">
-        <div class="title">{{ track.name }}</div>
+        <div class="title">{{ track?.name }}</div>
         <div class="artist"><ArtistsInLine :artists="artists" /></div>
       </div>
       <div class="controls">
         <div class="buttons">
-          <button-icon title="不喜欢" @click.native="moveToFMTrash">
+          <button-icon title="不喜欢" @click="moveToFMTrash">
             <svg-icon id="thumbs-down" icon-class="thumbs-down" />
           </button-icon>
           <button-icon
             :title="$t(isPlaying ? 'player.pause' : 'player.play')"
             class="play"
-            @click.native="play"
+            @click="play"
           >
             <svg-icon :icon-class="isPlaying ? 'pause' : 'play'" />
           </button-icon>
-          <button-icon :title="$t('player.next')" @click.native="next">
+          <button-icon :title="$t('player.next')" @click="next">
             <svg-icon icon-class="next" />
           </button-icon>
         </div>
@@ -38,7 +39,8 @@
 import ButtonIcon from '@/components/ButtonIcon.vue';
 import ArtistsInLine from '@/components/ArtistsInLine.vue';
 import { mapState } from 'vuex';
-import * as Vibrant from 'node-vibrant/dist/vibrant.worker.min.js';
+import VibrantModule from 'node-vibrant/dist/vibrant.worker.min.js';
+const Vibrant = VibrantModule.default || VibrantModule;
 import Color from 'color';
 
 export default {
@@ -47,24 +49,24 @@ export default {
   data() {
     return {
       background: '',
+      lastColorCover: '',
     };
   },
   computed: {
     ...mapState(['player']),
     track() {
-      return this.player.personalFMTrack;
+      return this.player.personalFMTrack || {};
     },
     isPlaying() {
       return this.player.playing && this.player.isPersonalFM;
     },
     artists() {
-      return this.track.artists || this.track.ar || [];
+      return this.track?.artists || this.track?.ar || [];
     },
     nextTrackCover() {
-      return `${this.player._personalFMNextTrack?.album?.picUrl.replace(
-        'http://',
-        'https://'
-      )}?param=512y512`;
+      const picUrl = this.player._personalFMNextTrack?.album?.picUrl;
+      if (!picUrl) return '';
+      return `${picUrl.replace('http://', 'https://')}?param=512y512`;
     },
   },
   watch: {
@@ -84,7 +86,7 @@ export default {
       this.player.playNextFMTrack();
     },
     goToAlbum() {
-      if (this.track.album.id === 0) return;
+      if (!this.track?.album?.id) return;
       this.$router.push({ path: '/album/' + this.track.album.id });
     },
     moveToFMTrash() {
@@ -95,7 +97,9 @@ export default {
       const cover = `${this.player.personalFMTrack.album.picUrl.replace(
         'http://',
         'https://'
-      )}?param=512y512`;
+      )}?param=256y256`;
+      if (cover === this.lastColorCover) return;
+      this.lastColorCover = cover;
       Vibrant.from(cover, { colorCount: 1 })
         .getPalette()
         .then(palette => {

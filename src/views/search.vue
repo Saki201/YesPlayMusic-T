@@ -268,7 +268,7 @@ export default {
   top: 64px;
   right: 0;
   left: 0;
-  bottom: 64px;
+  bottom: 56px;
   font-size: 24px;
   color: var(--color-text);
   opacity: 0.38;

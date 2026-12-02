@@ -41,6 +41,19 @@ if (process.env.IS_TAURI) {
           context: args[2] ?? {},
         });
       }
+      if (channel === 'pick_local_music_dir' || channel === 'get_local_music') {
+        return tauri().core.invoke(channel);
+      }
+      if (channel === 'scan_local_music') {
+        return tauri().core.invoke('scan_local_music', {
+          dirs: args[0] || [],
+        });
+      }
+      if (channel === 'export_track') {
+        return tauri().core.invoke('export_track', {
+          req: args[0] || {},
+        });
+      }
       return tauri().core.invoke('ipc_send', { channel, args });
     },
 
@@ -52,8 +65,8 @@ if (process.env.IS_TAURI) {
         const args = Array.isArray(event.payload)
           ? event.payload
           : event.payload === null || event.payload === undefined
-          ? []
-          : [event.payload];
+            ? []
+            : [event.payload];
         callback({}, ...args);
       });
     },
@@ -72,12 +85,16 @@ if (process.env.IS_TAURI) {
     try {
       const el = document.getElementById('app');
       if (el && !el.childElementCount) {
-        el.innerHTML =
-          '<pre style="margin:0;padding:24px;min-height:100vh;box-sizing:border-box;' +
+        const pre = document.createElement('pre');
+        pre.style.cssText =
+          'margin:0;padding:24px;min-height:100vh;box-sizing:border-box;' +
           'font:13px/1.6 Consolas,monospace;color:#ffd0d0;background:#1e1e1e;' +
-          'white-space:pre-wrap;word-break:break-word">应用启动失败：\n\n' +
+          'white-space:pre-wrap;word-break:break-word';
+        pre.textContent =
+          '应用启动失败：\n\n' +
           String(msg).slice(0, 2000) +
-          '\n\n（详情见 %APPDATA%/com.qier222.yesplaymusic-t/error.log）</pre>';
+          '\n\n（详情见 %APPDATA%/com.qier222.yesplaymusic-t/error.log）';
+        el.appendChild(pre);
       }
     } catch (_) {
       /* #app 可能尚未就绪，静默忽略 */
@@ -152,12 +169,24 @@ if (process.env.IS_TAURI) {
     return e.key.toLowerCase() === (arrowMap[k] || k);
   };
 
+  let cachedSettingsRaw = null;
+  let cachedShortcuts = defaultShortcuts;
   const getShortcuts = () => {
+    const storeShortcuts =
+      window.yesplaymusic?.store?.state?.settings?.shortcuts;
+    if (Array.isArray(storeShortcuts) && storeShortcuts.length) {
+      return storeShortcuts;
+    }
     try {
-      const settings = JSON.parse(localStorage.getItem('settings')) || {};
-      return Array.isArray(settings.shortcuts) && settings.shortcuts.length
-        ? settings.shortcuts
-        : defaultShortcuts;
+      const raw = localStorage.getItem('settings');
+      if (raw === cachedSettingsRaw) return cachedShortcuts;
+      cachedSettingsRaw = raw;
+      const settings = JSON.parse(raw) || {};
+      cachedShortcuts =
+        Array.isArray(settings.shortcuts) && settings.shortcuts.length
+          ? settings.shortcuts
+          : defaultShortcuts;
+      return cachedShortcuts;
     } catch (e) {
       return defaultShortcuts;
     }
@@ -190,7 +219,8 @@ if (process.env.IS_TAURI) {
 
   // 向 Rust 端推送播放状态，供 127.0.0.1:27232/player 与桌面歌词使用
   // （对应 Electron 版 background.js 通过 executeJavaScript 拉取的逻辑）
-  // 500ms：桌面歌词逐字进度插值更稳，seek 漂移更小
+  // 500ms：桌面歌词逐字进度插值更稳，seek 漂移更小；暂停且状态未变时跳过冗余 IPC
+  let lastPushKey = '';
   setInterval(() => {
     const player = window.yesplaymusic?.player;
     if (!player) return;
@@ -198,19 +228,83 @@ if (process.env.IS_TAURI) {
       // store 里的 _progress 本身每秒才刷新一次，取 Howler 实时位置可少一拍
       // 延迟（桌面歌词与 /player 外部工具都受益）；playing 供桌面歌词插值判停
       const seek = player._howler?.seek();
+      const currentTrack = player._isPersonalFM
+        ? player._personalFMTrack
+        : player._currentTrack;
+      const progress = typeof seek === 'number' ? seek : player._progress;
+      const playing = player._playing === true;
+      const pushKey = `${currentTrack?.id ?? ''}|${playing ? 1 : 0}|${Math.round(
+        (progress || 0) * 10
+      )}`;
+      if (!playing && pushKey === lastPushKey) return;
+      lastPushKey = pushKey;
       tauri()
         ?.core.invoke('update_player_state', {
           state: {
-            currentTrack: player._isPersonalFM
-              ? player._personalFMTrack
-              : player._currentTrack,
-            progress: typeof seek === 'number' ? seek : player._progress,
-            playing: player._playing === true,
+            currentTrack,
+            progress,
+            playing,
           },
         })
         .catch(() => {});
+      // 任务栏封面：复用页面已加载的封面图，避免 Rust 侧再下 CDN（常被墙/超时）
+      pushTaskbarCover(currentTrack);
     } catch (e) {
       /* 播放器未就绪时静默忽略 */
     }
   }, 500);
+
+  // ---- 任务栏缩略图封面：前端取图 → base64 → Rust DWM ----
+  let lastCoverKey = '';
+  let coverPushing = false;
+  const normalizeCoverUrl = pic => {
+    if (!pic) return '';
+    const str = String(pic);
+    if (str.startsWith('/')) return str;
+    let base = str.split('?')[0];
+    if (base.startsWith('http://')) base = 'https://' + base.slice(7);
+    return base + '?param=256y256';
+  };
+  const pushTaskbarCover = track => {
+    const pic =
+      track?.al?.picUrl || track?.album?.picUrl || track?.al?.pic_str || '';
+    const url = normalizeCoverUrl(pic);
+    if (!url || url === lastCoverKey || coverPushing) return;
+    coverPushing = true;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        // 居中裁成方图
+        const sw = img.naturalWidth || img.width;
+        const sh = img.naturalHeight || img.height;
+        const side = Math.min(sw, sh);
+        const sx = (sw - side) / 2;
+        const sy = (sh - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        const b64 = dataUrl.split(',')[1] || '';
+        tauri()
+          ?.core.invoke('set_taskbar_cover', { url, dataBase64: b64 })
+          .then(() => {
+            lastCoverKey = url;
+          })
+          .catch(() => {})
+          .finally(() => {
+            coverPushing = false;
+          });
+      } catch (e) {
+        coverPushing = false;
+      }
+    };
+    img.onerror = () => {
+      coverPushing = false;
+    };
+    img.src = url;
+  };
 }

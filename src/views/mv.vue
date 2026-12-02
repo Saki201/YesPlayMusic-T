@@ -12,17 +12,17 @@
           -
           {{ mv.data.name }}
           <div class="buttons">
-            <button-icon class="button" @click.native="likeMV">
+            <button-icon class="button" @click="likeMV">
               <svg-icon v-if="mv.subed" icon-class="heart-solid"></svg-icon>
               <svg-icon v-else icon-class="heart"></svg-icon>
             </button-icon>
-            <button-icon class="button" @click.native="openMenu">
+            <button-icon class="button" @click="openMenu">
               <svg-icon icon-class="more"></svg-icon>
             </button-icon>
           </div>
         </div>
         <div class="info">
-          {{ mv.data.playCount | formatPlayCount }} Views ·
+          {{ $filters.formatPlayCount(mv.data.playCount) }} Views ·
           {{ mv.data.publishTime }}
         </div>
       </div>
@@ -49,6 +49,7 @@ import NProgress from 'nprogress';
 import locale from '@/locale';
 import '@/assets/css/plyr.css';
 import Plyr from 'plyr';
+import { markRaw } from 'vue';
 
 import ButtonIcon from '@/components/ButtonIcon.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
@@ -91,7 +92,7 @@ export default {
       },
     };
     if (this.$route.query.autoplay === 'true') videoOptions.autoplay = true;
-    this.player = new Plyr(this.$refs.videoPlayer, videoOptions);
+    this.player = markRaw(new Plyr(this.$refs.videoPlayer, videoOptions));
     this.player.volume = this.$store.state.player.volume;
     this.player.on('playing', () => {
       this.$store.state.player.pause();

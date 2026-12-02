@@ -1,6 +1,7 @@
 import store from '@/store';
 import request from '@/utils/request';
 import { mapTrackPlayableStatus } from '@/utils/common';
+import { LEVEL_TO_BR, resolveQualityLevel } from '@/utils/audioFormat';
 import {
   cacheTrackDetail,
   getTrackDetailFromCache,
@@ -10,23 +11,46 @@ import {
 
 /**
  * 获取音乐 url
- * 说明 : 使用歌单详情接口后 , 能得到的音乐的 id, 但不能得到的音乐 url, 调用此接口, 传入的音乐 id( 可多个 , 用逗号隔开 ), 可以获取对应的音乐的 url,
+ * 优先请求 /api/song/url/v1（按 standard / higher / exhigh / lossless / hires 标准 level），
+ * 若接口异常或未返回有效播放链接，再回退旧接口 /song/url。
  * !!!未登录状态返回试听片段(返回字段包含被截取的正常歌曲的开始时间和结束时间)
- * @param {string} id - 音乐的 id，例如 id=405998841,33894312
+ * @param {string|number} id - 音乐的 id，例如 id=405998841,33894312
+ * @param {string|number|null} [levelOverride] - 可选覆盖音质/level（用于降级重试）
  */
-export function getMP3(id) {
-  const getBr = () => {
-    // 当返回的 quality >= 400000时，就会优先返回 hi-res
-    const quality = store.state.settings?.musicQuality ?? '320000';
-    return quality === 'flac' ? '350000' : quality;
-  };
+export async function getMP3(id, levelOverride = null) {
+  const level = resolveQualityLevel(
+    levelOverride ?? store.state.settings?.musicQuality ?? '320000'
+  );
+  const fallbackBr = LEVEL_TO_BR[level] || '320000';
+
+  try {
+    const res = await request({
+      url: '/song/url/v1',
+      method: 'get',
+      params: {
+        id,
+        level,
+      },
+    });
+    if (
+      Array.isArray(res?.data) &&
+      res.data.some(item => item && typeof item.url === 'string' && item.url)
+    ) {
+      return res;
+    }
+  } catch (err) {
+    console.warn(
+      `[track.js] /song/url/v1 请求失败(level=${level})，回退旧 /song/url`,
+      err
+    );
+  }
 
   return request({
     url: '/song/url',
     method: 'get',
     params: {
       id,
-      br: getBr(),
+      br: fallbackBr,
     },
   });
 }
@@ -53,7 +77,10 @@ export function getTrackDetail(ids) {
       return data;
     });
   };
-  fetchLatest();
+  // 复用同一次刷新请求，避免缓存未命中时发双倍请求；
+  // 后台刷新分支显式吞掉异常，避免触发全局 unhandledrejection 写 error.log
+  const latestPromise = fetchLatest();
+  latestPromise.catch(() => {});
 
   let idsInArray = [String(ids)];
   if (typeof ids === 'string') {
@@ -64,7 +91,7 @@ export function getTrackDetail(ids) {
     if (result) {
       result.songs = mapTrackPlayableStatus(result.songs, result.privileges);
     }
-    return result ?? fetchLatest();
+    return result ?? latestPromise;
   });
 }
 
@@ -76,21 +103,45 @@ export function getTrackDetail(ids) {
 export function getLyric(id) {
   const fetchLatest = () => {
     return request({
-      url: '/lyric',
+      url: '/lyric/new',
       method: 'get',
       params: {
         id,
       },
-    }).then(result => {
-      cacheLyric(id, result);
-      return result;
-    });
+    })
+      .then(result => {
+        const hasLyric =
+          result?.yrc?.lyric || result?.lrc?.lyric || result?.tlyric?.lyric;
+        if (hasLyric) {
+          cacheLyric(id, result);
+          return result;
+        }
+        return request({
+          url: '/lyric',
+          method: 'get',
+          params: { id },
+        }).then(fallback => {
+          cacheLyric(id, fallback);
+          return fallback;
+        });
+      })
+      .catch(() =>
+        request({
+          url: '/lyric',
+          method: 'get',
+          params: { id },
+        }).then(fallback => {
+          cacheLyric(id, fallback);
+          return fallback;
+        })
+      );
   };
 
-  fetchLatest();
+  const latestPromise = fetchLatest();
+  latestPromise.catch(() => {});
 
   return getLyricFromCache(id).then(result => {
-    return result ?? fetchLatest();
+    return result ?? latestPromise;
   });
 }
 

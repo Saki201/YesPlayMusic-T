@@ -44,4 +44,16 @@ export default [
     shortcut: 'CommandOrControl+M',
     globalShortcut: 'Alt+CommandOrControl+M',
   },
+  {
+    id: 'toggleOsdLyrics',
+    name: '开关桌面歌词',
+    shortcut: 'CommandOrControl+Shift+D',
+    globalShortcut: 'Alt+CommandOrControl+D',
+  },
+  {
+    id: 'toggleOsdLock',
+    name: '锁定/解锁桌面歌词',
+    shortcut: 'CommandOrControl+Shift+K',
+    globalShortcut: 'Alt+CommandOrControl+K',
+  },
 ];

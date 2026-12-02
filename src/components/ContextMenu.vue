@@ -1,17 +1,19 @@
 <template>
-  <div ref="contextMenu" class="context-menu">
-    <div
-      v-if="showMenu"
-      ref="menu"
-      class="menu"
-      tabindex="-1"
-      :style="{ top: top, left: left }"
-      @blur="closeMenu"
-      @click="closeMenu"
-    >
-      <slot></slot>
+  <Teleport to="body">
+    <div ref="contextMenu" class="context-menu">
+      <div
+        v-if="showMenu"
+        ref="menu"
+        class="menu"
+        tabindex="-1"
+        :style="{ top: top, left: left }"
+        @blur="closeMenu"
+        @click="closeMenu"
+      >
+        <slot></slot>
+      </div>
     </div>
-  </div>
+  </Teleport>
 </template>
 
 <script>
@@ -31,12 +33,14 @@ export default {
   },
   methods: {
     setMenu(top, left) {
-      let heightOffset = this.player.enabled ? 64 : 0;
+      let heightOffset = this.player.enabled ? 56 : 0;
       let largestHeight =
         window.innerHeight - this.$refs.menu.offsetHeight - heightOffset;
       let largestWidth = window.innerWidth - this.$refs.menu.offsetWidth - 25;
       if (top > largestHeight) top = largestHeight;
       if (left > largestWidth) left = largestWidth;
+      if (top < 8) top = 8;
+      if (left < 8) left = 8;
       this.top = top + 'px';
       this.left = left + 'px';
     },
@@ -66,8 +70,10 @@ export default {
 
 <style lang="scss" scoped>
 .context-menu {
-  width: 100%;
-  height: 100%;
+  position: fixed;
+  width: 0;
+  height: 0;
+  z-index: 2000;
   user-select: none;
 }
 
@@ -85,7 +91,9 @@ export default {
   padding: 6px;
   z-index: 1000;
   -webkit-app-region: no-drag;
-  transition: background 125ms ease-out, opacity 125ms ease-out,
+  transition:
+    background 125ms ease-out,
+    opacity 125ms ease-out,
     transform 125ms ease-out;
 
   &:focus {
@@ -100,7 +108,7 @@ export default {
     border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 0 6px rgba(255, 255, 255, 0.08);
   }
-  .menu .item:hover {
+  .menu :deep(.item:hover) {
     color: var(--color-text);
   }
 }
@@ -111,7 +119,7 @@ export default {
   }
 }
 
-.menu .item {
+.menu :deep(.item) {
   font-weight: 600;
   font-size: 14px;
   padding: 10px 14px;
@@ -123,7 +131,9 @@ export default {
   &:hover {
     color: var(--color-primary);
     background: var(--color-primary-bg-for-transparent);
-    transition: opacity 125ms ease-out, transform 125ms ease-out;
+    transition:
+      opacity 125ms ease-out,
+      transform 125ms ease-out;
   }
   &:active {
     opacity: 0.75;
@@ -137,7 +147,7 @@ export default {
   }
 }
 
-hr {
+.menu :deep(hr) {
   margin: 4px 10px;
   background: rgba(128, 128, 128, 0.18);
   height: 1px;
@@ -145,7 +155,7 @@ hr {
   border: none;
 }
 
-.item-info {
+.menu :deep(.item-info) {
   padding: 10px 10px;
   display: flex;
   align-items: center;

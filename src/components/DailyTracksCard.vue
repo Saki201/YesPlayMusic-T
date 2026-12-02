@@ -1,6 +1,10 @@
 <template>
-  <div class="daily-recommend-card" @click="goToDailyTracks">
-    <img :src="coverUrl" loading="lazy" />
+  <div
+    class="daily-recommend-card"
+    :class="{ 'is-paused': !active }"
+    @click="goToDailyTracks"
+  >
+    <img :src="coverUrl" loading="lazy" decoding="async" />
     <div class="container">
       <div class="title-box">
         <div class="title">
@@ -32,6 +36,9 @@ const defaultCovers = [
 
 export default {
   name: 'DailyTracksCard',
+  props: {
+    active: { type: Boolean, default: true },
+  },
   data() {
     return { useAnimation: false };
   },
@@ -40,7 +47,7 @@ export default {
     coverUrl() {
       return `${
         this.dailyTracks[0]?.al.picUrl || sample(defaultCovers)
-      }?param=1024y1024`;
+      }?param=512y512`;
     },
   },
   created() {
@@ -94,6 +101,7 @@ img {
   width: 100%;
   animation: move 38s infinite;
   animation-direction: alternate;
+  will-change: transform;
   z-index: -1;
 }
 
@@ -129,14 +137,17 @@ img {
   }
 }
 
+.daily-recommend-card.is-paused img {
+  animation-play-state: paused;
+}
+
 .play-button {
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: white;
   position: absolute;
   right: 1.6rem;
   bottom: 1.4rem;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.24);
   border-radius: 50%;
   margin-bottom: 2px;
   display: flex;
