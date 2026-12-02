@@ -29,9 +29,25 @@ const LOCAL_RANGE_CHUNK: u64 = 2 * 1024 * 1024;
 
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static NCM_CLIENT: OnceLock<ncm_api_rs::ApiClient> = OnceLock::new();
+static AUDIO_PROXY_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+const AUDIO_PROXY_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 fn ncm_client() -> &'static ncm_api_rs::ApiClient {
     NCM_CLIENT.get_or_init(|| ncm_api_rs::create_client(None))
+}
+
+fn audio_proxy_client() -> &'static reqwest::Client {
+    AUDIO_PROXY_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(AUDIO_PROXY_UA)
+            .pool_max_idle_per_host(2)
+            .pool_idle_timeout(std::time::Duration::from_secs(15))
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .expect("audio proxy reqwest client build")
+    })
 }
 
 /// 发布时嵌入 beforeBuildCommand 生成的 dist，开发页面由 Vue 开发服务器提供。
@@ -365,15 +381,16 @@ async fn local_audio_handler(
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-/// 本地音频内嵌封面图
+/// 本地音频内嵌封面图（按需从音频文件提取，避免在宿主内存常驻全部本地歌曲封面字节）
 async fn local_cover_handler(Query(q): Query<LocalIdQuery>) -> impl IntoResponse {
-    let Some(id) = q.id.as_deref() else {
+    let Some(id) = q.id.filter(|s| !s.is_empty()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let Some(entry) = crate::local_music::get_entry(id) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Some((bytes, mime)) = entry.cover else {
+    let cover = tauri::async_runtime::spawn_blocking(move || crate::local_music::read_cover(&id))
+        .await
+        .ok()
+        .flatten();
+    let Some((bytes, mime)) = cover else {
         return StatusCode::NOT_FOUND.into_response();
     };
     (
@@ -433,16 +450,7 @@ async fn audio_proxy_handler(
         return (StatusCode::FORBIDDEN, "forbidden host").into_response();
     }
 
-    const AUDIO_PROXY_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-
-    let Ok(client) = reqwest::Client::builder()
-        .user_agent(AUDIO_PROXY_UA)
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-    else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-
+    let client = audio_proxy_client();
     let host_lower = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
     let mut req = client.get(parsed);
     if host_lower.ends_with("bilivideo.com") || host_lower.ends_with("hdslb.com") {

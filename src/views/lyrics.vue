@@ -288,6 +288,8 @@
           ref="lyricsContainer"
           class="lyrics-container"
           :style="lyricFontSize"
+          @wheel.passive="onUserLyricScroll"
+          @touchmove.passive="onUserLyricScroll"
         >
           <div id="line-1" class="line"></div>
           <div
@@ -356,6 +358,17 @@
             >
           </ContextMenu>
         </div>
+      </transition>
+      <transition name="back-pill-fade">
+        <button
+          v-show="isUserScrollingLyrics && !noLyric && rightPanel === 'lyrics'"
+          class="back-to-current-btn"
+          aria-label="回到当前歌词"
+          title="回到当前歌词"
+          @click="resumeAutoScroll"
+        >
+          <svg-icon icon-class="arrow-up" />
+        </button>
       </transition>
       <transition name="slide-fade">
         <div v-show="rightPanel === 'comments'" class="comments-container">
@@ -499,6 +512,8 @@ import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
 import locale from '@/locale';
 
+const USER_SCROLL_RESUME_MS = 4500;
+
 export default {
   name: 'Lyrics',
   components: {
@@ -515,6 +530,8 @@ export default {
       romalyric: [],
       lyricType: 'translation', // or 'romaPronunciation'
       highlightLyricIndex: -1,
+      isUserScrollingLyrics: false,
+      userScrollTimer: null,
       minimize: true,
       background: '',
       bgLayerA: '',
@@ -712,6 +729,7 @@ export default {
       }
       // 切歌时重置评论（乐观更新会让 currentTrack 对象替换两次，按 id 去重）
       if (newVal?.id !== oldVal?.id) {
+        this.clearUserScrollPause();
         this.resetComments();
         if (this.showLyrics && this.rightPanel === 'comments') {
           this.loadComments();
@@ -719,6 +737,7 @@ export default {
       }
     },
     showLyrics(show) {
+      this.clearUserScrollPause();
       if (show) {
         this.initDate();
         this.setLyricsInterval();
@@ -752,6 +771,7 @@ export default {
     }
   },
   beforeUnmount: function () {
+    this.clearUserScrollPause();
     this.commentRequest = null;
     if (this.timer) {
       clearInterval(this.timer);
@@ -867,17 +887,48 @@ export default {
     toggleComments() {
       this.rightPanel = this.rightPanel === 'comments' ? 'lyrics' : 'comments';
       if (this.rightPanel === 'comments') {
+        this.clearUserScrollPause();
         if (!this.comments.length && !this.commentsLoading) {
           this.loadComments();
         }
       } else {
         // 从评论页切回歌词页时立刻对齐并滚动到当前高亮句，无需等待唱到下一句
+        this.clearUserScrollPause();
         this.$nextTick(() => {
           requestAnimationFrame(() => {
             this.syncHighlightAndScroll('auto');
           });
         });
       }
+    },
+    clearUserScrollPause() {
+      if (this.userScrollTimer) {
+        clearTimeout(this.userScrollTimer);
+        this.userScrollTimer = null;
+      }
+      this.isUserScrollingLyrics = false;
+    },
+    onUserLyricScroll() {
+      if (this.noLyric || this.rightPanel !== 'lyrics') return;
+      this.isUserScrollingLyrics = true;
+      if (this.userScrollTimer) {
+        clearTimeout(this.userScrollTimer);
+      }
+      this.userScrollTimer = setTimeout(() => {
+        this.userScrollTimer = null;
+        this.isUserScrollingLyrics = false;
+        if (
+          this.showLyrics &&
+          this.rightPanel === 'lyrics' &&
+          this.player.playing === true
+        ) {
+          this.scrollToCurrentLyric('smooth');
+        }
+      }, USER_SCROLL_RESUME_MS);
+    },
+    resumeAutoScroll() {
+      this.clearUserScrollPause();
+      this.syncHighlightAndScroll('smooth');
     },
     onLyricsPanelEnter() {
       requestAnimationFrame(() => {
@@ -1169,7 +1220,11 @@ export default {
         }
       });
       if (window.getSelection().toString().length === 0 && !jumpFlag) {
+        this.clearUserScrollPause();
         this.player.seek(value);
+        this.$nextTick(() => {
+          this.syncHighlightAndScroll('smooth');
+        });
       }
       if (startPlay === true) {
         this.player.play();
@@ -1208,10 +1263,12 @@ export default {
         const nextIdx = this.computeCurrentLyricIndex(progress);
         if (nextIdx !== oldHighlightLyricIndex || force) {
           this.highlightLyricIndex = nextIdx;
-          const scrollBehavior = force ? 'auto' : 'smooth';
-          requestAnimationFrame(() => {
-            this.scrollToCurrentLyric(scrollBehavior);
-          });
+          if (force || !this.isUserScrollingLyrics) {
+            const scrollBehavior = force ? 'auto' : 'smooth';
+            requestAnimationFrame(() => {
+              this.scrollToCurrentLyric(scrollBehavior);
+            });
+          }
         }
         const nextLineHasYrc = Boolean(this.lyric[nextIdx]?.words?.length);
         if (
@@ -1584,11 +1641,50 @@ export default {
 }
 
 .right-side {
+  position: relative;
   flex: 1;
   font-weight: 600;
   color: var(--color-text);
   margin-right: 24px;
   z-index: 0;
+
+  .back-to-current-btn {
+    position: absolute;
+    right: 0;
+    bottom: 24px;
+    z-index: 10;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 0.75rem;
+    background: var(--color-secondary-bg-for-transparent);
+    color: var(--color-text);
+    cursor: pointer;
+    opacity: 0.45;
+    -webkit-app-region: no-drag;
+    transition:
+      opacity 0.2s,
+      transform 0.2s,
+      background-color 0.2s;
+
+    .svg-icon {
+      color: var(--color-text);
+      height: 20px;
+      width: 20px;
+    }
+
+    &:hover {
+      opacity: 0.88;
+      background: var(--color-secondary-bg-for-transparent);
+    }
+
+    &:active {
+      transform: scale(0.94);
+    }
+  }
 
   .lyrics-container {
     height: 100%;
@@ -1911,5 +2007,18 @@ export default {
 .slide-fade-leave-to {
   transform: translateX(27vh);
   opacity: 0;
+}
+
+.back-pill-fade-enter-active,
+.back-pill-fade-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.back-pill-fade-enter-from,
+.back-pill-fade-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
 }
 </style>

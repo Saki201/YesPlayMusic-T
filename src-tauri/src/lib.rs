@@ -13,6 +13,7 @@ mod unm;
 mod update;
 
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{Emitter, Manager};
 
 /// 全部 WebView 共用的浏览器启动参数。
@@ -20,10 +21,11 @@ use tauri::{Emitter, Manager};
 /// 参数若与首个不一致，环境初始化会失败（桌面歌词窗口复用，见 osd::open）。
 pub struct BrowserArgs(pub Option<String>);
 
-/// WebView2 轻量精简参数：关闭翻译/智能筛选/投屏/自动填充/BFCache 等音乐播放器无关特性，
-/// 合并同源渲染进程（主窗口 + 桌面歌词共用单渲染器），并给 V8 老生代堆设软上限促发早回收。
+/// WebView2 轻量精简参数：关闭翻译/智能筛选/投屏/自动填充/BFCache/实时字幕等播放器无关特性，
+/// 合并同源渲染进程（主窗口 + 桌面歌词共用单渲染器），限制磁盘与媒体缓存体积，
+/// 并通过 V8 堆软上限与省内存优化促发早回收。
 const BASE_WEBVIEW_ARGS: &str = "\
---disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication,BackForwardCache \
+--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication,BackForwardCache,LiveCaption,msEdgeAccountConsistency \
 --disable-background-networking \
 --disable-component-update \
 --disable-domain-reliability \
@@ -32,7 +34,28 @@ const BASE_WEBVIEW_ARGS: &str = "\
 --disable-spell-checking \
 --process-per-site \
 --renderer-process-limit=1 \
---js-flags=--max-old-space-size=192";
+--disk-cache-size=33554432 \
+--media-cache-size=16777216 \
+--js-flags=\"--max-old-space-size=128 --optimize-for-size\"";
+
+static FOCUS_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// 整理 Rust 宿主进程默认堆并修剪冷工作集，释放启动期/临时页的常驻私有工作集（不丢数据）。
+#[cfg(target_os = "windows")]
+pub fn trim_host_memory() {
+    use windows::Win32::System::Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS};
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+
+    unsafe {
+        if let Ok(heap) = GetProcessHeap() {
+            let _ = HeapCompact(heap, HEAP_FLAGS(0));
+        }
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn trim_host_memory() {}
 
 fn build_browser_args(proxy: &str) -> String {
     if proxy.is_empty() {
@@ -69,6 +92,19 @@ pub fn set_webview_memory_low(win: &tauri::WebviewWindow, low: bool) {
 pub fn set_webview_memory_low(_win: &tauri::WebviewWindow, _low: bool) {}
 
 pub fn run() {
+    // 限制 Tokio 异步工作线程数量：单机桌面播放器仅处理少量本地/API 异步 I/O，
+    // 在 16~32 核处理器上避免默认按核心数创建几十个空转线程与对应堆桶。
+    let _slim_rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(6)
+        .thread_keep_alive(std::time::Duration::from_secs(15))
+        .enable_all()
+        .build()
+        .ok();
+    if let Some(rt) = &_slim_rt {
+        tauri::async_runtime::set(rt.handle().clone());
+    }
+
     tauri::Builder::default()
         // 单实例：再次启动时唤起已有窗口（对应 Electron requestSingleInstanceLock + second-instance）
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -155,12 +191,13 @@ pub fn run() {
             let win = builder.build()?;
 
             // 最大化状态变化时通知前端（Win32Titlebar 切换最大化/还原图标）
-            // 最小化时切 LOW 内存目标，重新聚焦时恢复 NORMAL
+            // 最小化或长时间失焦时切 LOW 内存目标并修剪宿主冷页，重新聚焦时立刻恢复 NORMAL
             let w = win.clone();
             win.on_window_event(move |event| match event {
                 tauri::WindowEvent::Resized(_) => {
                     if w.is_minimized().unwrap_or(false) {
                         set_webview_memory_low(&w, true);
+                        trim_host_memory();
                     }
                     let _ = w.emit(
                         "isMaximized",
@@ -168,7 +205,22 @@ pub fn run() {
                     );
                 }
                 tauri::WindowEvent::Focused(true) => {
+                    FOCUS_GEN.fetch_add(1, Ordering::Relaxed);
                     set_webview_memory_low(&w, false);
+                }
+                tauri::WindowEvent::Focused(false) => {
+                    let gen = FOCUS_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+                    let w_bg = w.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                        if FOCUS_GEN.load(Ordering::Relaxed) != gen {
+                            return;
+                        }
+                        if !w_bg.is_focused().unwrap_or(true) {
+                            set_webview_memory_low(&w_bg, true);
+                            trim_host_memory();
+                        }
+                    });
                 }
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     // Alt+F4 / 系统关闭请求，与标题栏关闭按钮走同一逻辑
@@ -178,6 +230,19 @@ pub fn run() {
                     }
                 }
                 _ => {}
+            });
+
+            // 启动稳定后做一次冷工作集修剪，随后每 3 分钟温和整理一次宿主冷页
+            tauri::async_runtime::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+                trim_host_memory();
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(180));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                ticker.tick().await;
+                loop {
+                    ticker.tick().await;
+                    trim_host_memory();
+                }
             });
 
             // 任务栏缩略图工具栏（上一首/播放暂停/下一首）+ 封面图标 + 进度条 + Win11 圆角/Snap Layouts
@@ -239,7 +304,10 @@ mod tests {
         assert_eq!(base, BASE_WEBVIEW_ARGS);
         assert!(base.contains("--process-per-site"));
         assert!(base.contains("--renderer-process-limit=1"));
-        assert!(base.contains("--js-flags=--max-old-space-size=192"));
+        assert!(base.contains("--disk-cache-size=33554432"));
+        assert!(base.contains("--media-cache-size=16777216"));
+        assert!(base.contains("--max-old-space-size=128"));
+        assert!(base.contains("--optimize-for-size"));
 
         let with_proxy = build_browser_args("http://127.0.0.1:7890");
         assert!(with_proxy.starts_with(BASE_WEBVIEW_ARGS));

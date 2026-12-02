@@ -3,7 +3,7 @@
     <h1>
       <img
         class="avatar"
-        :src="$filters.resizeImage(data.user.avatarUrl)"
+        :src="$filters.resizeImage(data.user.avatarUrl, 128)"
         loading="lazy"
       />{{ data.user.nickname }}{{ $t('library.sLibrary') }}
     </h1>

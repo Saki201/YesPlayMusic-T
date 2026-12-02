@@ -126,6 +126,8 @@ fn now_secs() -> i64 {
 fn default_http_client() -> &'static reqwest::Client {
     HTTP_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
+            .pool_max_idle_per_host(1)
+            .pool_idle_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(15))
             .build()
             .expect("failed to build NCBL HTTP client")

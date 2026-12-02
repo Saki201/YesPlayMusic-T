@@ -20,11 +20,16 @@ pub fn check(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let current = app.package_info().version.clone();
 
-        let Ok(resp) = reqwest::Client::new()
+        let Ok(client) = reqwest::Client::builder()
+            .pool_max_idle_per_host(0)
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+        else {
+            return;
+        };
+        let Ok(resp) = client
             .get(LATEST_API)
             .header("User-Agent", "YesPlayMusic-T")
-            // GitHub 不可达时避免任务无限挂起
-            .timeout(std::time::Duration::from_secs(15))
             .send()
             .await
         else {

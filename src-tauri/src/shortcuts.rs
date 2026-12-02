@@ -120,7 +120,10 @@ fn dispatch(app: &AppHandle, id: &str) {
         "minimize" => {
             if win.is_visible().unwrap_or(false) {
                 let _ = win.hide();
+                crate::set_webview_memory_low(&win, true);
+                crate::trim_host_memory();
             } else {
+                crate::set_webview_memory_low(&win, false);
                 let _ = win.show();
                 let _ = win.set_focus();
             }

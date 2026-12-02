@@ -73,6 +73,7 @@ pub fn handle_close(app: &AppHandle) -> bool {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.hide();
                 crate::set_webview_memory_low(&win, true);
+                crate::trim_host_memory();
             }
             true
         }
@@ -90,6 +91,7 @@ pub fn handle_close(app: &AppHandle) -> bool {
                         if let Some(win) = app2.get_webview_window("main") {
                             let _ = win.hide();
                             crate::set_webview_memory_low(&win, true);
+                            crate::trim_host_memory();
                         }
                     } else {
                         app2.exit(0);
@@ -112,6 +114,7 @@ pub async fn ipc_send(
         "minimize" => {
             let _ = window.minimize();
             crate::set_webview_memory_low(&window, true);
+            crate::trim_host_memory();
         }
         "maximizeOrUnmaximize" => {
             let maximized = window.is_maximized().unwrap_or(false);

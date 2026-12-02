@@ -254,6 +254,13 @@ export default {
         this.fetchMissingTracks().then(() => {
           this.$nextTick(() => this.scrollToCurrent());
         });
+      } else {
+        this.cleanupPointerDrag();
+        // 关闭抽屉时裁剪大队列缓存，避免数百首歌曲元数据持续常驻 Vue 响应式代理
+        if (Object.keys(this.trackCache).length > 120) {
+          this.trackCache = {};
+          this.visibleEnd = PAGE_SIZE;
+        }
       }
     },
     'player.list'() {

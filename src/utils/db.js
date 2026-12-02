@@ -119,6 +119,7 @@ export function cacheTrackSource(
       await db.trackSources.put({
         id: trackInfo.id,
         source: typedBlob,
+        size: typedBlob.size,
         bitRate,
         from,
         mime,
@@ -151,6 +152,25 @@ export function getTrackSource(id) {
     );
     return track;
   });
+}
+
+/** 将旧版以 ArrayBuffer 存放的缓存懒迁移为磁盘托管 Blob，避免后续播放再次拉爆 JS 堆 */
+export function migrateTrackSourceToBlob(
+  record,
+  typedBlob,
+  mime = '',
+  ext = ''
+) {
+  if (!record || !(typedBlob instanceof Blob)) return Promise.resolve();
+  return db.trackSources
+    .put({
+      ...record,
+      source: typedBlob,
+      size: typedBlob.size,
+      mime: mime || record.mime || typedBlob.type || '',
+      ext: ext || record.ext || '',
+    })
+    .catch(() => {});
 }
 
 /** 删除指定歌曲的音源缓存（切换音质时使用，避免命中旧音质缓存） */
@@ -221,7 +241,7 @@ export function countDBSize() {
   const trackSizes = [];
   return db.trackSources
     .each(track => {
-      trackSizes.push(getSourceByteSize(track.source));
+      trackSizes.push(track.size ?? getSourceByteSize(track.source));
     })
     .then(() => {
       const res = {

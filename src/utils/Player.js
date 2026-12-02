@@ -16,6 +16,7 @@ import {
   cacheTrackSource,
   getTrackSource,
   deleteTrackSource,
+  migrateTrackSourceToBlob,
 } from '@/utils/db';
 import { isCreateMpris, isCreateTray } from '@/utils/platform';
 import { Howl, Howler } from 'howler';
@@ -1130,6 +1131,15 @@ export default class {
       this._currentPlayContext.sourceType = 'cache';
       this._currentPlayContext.actualLevel = t.level || '';
       this._currentPlayContext.ext = ext;
+    }
+    // 命中旧版 ArrayBuffer 缓存时懒迁移回磁盘 Blob，后续播放不再占用渲染进程 JS 堆
+    if (typeof Blob !== 'undefined' && !(t.source instanceof Blob)) {
+      const migratedBlob = new Blob(
+        [t.source],
+        mime ? { type: mime } : undefined
+      );
+      migrateTrackSourceToBlob(t, migratedBlob, mime, ext);
+      return this._getAudioSourceBlobURL(migratedBlob, mime);
     }
     return this._getAudioSourceBlobURL(t.source, mime);
   }

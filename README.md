@@ -8,7 +8,7 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ## 项目状态
 
-- **当前版本**：`v1.2.5`
+- **当前版本**：`v1.2.6`
 - **桌面端主线**：Tauri 2 + Rust（axum + `ncm-api-rs`）+ WebView2
 - **前端主线**：Vue 3.5 + Vite 6 + Vuex 4 + Vue Router 4 + Vue I18n 9
 - **包管理器**：pnpm（Node.js >= 18）
@@ -37,7 +37,7 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 ### Windows 原生集成与性能
 
 - **Windows 原生能力**：自绘无边框标题栏、Win11 云母（Mica）/ 亚克力（Acrylic）背景材质（已消除原生幽灵标题栏按钮重影）、Windows SMTC 媒体中心集成、任务栏缩略图切歌按钮与实时播放进度条、系统托盘与全局快捷键、Discord Rich Presence
-- **流畅度与内存瘦身**：同源单渲染进程合并（主窗口与桌面歌词共用渲染器）、WebView2 官方 `SetMemoryUsageTargetLevel(LOW)` 后台/托盘动态回收、磁盘托管 IndexedDB `Blob` 零堆拷贝缓存、歌词页懒挂载与收起自动释放 GPU 模糊层；「首页 / 发现 / 音乐库」三层独立预热面板实现零卡顿快切；`Cargo.toml` 启用多线程 `lto = "thin"`
+- **流畅度与内存瘦身**：Rust 宿主限制 Tokio 工作线程、全局复用音频代理 HTTP 连接池、按需读取本地歌曲封面并在后台/空闲期执行 Win32 堆整理与冷工作集修剪；WebView2 同源单渲染进程合并、V8 省内存模式与磁盘/媒体缓存限额、官方 `SetMemoryUsageTargetLevel(LOW)` 后台动态回收、磁盘托管 IndexedDB `Blob` 零堆拷贝缓存（自动懒迁移旧 `ArrayBuffer` 缓存）；「首页 / 发现 / 音乐库」前台三页保持 0ms 秒切（移除非活跃页常驻 GPU 合成层，仅长时间隐藏至托盘后按需释放闲置页）；`Cargo.toml` 启用多线程 `lto = "thin"`
 - **本地状态接口**：`127.0.0.1:27232/player` 对外提供当前播放状态 JSON
 
 ## 架构概览

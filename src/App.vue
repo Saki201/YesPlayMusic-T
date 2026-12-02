@@ -50,7 +50,7 @@
         @scroll="handleScroll"
       >
         <router-view v-slot="{ Component, route }">
-          <keep-alive :include="keepAliveComponents" :max="2">
+          <keep-alive :include="keepAliveComponents" :max="1">
             <component
               :is="isPrimaryRoute ? null : Component"
               :key="route.meta.keepAlive ? route.name : route.fullPath"
@@ -114,6 +114,7 @@ export default {
       },
       keepAliveComponents: ['Artist', 'ArtistMV', 'Next', 'Search', 'Login'],
       lyricsMounted: false,
+      hiddenTrimTimer: null,
     };
   },
   computed: {
@@ -172,12 +173,43 @@ export default {
   created() {
     if (this.isElectron) ipcRenderer(this);
     window.addEventListener('keydown', this.handleKeydown);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.fetchData();
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.handleKeydown);
+    document.removeEventListener(
+      'visibilitychange',
+      this.handleVisibilityChange
+    );
+    if (this.hiddenTrimTimer) {
+      clearTimeout(this.hiddenTrimTimer);
+      this.hiddenTrimTimer = null;
+    }
   },
   methods: {
+    handleVisibilityChange() {
+      if (this.hiddenTrimTimer) {
+        clearTimeout(this.hiddenTrimTimer);
+        this.hiddenTrimTimer = null;
+      }
+      if (!document.hidden) return;
+      // 窗口最小化/隐藏至托盘满 3 分钟后，释放未展示的非活跃主标签页与已收起的歌词页 DOM，
+      // 前台浏览期间三页仍保持 0ms 秒切不受影响
+      this.hiddenTrimTimer = setTimeout(() => {
+        this.hiddenTrimTimer = null;
+        if (!document.hidden) return;
+        const active = this.$route?.name;
+        for (const tab of ['home', 'explore', 'library']) {
+          if (tab !== active) {
+            this.visitedTabs[tab] = false;
+          }
+        }
+        if (!this.showLyrics) {
+          this.lyricsMounted = false;
+        }
+      }, 180000);
+    },
     handleKeydown(e) {
       if (e.code === 'Space') {
         if (e.target.tagName === 'INPUT') return false;
@@ -238,18 +270,18 @@ main.main-stage {
   box-sizing: border-box;
   scrollbar-width: none; // firefox
   contain: strict;
-  transform: translateZ(0);
-  will-change: opacity;
   &::-webkit-scrollbar {
     width: 0px;
   }
   &.is-active {
     opacity: 1;
+    visibility: visible;
     z-index: 2;
     pointer-events: auto;
   }
   &.is-inactive {
     opacity: 0;
+    visibility: hidden;
     z-index: 0;
     pointer-events: none;
   }

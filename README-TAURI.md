@@ -37,7 +37,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 关键文件：
 
-- `src-tauri/src/lib.rs` —— 应用入口：WebView2 精简启动参数、单渲染进程合并、`SetMemoryUsageTargetLevel(LOW)` 动态回收、窗口、插件、托盘、快捷键、更新检查
+- `src-tauri/src/lib.rs` —— 应用入口：Tokio 精简工作线程池、Win32 堆整理与冷工作集修剪、WebView2 精简启动参数、单渲染进程合并、`SetMemoryUsageTargetLevel(LOW)` 动态回收、窗口、插件、托盘、快捷键、更新检查
 - `src-tauri/src/server.rs` —— 本地 27232 服务（静态资源、`/api`、`/scrobble-eapi`、`/local/audio`、`/local/cover`、`/audio-proxy`、`/lastfm/callback`、`/player`）
 - `src-tauri/src/ncbl.rs` —— 纯 Rust NCBL v3 加密日志上传（ChaCha20 + 256-bit RSA KeyWrap + Zstd 帧，`_plv` / `_pld` 真实播放时长同步）
 - `src-tauri/src/ipc.rs` —— 前端 IPC 分发中心（含异步播放状态同步）

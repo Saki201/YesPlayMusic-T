@@ -32,7 +32,7 @@ pub struct LocalTrackEntry {
     pub duration_ms: u64,
     pub bitrate: u32,
     pub ext: String,
-    pub cover: Option<(Vec<u8>, String)>,
+    pub has_cover: bool,
 }
 
 static LOCAL_TRACKS: LazyLock<Mutex<HashMap<String, LocalTrackEntry>>> =
@@ -40,6 +40,29 @@ static LOCAL_TRACKS: LazyLock<Mutex<HashMap<String, LocalTrackEntry>>> =
 
 pub fn get_entry(id: &str) -> Option<LocalTrackEntry> {
     LOCAL_TRACKS.lock().unwrap().get(id).cloned()
+}
+
+/// 按需从本地音频文件读取内嵌封面，避免扫描大量本地歌曲时把原始图片字节常驻内存
+pub fn read_cover(id: &str) -> Option<(Vec<u8>, String)> {
+    let path = {
+        let guard = LOCAL_TRACKS.lock().unwrap();
+        let entry = guard.get(id)?;
+        if !entry.has_cover {
+            return None;
+        }
+        entry.path.clone()
+    };
+    let tagged = Probe::open(&path).ok()?.read().ok()?;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+    let pic = tag.pictures().first()?;
+    if pic.data().is_empty() || pic.data().len() > 10 * 1024 * 1024 {
+        return None;
+    }
+    let mime = pic
+        .mime_type()
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_else(|| "image/jpeg".to_string());
+    Some((pic.data().to_vec(), mime))
 }
 
 /// 稳定短 ID（FNV-1a 64 位，同一路径跨重启 ID 保持一致）
@@ -53,7 +76,7 @@ fn path_id(path: &Path) -> String {
 }
 
 fn entry_to_json(e: &LocalTrackEntry) -> Value {
-    let pic_url = if e.cover.is_some() {
+    let pic_url = if e.has_cover {
         format!("/local/cover?id={}", e.id)
     } else {
         String::new()
@@ -93,7 +116,7 @@ fn parse_audio_file(path: &Path) -> Option<LocalTrackEntry> {
     let mut album = "本地音乐".to_string();
     let mut duration_ms: u64 = 0;
     let mut bitrate: u32 = 0;
-    let mut cover: Option<(Vec<u8>, String)> = None;
+    let mut has_cover = false;
 
     if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
         let props = tagged.properties();
@@ -120,12 +143,8 @@ fn parse_audio_file(path: &Path) -> Option<LocalTrackEntry> {
                 }
             }
             if let Some(pic) = tag.pictures().first() {
-                let mime = pic
-                    .mime_type()
-                    .map(|m| m.as_str().to_string())
-                    .unwrap_or_else(|| "image/jpeg".to_string());
                 if !pic.data().is_empty() && pic.data().len() <= 10 * 1024 * 1024 {
-                    cover = Some((pic.data().to_vec(), mime));
+                    has_cover = true;
                 }
             }
         }
@@ -140,7 +159,7 @@ fn parse_audio_file(path: &Path) -> Option<LocalTrackEntry> {
         duration_ms,
         bitrate,
         ext,
-        cover,
+        has_cover,
     })
 }
 
