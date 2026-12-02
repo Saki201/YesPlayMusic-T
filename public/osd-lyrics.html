@@ -132,6 +132,9 @@
         padding: 2px 4px;
         transform: translateX(0);
       }
+      .lyric-view.marquee {
+        text-align: left !important;
+      }
       .lyric-view.marquee .lyric-track {
         justify-content: flex-start;
       }
@@ -375,12 +378,15 @@
         function makeMarquee() {
           return {
             active: false,
+            mode: 'spotlight', // spotlight | plain | title
             vw: 0,
             maxShift: 0,
             pos: 0,
             target: 0,
             renderedPos: 99999,
             lastTs: 0,
+            dir: -1,
+            holdUntil: 0,
           };
         }
 
@@ -970,7 +976,7 @@
           curIdx = -2;
           lastWordKey = '';
           renderMode = '';
-          setPlainLine(trackTitle, '');
+          setPlainLine(trackTitle, '', 'title');
           if (!id) return;
           var seq = ++loadSeq;
           function applyData(data) {
@@ -1039,18 +1045,21 @@
           return ans;
         }
 
-        // ---- 横向滚动：跟随当前高亮光标（避免句首被提前滚出左边界导致逐字看似不动）----
+        // ---- 横向滚动：歌词跟随高亮光标，开头歌名/纯音乐平滑往返滚动（暂停时同步停滚）----
         function resetMarquee(state, track) {
           state.active = false;
+          state.mode = 'spotlight';
           state.vw = 0;
           state.maxShift = 0;
           state.pos = 0;
           state.target = 0;
           state.renderedPos = 0;
           state.lastTs = 0;
+          state.dir = -1;
+          state.holdUntil = 0;
           if (track) track.style.transform = 'translateX(0px)';
         }
-        function updateMarquee(viewport, track, state) {
+        function updateMarquee(viewport, track, state, mode) {
           if (!viewport || !track) return;
           track.style.transform = 'translateX(0px)';
           var vw = viewport.clientWidth || 0;
@@ -1066,12 +1075,15 @@
             return;
           }
           state.active = true;
+          state.mode = mode || 'spotlight';
           state.vw = vw;
           state.maxShift = tw - vw;
           state.pos = 0;
           state.target = 0;
           state.renderedPos = 0;
           state.lastTs = 0;
+          state.dir = -1;
+          state.holdUntil = 0;
           viewport.classList.add('marquee');
         }
         function setSpotlightTarget(state, track, highlightPx, immediate) {
@@ -1110,6 +1122,36 @@
           // 暂停时立刻停滚，避免停在句首却把歌词滚到尾部
           if (!playing) {
             state.lastTs = 0;
+            return;
+          }
+          if (state.mode === 'title') {
+            if (!state.holdUntil) {
+              state.holdUntil = ts + 900;
+              state.lastTs = ts;
+              return;
+            }
+            if (ts < state.holdUntil) {
+              state.lastTs = ts;
+              return;
+            }
+            if (!state.lastTs) state.lastTs = ts;
+            var titleDt = Math.min(0.05, Math.max(0, (ts - state.lastTs) / 1000));
+            state.lastTs = ts;
+            var speed = state.dir < 0 ? 48 : 72;
+            state.pos += state.dir * speed * titleDt;
+            if (state.pos <= -state.maxShift) {
+              state.pos = -state.maxShift;
+              state.dir = 1;
+              state.holdUntil = ts + 1200;
+            } else if (state.pos >= 0) {
+              state.pos = 0;
+              state.dir = -1;
+              state.holdUntil = ts + 1200;
+            }
+            if (Math.abs(state.pos - state.renderedPos) >= 0.4) {
+              state.renderedPos = state.pos;
+              track.style.transform = 'translateX(' + state.pos.toFixed(1) + 'px)';
+            }
             return;
           }
           if (!state.lastTs) state.lastTs = ts;
@@ -1303,7 +1345,7 @@
           });
         }
 
-        function setPlainLine(text, tr) {
+        function setPlainLine(text, tr, mode) {
           ensureTracks();
           clearTrack(elLineTrack);
           elWordsHl = null;
@@ -1313,10 +1355,11 @@
           span.textContent = text || '';
           elLineTrack.appendChild(span);
           setTlinePlain(tr);
-          renderMode = 'plain';
-          lastWordKey = 'plain:' + text;
+          var m = mode || 'plain';
+          renderMode = m;
+          lastWordKey = m + ':' + text;
           requestAnimationFrame(function () {
-            updateMarquee(elLine, elLineTrack, marquee);
+            updateMarquee(elLine, elLineTrack, marquee, m);
           });
         }
 
@@ -1649,8 +1692,7 @@
 
           if (idx < 0) {
             if (lastWordKey !== 'title:' + trackTitle) {
-              setPlainLine(trackTitle, '');
-              lastWordKey = 'title:' + trackTitle;
+              setPlainLine(trackTitle, '', 'title');
             }
             curIdx = idx;
             return;
@@ -1773,7 +1815,12 @@
             }
             return;
           }
-          updateMarquee(elLine, elLineTrack, marquee);
+          updateMarquee(
+            elLine,
+            elLineTrack,
+            marquee,
+            renderMode === 'title' ? 'title' : 'plain'
+          );
           updateMarquee(elTline, elTlineTrack, tMarquee);
           renderOnce();
         }

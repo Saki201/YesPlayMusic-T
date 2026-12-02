@@ -145,6 +145,7 @@ export default {
     },
     musicQuality: {
       text: 'Music Quality',
+      auto: 'Highest Available (Auto)',
       low: 'Low',
       medium: 'Medium',
       high: 'High',

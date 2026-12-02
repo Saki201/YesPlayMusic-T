@@ -28,6 +28,19 @@ const updateSetting = () => {
     settings.lyricsBackground = true;
   }
 
+  // 旧版默认固定 320000，一次性迁移为「最高音质优先（auto）」策略；
+  // 迁移后若用户再次手动选择其他固定上限则永久保留其选择。
+  if (!parsedSettings?.musicQualityStrategyMigrated) {
+    if (
+      settings.musicQuality === undefined ||
+      settings.musicQuality === null ||
+      String(settings.musicQuality) === '320000'
+    ) {
+      settings.musicQuality = 'auto';
+    }
+    settings.musicQualityStrategyMigrated = true;
+  }
+
   localStorage.setItem('settings', JSON.stringify(settings));
 };
 

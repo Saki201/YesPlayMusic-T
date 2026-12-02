@@ -20,7 +20,7 @@ import {
  */
 export async function getMP3(id, levelOverride = null) {
   const level = resolveQualityLevel(
-    levelOverride ?? store.state.settings?.musicQuality ?? '320000'
+    levelOverride ?? store.state.settings?.musicQuality ?? 'auto'
   );
   const fallbackBr = LEVEL_TO_BR[level] || '320000';
 

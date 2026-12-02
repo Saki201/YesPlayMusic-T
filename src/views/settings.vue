@@ -292,22 +292,29 @@
         <div class="item">
           <div class="left">
             <div class="title">{{ $t('settings.musicQuality.text') }}</div>
+            <div class="description">
+              默认自动按每首歌实际可用的最高音质播放（Hi-Res → FLAC → 320K →
+              192K → 128K）；播放栏可按每首歌可用档位单独切换
+            </div>
           </div>
           <div class="right">
             <select v-model="musicQuality">
+              <option value="auto">
+                {{ $t('settings.musicQuality.auto') }}
+              </option>
+              <option value="999000">Hi-Res 优先</option>
+              <option value="flac">
+                {{ $t('settings.musicQuality.lossless') }}优先 - FLAC
+              </option>
+              <option value="320000">
+                {{ $t('settings.musicQuality.high') }}优先 - 320Kbps
+              </option>
+              <option value="192000">
+                {{ $t('settings.musicQuality.medium') }}优先 - 192Kbps
+              </option>
               <option value="128000">
                 {{ $t('settings.musicQuality.low') }} - 128Kbps
               </option>
-              <option value="192000">
-                {{ $t('settings.musicQuality.medium') }} - 192Kbps
-              </option>
-              <option value="320000">
-                {{ $t('settings.musicQuality.high') }} - 320Kbps
-              </option>
-              <option value="flac">
-                {{ $t('settings.musicQuality.lossless') }} - FLAC
-              </option>
-              <option value="999000">Hi-Res</option>
             </select>
           </div>
         </div>
@@ -1407,13 +1414,16 @@ export default {
     },
     musicQuality: {
       get() {
-        return this.settings.musicQuality ?? 320000;
+        return String(this.settings.musicQuality ?? 'auto');
       },
       set(value) {
-        if (value === this.settings.musicQuality) return;
+        if (String(value) === String(this.settings.musicQuality)) return;
         this.$store.commit('changeMusicQuality', value);
         this.player.clearPreloadedTrack();
         this.clearCache();
+        if (this.player.currentTrack?.id) {
+          this.player.switchQuality(null);
+        }
       },
     },
     lyricFontSize: {

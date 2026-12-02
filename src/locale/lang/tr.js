@@ -140,6 +140,7 @@ export default {
     },
     musicQuality: {
       text: 'Müzik Kalitesi',
+      auto: 'En Yüksek Kalite (Otomatik)',
       low: 'Düşük',
       medium: 'Orta',
       high: 'Yüksek',

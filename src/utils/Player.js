@@ -33,6 +33,7 @@ import {
   mimeToAudioExt,
   normalizeExt,
   resolveQualityLevel,
+  resolveTrackQualityLevel,
 } from '@/utils/audioFormat';
 
 const PLAY_PAUSE_FADE_DURATION = 200;
@@ -93,6 +94,7 @@ const excludeSaveKeys = [
   '_personalFMLoading',
   '_personalFMNextLoading',
   '_audioSourceMeta',
+  '_trackQualityOverride',
   '_currentPlayContext',
   '_playRequestSeq',
   '_preloadedTrack',
@@ -177,6 +179,7 @@ export default class {
       level: '',
       detail: '',
     };
+    this._trackQualityOverride = null;
     this._currentPlayContext = null;
     this._playRequestSeq = 0;
     this._preloadedTrack = null;
@@ -342,6 +345,9 @@ export default class {
         detail: '',
       }
     );
+  }
+  get trackQualityOverride() {
+    return this._trackQualityOverride;
   }
   get sleepTimer() {
     return this._sleepTimer;
@@ -727,7 +733,10 @@ export default class {
       seq: ++this._playRequestSeq,
       trackId,
       sourceType: '', // 'cache' | 'netease' | 'netease-outer' | 'unm' | 'local'
-      requestedLevel: resolveQualityLevel(store.state.settings?.musicQuality),
+      requestedLevel: resolveTrackQualityLevel(
+        store.state.settings?.musicQuality,
+        this._currentTrack
+      ),
       actualLevel: '',
       ext: '',
       autoplay: true,
@@ -1141,9 +1150,17 @@ export default class {
   _getAudioSourceFromNetease(track, options = {}) {
     const { levelOverride = null, prefetch = false } = options;
     if (isAccountLoggedIn()) {
-      const requestedLevel = resolveQualityLevel(
-        levelOverride ?? store.state.settings?.musicQuality
-      );
+      const activeOverride =
+        !prefetch &&
+        this._trackQualityOverride &&
+        String(this._trackQualityOverride.trackId) === String(track.id)
+          ? this._trackQualityOverride.level
+          : null;
+      const requestedLevel = levelOverride
+        ? resolveQualityLevel(levelOverride)
+        : activeOverride
+          ? resolveQualityLevel(activeOverride)
+          : resolveTrackQualityLevel(store.state.settings?.musicQuality, track);
       return getMP3(track.id, requestedLevel).then(result => {
         // API 失败时 result 可能为 undefined（修复 reject 后更常见）
         const info = result?.data?.[0];
@@ -1429,7 +1446,7 @@ export default class {
     if (entry.eqEnabled !== eqEnabled) return false;
     const isLocal = entry.contextSnapshot?.sourceType === 'local';
     if (!isLocal) {
-      const qualityKey = String(store.state.settings?.musicQuality ?? '320000');
+      const qualityKey = String(store.state.settings?.musicQuality ?? 'auto');
       if (entry.qualityKey !== qualityKey) return false;
       if (
         !entry.blobUrl &&
@@ -1537,8 +1554,9 @@ export default class {
             cached.level || ''
           ),
           sourceType: 'cache',
-          requestedLevel: resolveQualityLevel(
-            store.state.settings?.musicQuality
+          requestedLevel: resolveTrackQualityLevel(
+            store.state.settings?.musicQuality,
+            track
           ),
           actualLevel: cached.level || '',
           ext,
@@ -1549,8 +1567,9 @@ export default class {
 
     // 2. 网易云官方音源（/api/song/url/v1 + 旧接口回退）
     if (isAccountLoggedIn()) {
-      const requestedLevel = resolveQualityLevel(
-        store.state.settings?.musicQuality
+      const requestedLevel = resolveTrackQualityLevel(
+        store.state.settings?.musicQuality,
+        track
       );
       const result = await getMP3(track.id, requestedLevel).catch(() => null);
       const info = result?.data?.[0];
@@ -1686,7 +1705,7 @@ export default class {
     if (!nextTrackID || nextTrackID === this.currentTrackID) return;
     if (this._isPreloadedEntryValid(this._preloadedTrack, nextTrackID)) return;
 
-    const qualityKey = String(store.state.settings?.musicQuality ?? '320000');
+    const qualityKey = String(store.state.settings?.musicQuality ?? 'auto');
     const eqEnabled = store.state.settings?.eqEnabled === true;
     const attemptKey = `${this.currentTrackID}->${nextTrackID}|q:${qualityKey}|eq:${eqEnabled}`;
     if (!force && this._preloadAttemptedKey === attemptKey) return;
@@ -1704,7 +1723,7 @@ export default class {
     }
 
     const seq = ++this._preloadSeq;
-    const qualityKey = String(store.state.settings?.musicQuality ?? '320000');
+    const qualityKey = String(store.state.settings?.musicQuality ?? 'auto');
     const eqEnabled = store.state.settings?.eqEnabled === true;
 
     let track = null;
@@ -1815,6 +1834,12 @@ export default class {
       this._scrobble(outgoingTrack, elapsed);
     }
     this._setCurrentTrackIdOptimistically(id);
+    if (
+      this._trackQualityOverride &&
+      String(this._trackQualityOverride.trackId) !== String(id)
+    ) {
+      this._trackQualityOverride = null;
+    }
     this._preloadAttemptedKey = '';
 
     // 命中已预热的下一首待命实例：零等待直接接管播放（省去详情请求、URL 解析与首帧建连）
@@ -2391,16 +2416,27 @@ export default class {
   }
   /**
    * 切换音质后重载当前曲目音源：
+   * - 传入 overrideQuality 时仅对当前曲目临时生效（不破坏全局「最高音质优先」策略）；
+   * - 不传或传 null 时清除单曲覆盖并按当前全局策略重载；
    * 先清除该曲音源缓存（避免命中旧音质），再重新获取音源，保持进度与播放状态
    */
-  switchQuality() {
+  switchQuality(overrideQuality = null) {
     this.clearPreloadedTrack();
     if (
       !this.currentTrack?.id ||
       this.currentTrack._local ||
       isLocalTrackId(this.currentTrack.id)
     ) {
+      this._trackQualityOverride = null;
       return;
+    }
+    if (overrideQuality) {
+      this._trackQualityOverride = markRaw({
+        trackId: this.currentTrack.id,
+        level: resolveQualityLevel(overrideQuality),
+      });
+    } else {
+      this._trackQualityOverride = null;
     }
     const progress = this.progress;
     const autoplay = this.playing;

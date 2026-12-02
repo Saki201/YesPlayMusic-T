@@ -9,8 +9,9 @@
 //!   `window.yesplaymusic.player`，避免 emit 事件链路丢消息；
 //! - 封面缩略图：DWM iconic bitmap——有封面时开启
 //!   DWMWA_FORCE_ICONIC_REPRESENTATION / DWMWA_HAS_ICONIC_BITMAP，
-//!   响应 WM_DWMSENDICONICTHUMBNAIL / WM_DWMSENDICONICLIVEPREVIEWBITMAP
-//!   提交封面位图；禁用 Peek 大图，避免桌面左上角灰底/封面；
+//!   响应 WM_DWMSENDICONICTHUMBNAIL 提交任务栏卡片专辑封面；
+//!   响应 WM_DWMSENDICONICLIVEPREVIEWBITMAP 提交 1x1 全透明无边框位图，
+//!   避免 Win11 悬停任务栏缩略图时在屏幕左上角弹出封面或灰底框；
 //! - 悬停缩略图（DWM 要图）后短时间内点击缩略图（WA_CLICKACTIVE）→
 //!   show 主窗口并打开播放/歌词页。纯点任务栏图标不强制开播放页。
 
@@ -33,9 +34,8 @@ mod win {
     use windows::Win32::Graphics::Dwm::{
         DwmExtendFrameIntoClientArea, DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap,
         DwmSetIconicThumbnail, DwmSetWindowAttribute, DWMWA_DISALLOW_PEEK,
-        DWMWA_EXCLUDED_FROM_PEEK, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
-        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
     };
     use windows::Win32::Graphics::Gdi::{
         CreateDIBSection, DeleteObject, ScreenToClient, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -342,6 +342,15 @@ mod win {
 
         add_buttons(app);
         apply_win11_rounded_corners(hwnd);
+        unsafe {
+            let disallow = BOOL(1);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_DISALLOW_PEEK,
+                &disallow as *const BOOL as *const core::ffi::c_void,
+                std::mem::size_of::<BOOL>() as u32,
+            );
+        }
 
         let app2 = app.clone();
         std::thread::spawn(move || {
@@ -649,12 +658,12 @@ mod win {
                         return LRESULT(0);
                     }
                 }
-                // Peek 大图：也交封面；配合 DISALLOW_PEEK 多数环境不弹左上角
+                // 悬停任务栏缩略图触发 Live Preview（Peek）时提交 1x1 全透明无边框位图：
+                // Win11 即使设置 DWMWA_DISALLOW_PEEK 仍会派发该消息；若交封面会把方图贴在屏幕左上角 (0,0)，
+                // 若忽略不回应则会画出灰色空框；提交 1x1 全透明 DIB 可彻底消除左上角封面且不影响任务栏卡片封面。
                 WM_DWMSENDICONICLIVEPREVIEWBITMAP => {
                     mark_thumb_request();
-                    if send_cover_live_preview(hwnd) {
-                        return LRESULT(0);
-                    }
+                    let _ = send_transparent_live_preview(hwnd);
                     return LRESULT(0);
                 }
                 _ => {}
@@ -861,11 +870,10 @@ mod win {
         let sz = std::mem::size_of::<BOOL>() as u32;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_HAS_ICONIC_BITMAP, p, sz);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_FORCE_ICONIC_REPRESENTATION, p, sz);
-        // 禁止 Peek 大图，避免左上角封面/灰底
+        // 禁止悬停本窗口缩略图触发 Peek 大图（不设 DWMWA_EXCLUDED_FROM_PEEK，避免干扰“显示桌面”）
         let disallow = BOOL(1);
         let pd = &disallow as *const BOOL as *const core::ffi::c_void;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_DISALLOW_PEEK, pd, sz);
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, pd, sz);
         let _ = DwmInvalidateIconicBitmaps(hwnd);
     }
 
@@ -908,17 +916,17 @@ mod win {
         }
     }
 
-    fn send_cover_live_preview(hwnd: HWND) -> bool {
-        let guard = COVER.lock().unwrap();
-        let Some(img) = guard.as_ref() else {
-            return false;
-        };
-        let fitted = fit_cover(img, COVER_SIDE, COVER_SIDE);
-        drop(guard);
+    fn transparent_live_preview_image() -> RgbaImage {
+        RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 0]))
+    }
+
+    fn send_transparent_live_preview(hwnd: HWND) -> bool {
+        let blank = transparent_live_preview_image();
         unsafe {
-            let Some(hbmp) = rgba_to_hbitmap(&fitted) else {
+            let Some(hbmp) = rgba_to_hbitmap(&blank) else {
                 return false;
             };
+            // dwSITFlags = 0（不带 DWM_SIT_DISPLAYFRAME 窗口边框）+ 1x1 全透明像素 => 桌面完全不可见
             let r = DwmSetIconicLivePreviewBitmap(hwnd, hbmp, None, 0);
             let _ = DeleteObject(hbmp);
             r.is_ok()
@@ -958,6 +966,17 @@ mod win {
             dst[o + 3] = a;
         }
         Some(hbmp)
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_transparent_live_preview_hbitmap() {
+        let img = transparent_live_preview_image();
+        assert_eq!(img.dimensions(), (1, 1));
+        assert_eq!(img.get_pixel(0, 0).0, [0, 0, 0, 0]);
+        unsafe {
+            let hbmp = rgba_to_hbitmap(&img).expect("1x1 transparent DIB must succeed");
+            let _ = DeleteObject(hbmp);
+        }
     }
 }
 
@@ -1014,5 +1033,15 @@ pub fn set_taskbar_cover(app: AppHandle, url: String, data_base64: String) {
     #[cfg(not(windows))]
     {
         let _ = (app, url, data_base64);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::win::test_transparent_live_preview_hbitmap;
+
+    #[test]
+    fn transparent_live_preview_bitmap_is_1x1_zero_alpha() {
+        test_transparent_live_preview_hbitmap();
     }
 }

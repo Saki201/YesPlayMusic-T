@@ -141,8 +141,9 @@ export default {
       japanese: '日語',
     },
     musicQuality: {
-      text: '音質選擇',
-      low: '普通',
+      text: '音質偏好',
+      auto: '最高音質優先（自動匹配）',
+      low: '標準',
       medium: '較高',
       high: '極高',
       lossless: '無損',

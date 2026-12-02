@@ -61,6 +61,7 @@ const PLAYER_SKIP_SAVE_KEYS = new Set([
   '_personalFMLoading',
   '_personalFMNextLoading',
   '_audioSourceMeta',
+  '_trackQualityOverride',
   '_currentPlayContext',
   '_playRequestSeq',
   '_preloadedTrack',

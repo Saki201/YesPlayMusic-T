@@ -4,6 +4,8 @@
  */
 
 export const QUALITY_TO_LEVEL = {
+  auto: 'hires',
+  highest: 'hires',
   128000: 'standard',
   192000: 'higher',
   320000: 'exhigh',
@@ -17,6 +19,55 @@ export const QUALITY_TO_LEVEL = {
   jymaster: 'jymaster',
   jyeffect: 'jyeffect',
   sky: 'sky',
+};
+
+export const QUALITY_TIERS = [
+  {
+    value: '999000',
+    level: 'hires',
+    label: 'Hi-Res',
+    shortLabel: 'Hi-Res',
+    rank: 5,
+  },
+  {
+    value: 'flac',
+    level: 'lossless',
+    label: '无损 FLAC',
+    shortLabel: 'FLAC',
+    rank: 4,
+  },
+  {
+    value: '320000',
+    level: 'exhigh',
+    label: '极高 320K',
+    shortLabel: '320K',
+    rank: 3,
+  },
+  {
+    value: '192000',
+    level: 'higher',
+    label: '较高 192K',
+    shortLabel: '192K',
+    rank: 2,
+  },
+  {
+    value: '128000',
+    level: 'standard',
+    label: '标准 128K',
+    shortLabel: '128K',
+    rank: 1,
+  },
+];
+
+const LEVEL_RANK = {
+  standard: 1,
+  higher: 2,
+  exhigh: 3,
+  lossless: 4,
+  hires: 5,
+  jymaster: 5,
+  jyeffect: 5,
+  sky: 5,
 };
 
 export const LEVEL_TO_BR = {
@@ -110,6 +161,168 @@ export function resolveQualityLevel(quality) {
   }
   const key = String(quality).trim().toLowerCase();
   return QUALITY_TO_LEVEL[key] || 'exhigh';
+}
+
+export function isAutoQualitySetting(quality) {
+  if (quality === undefined || quality === null || quality === '') return true;
+  const key = String(quality).trim().toLowerCase();
+  return key === 'auto' || key === 'highest';
+}
+
+export function hasTrackQualityMetadata(track) {
+  if (!track || typeof track !== 'object') return false;
+  if (
+    Object.prototype.hasOwnProperty.call(track, 'hr') ||
+    Object.prototype.hasOwnProperty.call(track, 'sq') ||
+    Object.prototype.hasOwnProperty.call(track, 'h') ||
+    Object.prototype.hasOwnProperty.call(track, 'm') ||
+    Object.prototype.hasOwnProperty.call(track, 'l')
+  ) {
+    return true;
+  }
+  const priv = track.privilege;
+  return Boolean(priv && (priv.maxbr > 0 || priv.maxBrLevel || priv.pl > 0));
+}
+
+function formatTierKbps(br) {
+  const num = Number(br) || 0;
+  if (num <= 0) return '';
+  return `${Math.round(num / 1000)}K`;
+}
+
+/**
+ * 依据单曲真实元数据（hr / sq / h / m / l 与 privilege）及当前实际播放状态，
+ * 返回该曲真正可用的音质档位列表（从高到低排序），避免无 FLAC/Hi-Res 的歌曲显示虚假选项。
+ */
+export function getTrackAvailableQualities(track, activeMeta = null) {
+  const activeLevel = String(activeMeta?.level || '')
+    .trim()
+    .toLowerCase();
+  const activeFormat = String(activeMeta?.format || '')
+    .trim()
+    .toUpperCase();
+  const activeBitRate = Number(activeMeta?.bitRate) || 0;
+
+  // 尚无详情元数据时展示完整 5 档兜底
+  if (!hasTrackQualityMetadata(track)) {
+    return QUALITY_TIERS.map(t => ({ ...t }));
+  }
+
+  const hasDetailFields =
+    Object.prototype.hasOwnProperty.call(track, 'hr') ||
+    Object.prototype.hasOwnProperty.call(track, 'sq') ||
+    Object.prototype.hasOwnProperty.call(track, 'h') ||
+    Object.prototype.hasOwnProperty.call(track, 'm') ||
+    Object.prototype.hasOwnProperty.call(track, 'l');
+
+  const priv = track.privilege || {};
+  const maxbr = Number(priv.maxbr) || 0;
+  const maxBrLevel = String(priv.maxBrLevel || '')
+    .trim()
+    .toLowerCase();
+
+  let hasHiRes = false;
+  let hasFlac = false;
+  let hasExhigh = false;
+  let hasHigher = false;
+  const hasStandard = true;
+
+  if (hasDetailFields) {
+    // 网易云部分 320K 曲目 privilege.maxBrLevel 会带 sky（空间音频标记）但 hr/sq 均为 null，
+    // 因此详情字段存在时以真实的 hr / sq / h / m / l 为准
+    hasHiRes = Boolean(
+      (track.hr && (Number(track.hr.br) || 0) > 0) ||
+      HIRES_LEVELS.has(activeLevel)
+    );
+    hasFlac = Boolean(
+      (track.sq && (Number(track.sq.br) || 0) > 0) ||
+      activeLevel === 'lossless' ||
+      (activeFormat === 'FLAC' && activeBitRate >= 500000)
+    );
+    hasExhigh = Boolean(
+      track.h ||
+      activeLevel === 'exhigh' ||
+      (activeBitRate >= 256000 && activeBitRate < 500000)
+    );
+    hasHigher = Boolean(track.m || activeLevel === 'higher');
+  } else {
+    hasHiRes = Boolean(
+      maxbr > 999000 ||
+      maxBrLevel === 'hires' ||
+      maxBrLevel === 'jymaster' ||
+      HIRES_LEVELS.has(activeLevel)
+    );
+    hasFlac = Boolean(
+      hasHiRes ||
+      maxbr >= 999000 ||
+      maxBrLevel === 'lossless' ||
+      activeLevel === 'lossless'
+    );
+    hasExhigh = Boolean(
+      hasFlac ||
+      maxbr >= 320000 ||
+      maxBrLevel === 'exhigh' ||
+      activeLevel === 'exhigh'
+    );
+    hasHigher = Boolean(
+      hasExhigh ||
+      maxbr >= 192000 ||
+      maxBrLevel === 'higher' ||
+      activeLevel === 'higher'
+    );
+  }
+
+  const available = [];
+  if (hasHiRes) {
+    const kbps = formatTierKbps(track?.hr?.br);
+    available.push({
+      ...QUALITY_TIERS[0],
+      label: kbps ? `Hi-Res · ${kbps}` : 'Hi-Res',
+    });
+  }
+  if (hasFlac) {
+    const kbps = formatTierKbps(track?.sq?.br);
+    available.push({
+      ...QUALITY_TIERS[1],
+      label: kbps ? `无损 FLAC · ${kbps}` : '无损 FLAC',
+    });
+  }
+  if (hasExhigh) {
+    available.push({ ...QUALITY_TIERS[2] });
+  }
+  if (hasHigher) {
+    available.push({ ...QUALITY_TIERS[3] });
+  }
+  if (hasStandard) {
+    available.push({ ...QUALITY_TIERS[4] });
+  }
+  return available;
+}
+
+/**
+ * 结合全局音质策略（auto 最高音质优先 / 或指定上限档位）与单曲实际可用档位，
+ * 解析出本次应向 /song/url/v1 请求的最优 level。
+ */
+export function resolveTrackQualityLevel(
+  settingQuality,
+  track,
+  activeMeta = null
+) {
+  const autoMode = isAutoQualitySetting(settingQuality);
+  if (!hasTrackQualityMetadata(track)) {
+    return autoMode ? 'hires' : resolveQualityLevel(settingQuality);
+  }
+  const available = getTrackAvailableQualities(track, activeMeta);
+  if (!available.length) {
+    return autoMode ? 'hires' : resolveQualityLevel(settingQuality);
+  }
+  if (autoMode) {
+    return available[0].level;
+  }
+  const capLevel = resolveQualityLevel(settingQuality);
+  const capRank = LEVEL_RANK[capLevel] || 3;
+  const matched = available.find(t => t.rank <= capRank);
+  return matched ? matched.level : available[available.length - 1].level;
 }
 
 /**

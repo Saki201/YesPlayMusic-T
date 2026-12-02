@@ -259,6 +259,13 @@
             </button-icon>
           </div>
           <ContextMenu ref="qualityMenu">
+            <div class="item" @click="setQuality('auto')">
+              最高音质优先（自动）
+              <span v-if="isAutoQualityActive" style="margin-left: auto"
+                >✓</span
+              >
+            </div>
+            <hr />
             <div
               v-for="q in qualityOptions"
               :key="q.value"
@@ -266,9 +273,7 @@
               @click="setQuality(q.value)"
             >
               {{ q.label }}
-              <span
-                v-if="String(currentQuality) === q.value"
-                style="margin-left: auto"
+              <span v-if="isQualityOptionActive(q)" style="margin-left: auto"
                 >✓</span
               >
             </div>
@@ -468,6 +473,10 @@ import { mapState, mapMutations, mapActions } from 'vuex';
 import VueSlider from '@/components/VueSlider.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import { formatTrackTime } from '@/utils/common';
+import {
+  getTrackAvailableQualities,
+  isAutoQualitySetting,
+} from '@/utils/audioFormat';
 import { getLyric } from '@/api/track';
 import {
   getMusicCommentsNew,
@@ -637,28 +646,39 @@ export default {
       return this.settings.lyricsBackground === true ? 'dark' : 'auto';
     },
     currentQuality() {
-      return this.settings.musicQuality ?? 320000;
+      return this.settings.musicQuality ?? 'auto';
     },
     qualityOptions() {
-      return [
-        { value: '128000', label: '标准 128K' },
-        { value: '192000', label: '较高 192K' },
-        { value: '320000', label: '极高 320K' },
-        { value: 'flac', label: '无损 FLAC' },
-        { value: '999000', label: 'Hi-Res' },
-      ];
+      return getTrackAvailableQualities(
+        this.currentTrack,
+        this.player.audioSourceBadge
+      );
+    },
+    activeTrackOverrideLevel() {
+      const ov = this.player.trackQualityOverride;
+      if (ov && String(ov.trackId) === String(this.currentTrack?.id)) {
+        return String(ov.level || '').toLowerCase();
+      }
+      return '';
+    },
+    isAutoQualityActive() {
+      return (
+        isAutoQualitySetting(this.currentQuality) &&
+        !this.activeTrackOverrideLevel
+      );
     },
     qualityLabel() {
       const badgeLabel = this.player.audioSourceBadge?.label;
       if (badgeLabel) return badgeLabel;
       const map = {
+        auto: '自动',
         128000: '128K',
         192000: '192K',
         320000: '320K',
         flac: 'FLAC',
         999000: 'Hi-Res',
       };
-      return map[String(this.currentQuality)] ?? '320K';
+      return map[String(this.currentQuality)] ?? '自动';
     },
     qualityTooltip() {
       const detail = this.player.audioSourceBadge?.detail;
@@ -836,12 +856,51 @@ export default {
     openQualityMenu(e) {
       this.$refs.qualityMenu.openMenu(e);
     },
+    isQualityOptionActive(opt) {
+      if (this.activeTrackOverrideLevel) {
+        return this.activeTrackOverrideLevel === opt.level;
+      }
+      const actualLevel = String(
+        this.player.audioSourceBadge?.level || ''
+      ).toLowerCase();
+      if (actualLevel) {
+        if (
+          opt.level === 'hires' &&
+          ['hires', 'jymaster', 'sky', 'jyeffect'].includes(actualLevel)
+        ) {
+          return true;
+        }
+        return actualLevel === opt.level;
+      }
+      return String(this.currentQuality) === opt.value;
+    },
     setQuality(value) {
-      if (String(this.currentQuality) === value) return;
-      this.$store.commit('changeMusicQuality', value);
-      this.player.switchQuality();
+      if (value === 'auto') {
+        if (this.isAutoQualityActive) return;
+        this.$store.commit('changeMusicQuality', 'auto');
+        this.player.switchQuality(null);
+        this.$store.dispatch('showToast', '已切换为最高音质优先（自动匹配）');
+        return;
+      }
       const opt = this.qualityOptions.find(q => q.value === value);
-      this.$store.dispatch('showToast', `已切换至${opt?.label ?? value}`);
+      if (isAutoQualitySetting(this.currentQuality)) {
+        if (this.activeTrackOverrideLevel === opt?.level) return;
+        this.player.switchQuality(value);
+        this.$store.dispatch(
+          'showToast',
+          `当前歌曲已切换至 ${opt?.label ?? value}（全局保持最高音质优先）`
+        );
+        return;
+      }
+      if (
+        String(this.currentQuality) === value &&
+        !this.activeTrackOverrideLevel
+      ) {
+        return;
+      }
+      this.$store.commit('changeMusicQuality', value);
+      this.player.switchQuality(null);
+      this.$store.dispatch('showToast', `已切换至 ${opt?.label ?? value}`);
     },
     toggleComments() {
       this.rightPanel = this.rightPanel === 'comments' ? 'lyrics' : 'comments';
