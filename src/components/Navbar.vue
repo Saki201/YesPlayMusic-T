@@ -153,7 +153,7 @@ export default {
     },
     avatarUrl() {
       return this.data?.user?.avatarUrl && this.isLooseLoggedIn
-        ? `${this.data?.user?.avatarUrl}?param=512y512`
+        ? `${this.data?.user?.avatarUrl}?param=128y128`
         : 'http://s4.music.126.net/style/web2/img/default/default_avatar.jpg?param=60y60';
     },
   },

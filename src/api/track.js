@@ -1,5 +1,6 @@
 import store from '@/store';
 import request from '@/utils/request';
+import { getCookie } from '@/utils/auth';
 import { mapTrackPlayableStatus } from '@/utils/common';
 import { LEVEL_TO_BR, resolveQualityLevel } from '@/utils/audioFormat';
 import {
@@ -189,11 +190,76 @@ export function likeATrack(params) {
  * @param {number} params.sourceid
  * @param {number=} params.time
  */
+function buildLoopbackCookieFallback() {
+  const pairs = [];
+  for (const key of ['MUSIC_U', '__csrf', 'NMTID', 'JSESSIONID-WYYY']) {
+    const val = getCookie(key);
+    if (val) pairs.push(`${key}=${val}`);
+  }
+  return pairs.join('; ');
+}
+
+function getProxyUrlForScrobble() {
+  const proxy = store.state.settings?.proxyConfig || {};
+  if (
+    ['HTTP', 'HTTPS'].includes(proxy.protocol) &&
+    proxy.server &&
+    proxy.port
+  ) {
+    return `${proxy.protocol}://${proxy.server}:${proxy.port}`;
+  }
+  return '';
+}
+
+function buildScrobblePostBody(params) {
+  return {
+    ...params,
+    id: Number(params.id) || 0,
+    sourceid: params.sourceid != null ? String(params.sourceid) : '',
+    time: Number(params.time) || 0,
+    total: Number(params.total) || 0,
+    bitrate: Number(params.bitrate) || 0,
+    fee: Number(params.fee) || 0,
+    vipType: params.vipType != null ? String(params.vipType) : '',
+    cookie: buildLoopbackCookieFallback(),
+    proxy: getProxyUrlForScrobble(),
+  };
+}
+
 export function scrobble(params) {
-  params.timestamp = new Date().getTime();
+  if (process.env.IS_TAURI) {
+    return request({
+      baseURL: '',
+      url: '/scrobble-eapi',
+      method: 'post',
+      data: buildScrobblePostBody(params),
+    });
+  }
+  const query = {
+    ...params,
+    timestamp: new Date().getTime(),
+  };
   return request({
     url: '/scrobble',
     method: 'get',
-    params,
+    params: query,
   });
+}
+
+export function scrobbleBeacon(params) {
+  if (
+    !process.env.IS_TAURI ||
+    typeof navigator === 'undefined' ||
+    typeof navigator.sendBeacon !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    const blob = new Blob([JSON.stringify(buildScrobblePostBody(params))], {
+      type: 'application/json',
+    });
+    return navigator.sendBeacon('/scrobble-eapi', blob);
+  } catch (_) {
+    return false;
+  }
 }

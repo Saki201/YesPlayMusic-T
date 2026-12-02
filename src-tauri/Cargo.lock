@@ -6958,7 +6958,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "yesplaymusic-t"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6967,6 +6967,7 @@ dependencies = [
  "lofty",
  "mime_guess",
  "ncm-api-rs",
+ "rand 0.8.6",
  "reqwest 0.12.28",
  "rust-embed",
  "semver",
@@ -6990,8 +6991,10 @@ dependencies = [
  "unm_types",
  "url",
  "walkdir",
+ "webview2-com",
  "winapi",
  "windows 0.58.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

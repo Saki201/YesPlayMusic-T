@@ -497,7 +497,11 @@ export default {
         let audioUrl = null;
         const cached = await getTrackSource(track.id).catch(() => null);
         if (cached?.source) {
-          audioBase64 = arrayBufferToBase64(cached.source);
+          const buf =
+            typeof Blob !== 'undefined' && cached.source instanceof Blob
+              ? await cached.source.arrayBuffer()
+              : cached.source;
+          audioBase64 = arrayBufferToBase64(buf);
         } else {
           const mp3Res = await getMP3(track.id).catch(() => null);
           const info = mp3Res?.data?.[0];

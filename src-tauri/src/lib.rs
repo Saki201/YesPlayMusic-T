@@ -1,6 +1,7 @@
 mod discord;
 mod ipc;
 mod local_music;
+mod ncbl;
 mod osd;
 mod server;
 mod settings;
@@ -14,16 +15,65 @@ mod update;
 use serde_json::Value;
 use tauri::{Emitter, Manager};
 
-/// 全部 WebView 共用的浏览器启动参数（None = wry 默认）。
+/// 全部 WebView 共用的浏览器启动参数。
 /// WebView2 同一 user-data-folder 只有一个浏览器进程，后创建的 WebView
 /// 参数若与首个不一致，环境初始化会失败（桌面歌词窗口复用，见 osd::open）。
 pub struct BrowserArgs(pub Option<String>);
+
+/// WebView2 轻量精简参数：关闭翻译/智能筛选/投屏/自动填充/BFCache 等音乐播放器无关特性，
+/// 合并同源渲染进程（主窗口 + 桌面歌词共用单渲染器），并给 V8 老生代堆设软上限促发早回收。
+const BASE_WEBVIEW_ARGS: &str = "\
+--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication,BackForwardCache \
+--disable-background-networking \
+--disable-component-update \
+--disable-domain-reliability \
+--disable-sync \
+--disable-extensions \
+--disable-spell-checking \
+--process-per-site \
+--renderer-process-limit=1 \
+--js-flags=--max-old-space-size=192";
+
+fn build_browser_args(proxy: &str) -> String {
+    if proxy.is_empty() {
+        BASE_WEBVIEW_ARGS.to_string()
+    } else {
+        format!("{BASE_WEBVIEW_ARGS} --proxy-server={proxy}")
+    }
+}
+
+/// 调整 WebView2 内存占用目标（LOW 会在不中断音频播放的前提下主动回收 V8/Blink/Skia/GPU 缓存）
+#[cfg(target_os = "windows")]
+pub fn set_webview_memory_low(win: &tauri::WebviewWindow, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+
+    let _ = win.with_webview(move |wv| unsafe {
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+                let level = if low {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                };
+                let _ = core19.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_webview_memory_low(_win: &tauri::WebviewWindow, _low: bool) {}
 
 pub fn run() {
     tauri::Builder::default()
         // 单实例：再次启动时唤起已有窗口（对应 Electron requestSingleInstanceLock + second-instance）
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
+                set_webview_memory_low(&win, false);
                 let _ = win.show();
                 let _ = win.unminimize();
                 let _ = win.set_focus();
@@ -95,11 +145,7 @@ pub fn run() {
                 .and_then(|v| v.as_str().map(String::from))
                 .and_then(|raw| ipc::sanitize_proxy_url(&raw))
                 .unwrap_or_default();
-            let browser_args = (!proxy.is_empty()).then(|| {
-                format!(
-                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server={proxy}"
-                )
-            });
+            let browser_args = Some(build_browser_args(&proxy));
             if let Some(args) = &browser_args {
                 builder = builder.additional_browser_args(args);
             }
@@ -109,13 +155,20 @@ pub fn run() {
             let win = builder.build()?;
 
             // 最大化状态变化时通知前端（Win32Titlebar 切换最大化/还原图标）
+            // 最小化时切 LOW 内存目标，重新聚焦时恢复 NORMAL
             let w = win.clone();
             win.on_window_event(move |event| match event {
                 tauri::WindowEvent::Resized(_) => {
+                    if w.is_minimized().unwrap_or(false) {
+                        set_webview_memory_low(&w, true);
+                    }
                     let _ = w.emit(
                         "isMaximized",
                         serde_json::json!([w.is_maximized().unwrap_or(false)]),
                     );
+                }
+                tauri::WindowEvent::Focused(true) => {
+                    set_webview_memory_low(&w, false);
                 }
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     // Alt+F4 / 系统关闭请求，与标题栏关闭按钮走同一逻辑
@@ -174,4 +227,22 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_browser_args, BASE_WEBVIEW_ARGS};
+
+    #[test]
+    fn browser_args_include_memory_flags_and_optional_proxy() {
+        let base = build_browser_args("");
+        assert_eq!(base, BASE_WEBVIEW_ARGS);
+        assert!(base.contains("--process-per-site"));
+        assert!(base.contains("--renderer-process-limit=1"));
+        assert!(base.contains("--js-flags=--max-old-space-size=192"));
+
+        let with_proxy = build_browser_args("http://127.0.0.1:7890");
+        assert!(with_proxy.starts_with(BASE_WEBVIEW_ARGS));
+        assert!(with_proxy.ends_with("--proxy-server=http://127.0.0.1:7890"));
+    }
 }

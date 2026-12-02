@@ -8,7 +8,7 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ## 项目状态
 
-- **当前版本**：`v1.2.2`
+- **当前版本**：`v1.2.3`
 - **桌面端主线**：Tauri 2 + Rust（axum + `ncm-api-rs`）+ WebView2
 - **前端主线**：Vue 3.5 + Vite 6 + Vuex 4 + Vue Router 4 + Vue I18n 9
 - **包管理器**：pnpm（Node.js >= 18）
@@ -29,15 +29,15 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ### 歌词、评论与账号
 
-- **账号与听歌打卡**：支持扫码、手机、邮箱登录与登录态自动刷新；登录播放网易云曲目通过 `/api/feedback/weblog` 正常上报听歌记录，支持 Last.fm Scrobble
+- **账号与听歌打卡**：支持扫码、手机、邮箱登录与登录态自动刷新；内置纯 Rust 官方桌面端 **NCBL v3 加密日志上报**（`clientlog3.music.163.com` `_plv` 起播 + `_pld` 真实时长结算，含防重复与退出前 `sendBeacon` 补发），同步网易云「最近播放 / 听歌时长 / 听歌排行」，同时支持 Last.fm Scrobble
 - **全屏歌词与新版评论**：支持 YRC 逐字歌词、双语翻译/罗马音、动态封面取色背景与新版评论区（推荐/最热/最新排序、楼层回复、点赞、评论与回复）
-- **独立桌面歌词（OSD）**：无边框透明置顶悬浮窗，支持拖拽、缩放、字号调节、悬停切歌与鼠标点击穿透锁定
+- **独立桌面歌词（OSD）**：无边框透明置顶悬浮窗，支持 YRC 逐字扫光、超长句高亮光标跟随滚动（亚像素词宽对齐 + 暂停停滚/停帧省电）、拖拽缩放、字号调节、悬停切歌与鼠标点击穿透锁定
 - **解灰引擎**：内置 UnblockNeteaseMusic Rust 引擎（默认 `ytdl / bilibili / pyncm / kugou`）
 
 ### Windows 原生集成与性能
 
 - **Windows 原生能力**：自绘无边框标题栏、Win11 云母（Mica）/ 亚克力（Acrylic）背景材质（已消除原生幽灵标题栏按钮重影）、Windows SMTC 媒体中心集成、任务栏缩略图切歌按钮与实时播放进度条、系统托盘与全局快捷键、Discord Rich Presence
-- **流畅度优化**：「首页 / 发现 / 音乐库」三层独立 GPU 预热面板实现零卡顿快切；Rust 端托盘、任务栏进度、SMTC 与桌面歌词全面事件驱动化；`Cargo.toml` 启用多线程 `lto = "thin"`
+- **流畅度与内存瘦身**：同源单渲染进程合并（主窗口与桌面歌词共用渲染器）、WebView2 官方 `SetMemoryUsageTargetLevel(LOW)` 后台/托盘动态回收、磁盘托管 IndexedDB `Blob` 零堆拷贝缓存、歌词页懒挂载与收起自动释放 GPU 模糊层；「首页 / 发现 / 音乐库」三层独立预热面板实现零卡顿快切；`Cargo.toml` 启用多线程 `lto = "thin"`
 - **本地状态接口**：`127.0.0.1:27232/player` 对外提供当前播放状态 JSON
 
 ## 架构概览
@@ -47,7 +47,7 @@ Tauri 版复刻并增强了原桌面拓扑，让所有接口与静态资源同�
 | 职责 | 实现方式 |
 |---|---|
 | 桌面窗口 | Tauri 2 `WebviewWindow`（Win11 支持 Mica / Acrylic） |
-| 本地静态与媒体服务 | `axum` `127.0.0.1:27232`（`rust-embed` 前端资源 + `/local/audio` + `/audio-proxy` + `/player`） |
+| 本地静态与媒体服务 | `axum` `127.0.0.1:27232`（`rust-embed` 前端资源 + `/local/audio` + `/audio-proxy` + `/scrobble-eapi` + `/player`） |
 | 网易云 API | `ncm-api-rs` Rust 原生服务，挂载于 `/api/*` |
 | 前端 IPC 兼容层 | `src/utils/tauriBridge.js` 桥接至 `src-tauri/src/ipc.rs` |
 | 本地音乐与系统媒体 | `lofty` 标签/封面解析、`souvlaki` SMTC、Win32 `ITaskbarList3` 任务栏按钮与进度 |
@@ -64,8 +64,9 @@ Tauri 版复刻并增强了原桌面拓扑，让所有接口与静态资源同�
 - `src/utils/audioEngine.js`：10 段 Web Audio 均衡器引擎
 - `src/components/VueSlider.vue`：轻量无回弹进度/音量滑块组件
 - `src/views/lyrics.vue`：全屏歌词（含 YRC）、评论面板与音质切换
-- `src-tauri/src/lib.rs`：Tauri 入口、窗口、托盘、全局快捷键与自动更新检查
-- `src-tauri/src/server.rs`：本地 27232 服务（静态资源、`/api`、`/local/*`、`/audio-proxy`、`/player`）
+- `src-tauri/src/lib.rs`：Tauri 入口、WebView2 精简启动参数与低内存目标调度、窗口、托盘、全局快捷键与自动更新检查
+- `src-tauri/src/server.rs`：本地 27232 服务（静态资源、`/api`、`/scrobble-eapi`、`/local/*`、`/audio-proxy`、`/player`）
+- `src-tauri/src/ncbl.rs`：纯 Rust 官方桌面端 NCBL v3 加密播放日志上报（`_plv` / `_pld`）
 - `src-tauri/src/local_music.rs` / `smtc.rs` / `taskbar.rs` / `osd.rs`：本地音乐、SMTC、任务栏与桌面歌词
 
 ## 环境要求

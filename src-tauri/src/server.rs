@@ -28,6 +28,11 @@ const SERVER_ADDR: &str = "127.0.0.1:27232";
 const LOCAL_RANGE_CHUNK: u64 = 2 * 1024 * 1024;
 
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static NCM_CLIENT: OnceLock<ncm_api_rs::ApiClient> = OnceLock::new();
+
+fn ncm_client() -> &'static ncm_api_rs::ApiClient {
+    NCM_CLIENT.get_or_init(|| ncm_api_rs::create_client(None))
+}
 
 /// 发布时嵌入 beforeBuildCommand 生成的 dist，开发页面由 Vue 开发服务器提供。
 #[derive(RustEmbed)]
@@ -40,6 +45,184 @@ pub static PLAYER_STATE: Mutex<Value> = Mutex::new(Value::Null);
 
 async fn player_handler() -> Json<Value> {
     Json(PLAYER_STATE.lock().unwrap().clone())
+}
+
+fn de_opt_stringish<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct StringishVisitor;
+    impl<'de> serde::de::Visitor<'de> for StringishVisitor {
+        type Value = Option<String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an optional string or integer")
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: serde::Deserializer<'de>>(
+            self,
+            deserializer: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            deserializer.deserialize_any(self)
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+        fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+        fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(Some((v as i64).to_string()))
+        }
+    }
+    deserializer.deserialize_option(StringishVisitor)
+}
+
+#[derive(Deserialize)]
+struct ScrobbleReportPayload {
+    id: i64,
+    #[serde(default, deserialize_with = "de_opt_stringish")]
+    sourceid: Option<String>,
+    #[serde(default)]
+    time: Option<i64>,
+    #[serde(default)]
+    total: Option<i64>,
+    #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
+    end: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    bitrate: Option<i64>,
+    #[serde(default)]
+    level: Option<String>,
+    #[serde(default)]
+    fee: Option<i64>,
+    #[serde(default, rename = "vipType", deserialize_with = "de_opt_stringish")]
+    vip_type: Option<String>,
+    #[serde(default)]
+    proxy: Option<String>,
+    #[serde(default)]
+    cookie: Option<String>,
+}
+
+fn merge_cookies(headers: &HeaderMap, fallback: Option<&str>) -> String {
+    let header_cookie = headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let fallback_cookie = fallback.map(str::trim).filter(|s| !s.is_empty());
+    // 浏览器 Cookie 优先，仅当缺 MUSIC_U 或 __csrf 时由 fallback 补齐（parse_cookie_map 后写覆盖，故把 fallback 放前面）
+    match (fallback_cookie, header_cookie) {
+        (Some(fb), Some(hc)) => format!("{fb}; {hc}"),
+        (Some(fb), None) => fb.to_string(),
+        (None, Some(hc)) => hc.to_string(),
+        (None, None) => String::new(),
+    }
+}
+
+/// 官方桌面端 NCBL 加密播放日志上报通道：
+/// - action = "startplay" / "_plv" → 上传 _plv（写入「最近播放」）
+/// - action = "play" / "_pld"      → 上传 _pld（计入「听歌时长 / 累计听歌数 / 听歌排行」）
+async fn handle_scrobble_upload(headers: HeaderMap, q: ScrobbleReportPayload) -> Response {
+    if q.id <= 0 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "code": 400, "accepted": false, "msg": "invalid track id" })),
+        )
+            .into_response();
+    }
+
+    let action_raw = q.action.as_deref().unwrap_or("play").trim();
+    let event = if action_raw.eq_ignore_ascii_case("startplay")
+        || action_raw.eq_ignore_ascii_case("_plv")
+    {
+        crate::ncbl::PlaybackEvent::Plv
+    } else {
+        crate::ncbl::PlaybackEvent::Pld
+    };
+
+    let played_sec = q.time.unwrap_or(0).max(0);
+    if event == crate::ncbl::PlaybackEvent::Pld && played_sec <= 0 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "code": 400, "accepted": false, "msg": "invalid play duration" })),
+        )
+            .into_response();
+    }
+
+    let merged_cookie = merge_cookies(&headers, q.cookie.as_deref());
+    let total_sec = q.total.unwrap_or(0).max(0);
+    let completed = !q
+        .end
+        .as_deref()
+        .unwrap_or("playend")
+        .eq_ignore_ascii_case("interrupt");
+
+    let report = crate::ncbl::PlaybackReport {
+        id: q.id,
+        source_id: q.sourceid.unwrap_or_default(),
+        source: q.source.unwrap_or_else(|| "list".to_string()),
+        event,
+        played_sec,
+        total_sec: if total_sec > 0 { total_sec } else { played_sec },
+        completed,
+        bitrate_kbps: q.bitrate.unwrap_or(0).max(0),
+        level: q.level.unwrap_or_default(),
+        fee: q.fee.unwrap_or(0).max(0),
+        vip_type: q.vip_type.unwrap_or_default(),
+    };
+
+    match crate::ncbl::upload_playback_report(&report, &merged_cookie, q.proxy.as_deref()).await {
+        Ok(res) => {
+            if !res.accepted {
+                eprintln!(
+                    "[ncbl] 播放日志未被服务端接收 event={} id={} file={} remote={}",
+                    res.event, report.id, res.file_name, res.remote
+                );
+            }
+            (StatusCode::OK, Json(res)).into_response()
+        }
+        Err(e) if e.contains("MUSIC_U") => (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "code": 401, "accepted": false, "msg": e })),
+        )
+            .into_response(),
+        Err(e) => {
+            eprintln!("[ncbl] 上传播放日志失败 id={}: {e}", report.id);
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "code": 502, "accepted": false, "msg": e })),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn scrobble_get_handler(
+    headers: HeaderMap,
+    Query(q): Query<ScrobbleReportPayload>,
+) -> Response {
+    handle_scrobble_upload(headers, q).await
+}
+
+async fn scrobble_post_handler(
+    headers: HeaderMap,
+    Json(q): Json<ScrobbleReportPayload>,
+) -> Response {
+    handle_scrobble_upload(headers, q).await
 }
 
 #[derive(Deserialize)]
@@ -62,6 +245,7 @@ async fn lastfm_callback_handler(Query(q): Query<LastfmQuery>) -> impl IntoRespo
     }
     if let Some(app) = APP_HANDLE.get() {
         if let Some(win) = app.get_webview_window("main") {
+            crate::set_webview_memory_low(&win, false);
             let _ = win.emit("lastfm-callback", serde_json::json!([token]));
             let _ = win.show();
             let _ = win.unminimize();
@@ -437,11 +621,15 @@ pub fn start(app: AppHandle) -> Result<(), String> {
             }
         };
 
-        let ncm = ncm_api_rs::server::build_app(ncm_api_rs::create_client(None))
+        let ncm = ncm_api_rs::server::build_app(ncm_client().clone())
             .layer(middleware::from_fn(login_compat));
 
         let router = Router::new()
             .route("/player", get(player_handler))
+            .route(
+                "/scrobble-eapi",
+                get(scrobble_get_handler).post(scrobble_post_handler),
+            )
             .route("/lastfm/callback", get(lastfm_callback_handler))
             .route("/local/audio", get(local_audio_handler))
             .route("/local/cover", get(local_cover_handler))
@@ -460,7 +648,8 @@ pub fn start(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::bind_listener_for_test;
+    use super::{bind_listener_for_test, merge_cookies};
+    use axum::http::{header, HeaderMap, HeaderValue};
 
     #[test]
     fn bind_listener_reports_port_conflict() {
@@ -472,6 +661,24 @@ mod tests {
         assert!(
             err.contains("绑定失败") || err.contains("Address already in use"),
             "错误信息应说明绑定失败，实际为: {err}"
+        );
+    }
+
+    #[test]
+    fn merge_cookies_prefers_header_and_preserves_fallback() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, HeaderValue::from_static("MUSIC_U=from_hdr"));
+        let merged = merge_cookies(&headers, Some("MUSIC_U=from_fb; __csrf=abc"));
+        let parsed = crate::ncbl::parse_cookie_map(&merged);
+        assert_eq!(parsed.get("MUSIC_U").map(String::as_str), Some("from_hdr"));
+        assert_eq!(parsed.get("__csrf").map(String::as_str), Some("abc"));
+
+        let empty = HeaderMap::new();
+        let fb_only = merge_cookies(&empty, Some("MUSIC_U=only_fb"));
+        let parsed_fb = crate::ncbl::parse_cookie_map(&fb_only);
+        assert_eq!(
+            parsed_fb.get("MUSIC_U").map(String::as_str),
+            Some("only_fb")
         );
     }
 }

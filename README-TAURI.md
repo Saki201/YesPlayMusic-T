@@ -28,7 +28,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 | 原 Electron 实现 | Tauri 2 当前实现 |
 |---|---|
 | `@neteaseapireborn/api`（Node，端口 10754） | `ncm-api-rs` crate（Rust 原生，挂在 axum `/api` 下，支持 `/api/song/url/v1`） |
-| Express（27232：静态 + /api 代理 + /player） | axum（27232：`rust-embed` 静态 + `/api` + `/local/*` + `/audio-proxy` + `/player`） |
+| Express（27232：静态 + /api 代理 + /player） | axum（27232：`rust-embed` 静态 + `/api` + `/scrobble-eapi` + `/local/*` + `/audio-proxy` + `/player`） |
 | 窗口加载 `http://localhost:27232` | 同源加载 `http://127.0.0.1:27232`（Cookie 行为一致） |
 | `ipcRenderer` | `src/utils/tauriBridge.js` 桥接至 `src-tauri/src/ipc.rs` |
 | `@unblockneteasemusic/rust-napi` | 底层 `unm_engine` 系列 crate 直接集成 |
@@ -37,8 +37,9 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 关键文件：
 
-- `src-tauri/src/lib.rs` —— 应用入口：窗口、插件、托盘、快捷键、更新检查
-- `src-tauri/src/server.rs` —— 本地 27232 服务（静态资源、`/api`、`/local/audio`、`/local/cover`、`/audio-proxy`、`/lastfm/callback`、`/player`）
+- `src-tauri/src/lib.rs` —— 应用入口：WebView2 精简启动参数、单渲染进程合并、`SetMemoryUsageTargetLevel(LOW)` 动态回收、窗口、插件、托盘、快捷键、更新检查
+- `src-tauri/src/server.rs` —— 本地 27232 服务（静态资源、`/api`、`/scrobble-eapi`、`/local/audio`、`/local/cover`、`/audio-proxy`、`/lastfm/callback`、`/player`）
+- `src-tauri/src/ncbl.rs` —— 纯 Rust NCBL v3 加密日志上传（ChaCha20 + 256-bit RSA KeyWrap + Zstd 帧，`_plv` / `_pld` 真实播放时长同步）
 - `src-tauri/src/ipc.rs` —— 前端 IPC 分发中心（含异步播放状态同步）
 - `src-tauri/src/osd.rs` —— 桌面歌词窗口（事件驱动 `osdStateChanged`）
 - `src-tauri/src/local_music.rs` —— 本地音乐扫描与 `lofty` 元信息/内嵌封面解析
@@ -61,10 +62,10 @@ WebView 窗口（label `lyrics`）实现：
   事件，与托盘菜单同一路径）、字号增减、锁定、关闭
 - **锁定 = 鼠标点击穿透**（`set_ignore_cursor_events`），锁定后从托盘菜单
   「解锁桌面歌词」恢复
-- **数据流**：主窗口每秒推送播放状态（`update_player_state`，取 Howler 实时
+- **数据流与长句跟随**：主窗口每秒推送播放状态（`update_player_state`，取 Howler 实时
   进度）→ Rust 以 `osd-state` 事件转发；拖动进度条经 `seeked` channel 即时下发
-  `osd-seek`；歌词文本由页面自行请求同源 `/api/lyric` 并解析 LRC（含翻译合并），
-  页面本地插值进度驱动换行
+  `osd-seek`；歌词文本由页面自行请求同源 `/api/lyric/new` 并解析 YRC/LRC（含翻译合并）；
+  超长句采用高亮光标跟随滚动与亚像素词宽对齐，暂停时自动停滚并停掉 60fps 渲染循环省电
 - **配置**：settings.json 顶层 `osdLyrics` 键（`enabled`/`locked`/`fontSize`）。
   注意不能放进 `settings` 子树——前端每次变更会整体覆写该子树
 

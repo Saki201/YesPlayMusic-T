@@ -72,6 +72,7 @@ pub fn handle_close(app: &AppHandle) -> bool {
         "minimizeToTray" => {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.hide();
+                crate::set_webview_memory_low(&win, true);
             }
             true
         }
@@ -88,6 +89,7 @@ pub fn handle_close(app: &AppHandle) -> bool {
                     if minimize {
                         if let Some(win) = app2.get_webview_window("main") {
                             let _ = win.hide();
+                            crate::set_webview_memory_low(&win, true);
                         }
                     } else {
                         app2.exit(0);
@@ -109,6 +111,7 @@ pub async fn ipc_send(
         // ---- 窗口控制（Win32Titlebar.vue）----
         "minimize" => {
             let _ = window.minimize();
+            crate::set_webview_memory_low(&window, true);
         }
         "maximizeOrUnmaximize" => {
             let maximized = window.is_maximized().unwrap_or(false);

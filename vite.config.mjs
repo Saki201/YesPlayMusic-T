@@ -94,6 +94,10 @@ export default defineConfig(({ mode }) => {
                 target: 'http://127.0.0.1:27232',
                 changeOrigin: true,
               },
+              '/scrobble-eapi': {
+                target: 'http://127.0.0.1:27232',
+                changeOrigin: true,
+              },
             }
           : {}),
       },

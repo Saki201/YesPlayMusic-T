@@ -1,6 +1,6 @@
 [package]
 name = "yesplaymusic-t"
-version = "1.2.2"
+version = "1.2.3"
 description = "YesPlayMusic 的 Windows Tauri 重构版"
 authors = ["qier222"]
 edition = "2021"
@@ -37,6 +37,7 @@ souvlaki = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
+rand = "0.8"
 
 # UnblockNeteaseMusic 解灰（与原 @unblockneteasemusic/rust-napi@0.4 同源同版本）
 unm_engine = "0.4"
@@ -59,6 +60,8 @@ semver = "1"
 tauri-plugin-opener = "2"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 windows = { version = "0.58", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

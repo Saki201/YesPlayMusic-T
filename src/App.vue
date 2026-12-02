@@ -50,7 +50,7 @@
         @scroll="handleScroll"
       >
         <router-view v-slot="{ Component, route }">
-          <keep-alive :include="keepAliveComponents">
+          <keep-alive :include="keepAliveComponents" :max="2">
             <component
               :is="isPrimaryRoute ? null : Component"
               :key="route.meta.keepAlive ? route.name : route.fullPath"
@@ -67,7 +67,7 @@
     <ModalAddTrackToPlaylist v-if="isAccountLoggedIn" />
     <ModalNewPlaylist v-if="isAccountLoggedIn" />
     <transition v-if="enablePlayer" name="slide-up">
-      <Lyrics v-show="showLyrics" />
+      <Lyrics v-if="lyricsMounted" v-show="showLyrics" />
     </transition>
   </div>
 </template>
@@ -113,6 +113,7 @@ export default {
         library: false,
       },
       keepAliveComponents: ['Artist', 'ArtistMV', 'Next', 'Search', 'Login'],
+      lyricsMounted: false,
     };
   },
   computed: {
@@ -159,6 +160,12 @@ export default {
         if (name === 'home' || name === 'explore' || name === 'library') {
           this.visitedTabs[name] = true;
         }
+      },
+    },
+    showLyrics: {
+      immediate: true,
+      handler(val) {
+        if (val) this.lyricsMounted = true;
       },
     },
   },

@@ -3,7 +3,13 @@ import { getArtist } from '@/api/artist';
 import { trackScrobble, trackUpdateNowPlaying } from '@/api/lastfm';
 import { fmTrash, personalFM } from '@/api/others';
 import { getPlaylistDetail, intelligencePlaylist } from '@/api/playlist';
-import { getLyric, getMP3, getTrackDetail, scrobble } from '@/api/track';
+import {
+  getLyric,
+  getMP3,
+  getTrackDetail,
+  scrobble,
+  scrobbleBeacon,
+} from '@/api/track';
 import store from '@/store';
 import { isAccountLoggedIn } from '@/utils/auth';
 import {
@@ -93,6 +99,8 @@ const excludeSaveKeys = [
   '_preloadSeq',
   '_preloadAttemptedKey',
   '_seekGraceUntil',
+  '_lastScrobbledKey',
+  '_startedPlayKey',
   '_crossfadeTriggeredId',
   '_outgoingHowler',
   '_sleepTimer',
@@ -178,6 +186,8 @@ export default class {
     this._preloadSeq = 0;
     this._preloadAttemptedKey = '';
     this._seekGraceUntil = 0;
+    this._lastScrobbledKey = '';
+    this._startedPlayKey = '';
     this._crossfadeTriggeredId = null;
     this._sleepTimer = {
       mode: 'off',
@@ -586,27 +596,126 @@ export default class {
     this._shuffledList = shuffle(list);
     if (firstTrackID !== 'first') this._shuffledList.unshift(firstTrackID);
   }
-  async _scrobble(track, time, completed = false) {
-    console.debug(
-      `[debug][Player.js] scrobble track 👉 ${track.name} by ${track.ar[0].name} 👉 time:${time} completed: ${completed}`
+  _getScrobbleSource() {
+    if (this._isPersonalFM) return 'fm';
+    const type = this._playlistSource?.type;
+    if (type === 'album') return 'album';
+    if (type === 'artist') return 'artist';
+    return 'list';
+  }
+  _getScrobbleSessionKey(trackId) {
+    const seq =
+      this._currentPlayContext &&
+      String(this._currentPlayContext.trackId) === String(trackId)
+        ? this._currentPlayContext.seq
+        : 0;
+    return `${trackId}:${seq}`;
+  }
+  _buildScrobblePayload(track, { action, time = 0, completed = false }) {
+    const totalSec = Math.max(0, Math.round((track?.dt || 0) / 1000));
+    const sourceId = String(
+      this.playlistSource?.id || track?.al?.id || track?.id || ''
     );
-    const trackDuration = ~~(track.dt / 1000);
-    time = completed ? trackDuration : ~~time;
-    scrobble({
-      id: track.id,
-      sourceid: this.playlistSource.id,
-      time,
-    });
-    if (
+    const bitrateKbps = Math.max(
+      0,
+      Math.round((Number(this._audioSourceMeta?.bitRate) || 0) / 1000)
+    );
+    const level =
+      this._audioSourceMeta?.level ||
+      this._currentPlayContext?.actualLevel ||
+      '';
+    return {
+      id: Number(track.id) || 0,
+      sourceid: sourceId,
+      source: this._getScrobbleSource(),
+      action,
+      time: Math.max(0, Math.round(Number(time) || 0)),
+      total: totalSec,
+      end: completed ? 'playend' : 'interrupt',
+      bitrate: bitrateKbps,
+      level,
+      fee: Number(track?.fee) || 0,
+      vipType: String(store.state.data?.user?.vipType ?? ''),
+    };
+  }
+  _reportStartPlay(track) {
+    if (!track?.id || track._local || isLocalTrackId(track.id)) return;
+    if (!isAccountLoggedIn()) return;
+    const key = this._getScrobbleSessionKey(track.id);
+    if (this._startedPlayKey === key) return;
+    this._startedPlayKey = key;
+    scrobble(
+      this._buildScrobblePayload(track, {
+        action: 'startplay',
+        time: 0,
+        completed: false,
+      })
+    ).catch(() => {});
+  }
+  flushScrobbleBeforeUnload() {
+    const track = this._loadedTrack ?? this._currentTrack;
+    if (!track?.id || track._local || isLocalTrackId(track.id)) return;
+    if (!isAccountLoggedIn()) return;
+    const sessionKey = this._getScrobbleSessionKey(track.id);
+    if (this._lastScrobbledKey === sessionKey) return;
+    const rawSeek = this._howler?.seek();
+    const elapsed =
+      typeof rawSeek === 'number' && Number.isFinite(rawSeek) && rawSeek > 0
+        ? rawSeek
+        : this._progress;
+    const playedSec = Math.max(0, ~~(Number(elapsed) || 0));
+    if (playedSec < 5) return;
+    this._lastScrobbledKey = sessionKey;
+    scrobbleBeacon(
+      this._buildScrobblePayload(track, {
+        action: 'play',
+        time: playedSec,
+        completed: false,
+      })
+    );
+  }
+  async _scrobble(track, time, completed = false) {
+    if (!track?.id || track._local || isLocalTrackId(track.id)) return;
+    const sessionKey = this._getScrobbleSessionKey(track.id);
+    // 防止自然播完时 _nextTrackCallback 与紧随其后的 _replaceCurrentTrack 连续双发（第二次 time=0）
+    if (this._lastScrobbledKey === sessionKey) {
+      return;
+    }
+    const trackDuration = Math.max(0, Math.round((track.dt || 0) / 1000));
+    const playedSec = completed
+      ? trackDuration
+      : Math.max(0, ~~(Number(time) || 0));
+    // 未登录或播放不足 5 秒的快速切歌不上报网易云，减少无效打卡记录
+    const shouldReportNetease =
+      isAccountLoggedIn() && (completed || playedSec >= 5);
+    const shouldReportLastfm =
       store.state.lastfm.key !== undefined &&
-      (time >= trackDuration / 2 || time >= 240)
-    ) {
-      const timestamp = ~~(new Date().getTime() / 1000) - time;
+      (playedSec >= trackDuration / 2 || playedSec >= 240);
+
+    if (!shouldReportNetease && !shouldReportLastfm) {
+      return;
+    }
+    this._lastScrobbledKey = sessionKey;
+
+    console.debug(
+      `[debug][Player.js] scrobble track 👉 ${track.name} by ${track.ar?.[0]?.name || ''} 👉 time:${playedSec} completed: ${completed}`
+    );
+    if (shouldReportNetease) {
+      scrobble(
+        this._buildScrobblePayload(track, {
+          action: 'play',
+          time: playedSec,
+          completed,
+        })
+      ).catch(() => {});
+    }
+    if (shouldReportLastfm) {
+      const timestamp = ~~(new Date().getTime() / 1000) - playedSec;
       trackScrobble({
-        artist: track.ar[0].name,
+        artist: track.ar?.[0]?.name || '',
         track: track.name,
         timestamp,
-        album: track.al.name,
+        album: track.al?.name || '',
         trackNumber: track.no,
         duration: trackDuration,
       });
@@ -945,60 +1054,75 @@ export default class {
     );
     this._activateHowler(howler, { autoplay, crossfadeMs, eqEnabled });
   }
+  async _readAudioSourceHeader(source) {
+    if (!source) return null;
+    if (typeof Blob !== 'undefined' && source instanceof Blob) {
+      return source.slice(0, Math.min(source.size, 65536)).arrayBuffer();
+    }
+    return source;
+  }
+  _createTypedAudioBlobURL(data, mime = '') {
+    // 磁盘托管 Blob 直接零拷贝挂接 ObjectURL，兼容历史 ArrayBuffer 缓存
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      const typed =
+        mime && data.type !== mime ? data.slice(0, data.size, mime) : data;
+      return URL.createObjectURL(typed);
+    }
+    const blobOptions = mime ? { type: mime } : undefined;
+    return URL.createObjectURL(new Blob([data], blobOptions));
+  }
   _getAudioSourceBlobURL(data, mime = '') {
     // 构造 Blob 时显式携带真实 MIME，避免 WebView2 / Chromium 对无类型 Blob 触发 MEDIA_ERR_SRC_NOT_SUPPORTED
-    const blobOptions = mime ? { type: mime } : undefined;
-    const source = URL.createObjectURL(new Blob([data], blobOptions));
+    const source = this._createTypedAudioBlobURL(data, mime);
     this._replaceBlobRecords(source, 0);
     return source;
   }
-  _getAudioSourceFromCache(id, options = {}) {
+  async _getAudioSourceFromCache(id, options = {}) {
     const { prefetch = false } = options;
-    return getTrackSource(id).then(t => {
-      if (!t?.source) return null;
-      // 过小的缓存几乎一定是试听片段/失败半包，黑胶 VIP 也该丢弃重拉
-      // 完整 320k 约 2.4MB/分钟；小于 200KB 直接视为无效
-      const size =
-        t.source.byteLength ?? t.source.size ?? (t.source.length || 0);
-      if (size > 0 && size < 200 * 1024) {
-        console.warn(`[Player] 丢弃过短音源缓存 id=${id} size=${size}`);
-        deleteTrackSource(id).catch(() => {});
-        return null;
-      }
+    const t = await getTrackSource(id);
+    if (!t?.source) return null;
+    // 过小的缓存几乎一定是试听片段/失败半包，黑胶 VIP 也该丢弃重拉
+    // 完整 320k 约 2.4MB/分钟；小于 200KB 直接视为无效
+    const size = t.source.size ?? t.source.byteLength ?? (t.source.length || 0);
+    if (size > 0 && size < 200 * 1024) {
+      console.warn(`[Player] 丢弃过短音源缓存 id=${id} size=${size}`);
+      deleteTrackSource(id).catch(() => {});
+      return null;
+    }
 
-      // 校验缓存魔数，拦截历史写入的 HTML/JSON 坏包
-      const magic = detectAudioMagic(t.source);
-      if (!magic.valid) {
-        console.warn(
-          `[Player] 丢弃损坏/非音频缓存 id=${id} reason=${magic.reason}`
-        );
-        deleteTrackSource(id).catch(() => {});
-        return null;
-      }
-
-      // 预缓存下一首若已命中有效缓存，直接结束，不创建/吊销当前曲目的 Blob URL，也不污染当前音质标记
-      if (prefetch) {
-        return 'cached';
-      }
-
-      const mime = t.mime || magic.mime || extToAudioMime(t.ext) || '';
-      const ext = t.ext || magic.ext || mimeToAudioExt(mime) || '';
-      this._audioSourceMeta = formatQualityBadge(
-        t.from || 'netease',
-        t.bitRate,
-        ext,
-        t.level || ''
+    // 仅读头部 64KB 校验魔数，拦截历史写入的 HTML/JSON 坏包，不把整首 FLAC 拉进 JS 堆
+    const headerBuf = await this._readAudioSourceHeader(t.source);
+    const magic = detectAudioMagic(headerBuf);
+    if (!magic.valid) {
+      console.warn(
+        `[Player] 丢弃损坏/非音频缓存 id=${id} reason=${magic.reason}`
       );
-      if (
-        this._currentPlayContext &&
-        String(this._currentPlayContext.trackId) === String(id)
-      ) {
-        this._currentPlayContext.sourceType = 'cache';
-        this._currentPlayContext.actualLevel = t.level || '';
-        this._currentPlayContext.ext = ext;
-      }
-      return this._getAudioSourceBlobURL(t.source, mime);
-    });
+      deleteTrackSource(id).catch(() => {});
+      return null;
+    }
+
+    // 预缓存下一首若已命中有效缓存，直接结束，不创建/吊销当前曲目的 Blob URL，也不污染当前音质标记
+    if (prefetch) {
+      return 'cached';
+    }
+
+    const mime = t.mime || magic.mime || extToAudioMime(t.ext) || '';
+    const ext = t.ext || magic.ext || mimeToAudioExt(mime) || '';
+    this._audioSourceMeta = formatQualityBadge(
+      t.from || 'netease',
+      t.bitRate,
+      ext,
+      t.level || ''
+    );
+    if (
+      this._currentPlayContext &&
+      String(this._currentPlayContext.trackId) === String(id)
+    ) {
+      this._currentPlayContext.sourceType = 'cache';
+      this._currentPlayContext.actualLevel = t.level || '';
+      this._currentPlayContext.ext = ext;
+    }
+    return this._getAudioSourceBlobURL(t.source, mime);
   }
   _isTrialSongUrl(info) {
     if (!info) return true;
@@ -1362,8 +1486,10 @@ export default class {
     const httpsPic = pic.replace(/^http:/, 'https:');
     const img224 = new Image();
     img224.src = `${httpsPic}?param=224y224`;
-    const img512 = new Image();
-    img512.src = `${httpsPic}?param=512y512`;
+    if (store.state.showLyrics) {
+      const img512 = new Image();
+      img512.src = `${httpsPic}?param=512y512`;
+    }
   }
   async _resolvePreloadAudioSource(track) {
     if (!track?.id) return null;
@@ -1389,19 +1515,18 @@ export default class {
     const cached = await getTrackSource(String(track.id)).catch(() => null);
     if (cached?.source) {
       const size =
-        cached.source.byteLength ??
         cached.source.size ??
+        cached.source.byteLength ??
         (cached.source.length || 0);
-      const magic = detectAudioMagic(cached.source);
+      const headerBuf = await this._readAudioSourceHeader(cached.source);
+      const magic = detectAudioMagic(headerBuf);
       if ((size > 0 && size < 200 * 1024) || !magic.valid) {
         deleteTrackSource(track.id).catch(() => {});
       } else {
         const mime =
           cached.mime || magic.mime || extToAudioMime(cached.ext) || '';
         const ext = cached.ext || magic.ext || mimeToAudioExt(mime) || '';
-        const blobUrl = URL.createObjectURL(
-          new Blob([cached.source], mime ? { type: mime } : undefined)
-        );
+        const blobUrl = this._createTypedAudioBlobURL(cached.source, mime);
         return {
           sourceUrl: blobUrl,
           blobUrl,
@@ -1682,7 +1807,12 @@ export default class {
     // currentTrack 的 id 可能已被乐观更新改写，不能直接拿来当上一首
     const outgoingTrack = this._loadedTrack ?? this._currentTrack;
     if (autoplay && outgoingTrack?.name && !outgoingTrack._local) {
-      this._scrobble(outgoingTrack, this._howler?.seek());
+      const rawSeek = this._howler?.seek();
+      const elapsed =
+        typeof rawSeek === 'number' && Number.isFinite(rawSeek) && rawSeek > 0
+          ? rawSeek
+          : this._progress;
+      this._scrobble(outgoingTrack, elapsed);
     }
     this._setCurrentTrackIdOptimistically(id);
     this._preloadAttemptedKey = '';
@@ -2065,6 +2195,7 @@ export default class {
       // 避免因"忘记设置"导致在播放时播放器不显示的Bug
       this._enabled = true;
       this._setPlaying(true);
+      this._reportStartPlay(this._currentTrack);
       if (this._currentTrack.name) {
         setTitle(this._currentTrack);
       }

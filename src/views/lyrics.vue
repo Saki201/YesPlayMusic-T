@@ -6,8 +6,9 @@
   >
     <div
       v-if="
-        (settings.lyricsBackground === 'blur') |
-          (settings.lyricsBackground === 'dynamic')
+        showLyrics &&
+        (settings.lyricsBackground === 'blur' ||
+          settings.lyricsBackground === 'dynamic')
       "
       class="lyrics-background-stack"
     >
@@ -510,6 +511,7 @@ export default {
       bgLayerA: '',
       bgLayerB: '',
       activeBgLayer: 'a',
+      lastCoverColorUrl: '',
       currentProgress: 0,
       date: this.formatTime(new Date()),
       isFullscreen: !!document.fullscreenElement,
@@ -556,7 +558,7 @@ export default {
       const pic = this.player.currentTrack?.al?.picUrl || '';
       if (!pic) return '';
       if (pic.startsWith('/')) return pic;
-      return `${pic.replace(/^http:/, 'https:')}?param=512y512`;
+      return `${pic.replace(/^http:/, 'https:')}?param=256y256`;
     },
     isShowLyricTypeSwitch() {
       return this.romalyric.length > 0 && this.tlyric.length > 0;
@@ -700,11 +702,13 @@ export default {
     },
     currentTrack(newVal, oldVal) {
       this.getLyric();
-      this.getCoverColor();
+      if (this.showLyrics) {
+        this.getCoverColor();
+      }
       // 切歌时重置评论（乐观更新会让 currentTrack 对象替换两次，按 id 去重）
       if (newVal?.id !== oldVal?.id) {
         this.resetComments();
-        if (this.rightPanel === 'comments') {
+        if (this.showLyrics && this.rightPanel === 'comments') {
           this.loadComments();
         }
       }
@@ -713,19 +717,32 @@ export default {
       if (show) {
         this.initDate();
         this.setLyricsInterval();
+        this.getCoverColor();
+        if (
+          this.rightPanel === 'comments' &&
+          !this.comments.length &&
+          !this.commentsLoading
+        ) {
+          this.loadComments();
+        }
       } else {
         clearInterval(this.lyricsInterval);
         this.lyricsInterval = null;
         clearInterval(this.timer);
         this.timer = null;
+        // 隐藏歌词页时释放大评论列表与楼中楼 DOM / 头像位图，回显时按需重拉
+        if (this.comments.length > 40) {
+          this.resetComments();
+        }
       }
     },
   },
   created() {
     this.getLyric();
-    this.getCoverColor();
     if (this.showLyrics) {
+      this.getCoverColor();
       this.initDate();
+      this.setLyricsInterval();
     }
     document.addEventListener('keydown', e => {
       if (e.key === 'F11') {
@@ -1180,7 +1197,7 @@ export default {
     getCoverColor() {
       if (this.settings.lyricsBackground !== true) return;
       const picUrl = this.currentTrack?.al?.picUrl;
-      if (!picUrl) return;
+      if (!picUrl || picUrl === this.lastCoverColorUrl) return;
       const cover = picUrl.replace(/^http:/, 'https:') + '?param=256y256';
       Vibrant.from(cover, { colorCount: 1 })
         .getPalette()
@@ -1188,6 +1205,7 @@ export default {
           // 切歌乐观更新可能触发两次取色，丢弃已过期封面的结果
           if (this.currentTrack?.al?.picUrl !== picUrl) return;
           if (!palette?.DarkMuted?._rgb) return;
+          this.lastCoverColorUrl = picUrl;
           const originColor = Color.rgb(palette.DarkMuted._rgb);
           const color = originColor.darken(0.1).rgb().string();
           const color2 = originColor.lighten(0.28).rotate(-30).rgb().string();

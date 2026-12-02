@@ -67,6 +67,8 @@ const PLAYER_SKIP_SAVE_KEYS = new Set([
   '_preloadSeq',
   '_preloadAttemptedKey',
   '_seekGraceUntil',
+  '_lastScrobbledKey',
+  '_startedPlayKey',
   '_crossfadeTriggeredId',
   '_sleepTimer',
   '_lastIpcPlaying',
@@ -88,7 +90,10 @@ const flushPlayerSave = () => {
   }
 };
 if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', flushPlayerSave);
+  window.addEventListener('beforeunload', () => {
+    flushPlayerSave();
+    rawPlayer.flushScrobbleBeforeUnload();
+  });
 }
 
 const proxiedPlayer = new Proxy(rawPlayer, {

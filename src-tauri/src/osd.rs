@@ -114,8 +114,9 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         let _ = win.destroy();
         return Err(e);
     }
-    // 恢复上次的锁定（点击穿透）状态
+    // 恢复上次的锁定（点击穿透）状态，桌面歌词常驻低内存目标以配合主窗口后台回收
     let _ = win.set_ignore_cursor_events(is_locked(app));
+    crate::set_webview_memory_low(&win, true);
 
     let app2 = app.clone();
     win.on_window_event(move |event| match event {

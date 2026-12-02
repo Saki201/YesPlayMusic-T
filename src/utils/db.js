@@ -35,6 +35,11 @@ db.version(1).stores({
 
 let tracksCacheBytes = 0;
 
+function getSourceByteSize(source) {
+  if (!source) return 0;
+  return source.size ?? source.byteLength ?? 0;
+}
+
 async function deleteExcessCache() {
   if (
     store.state.settings.cacheLimit === false ||
@@ -44,10 +49,12 @@ async function deleteExcessCache() {
   }
   try {
     const delCache = await db.trackSources.orderBy('createTime').first();
+    if (!delCache) return;
     await db.trackSources.delete(delCache.id);
-    tracksCacheBytes -= delCache.source.byteLength;
+    const delSize = getSourceByteSize(delCache.source);
+    tracksCacheBytes = Math.max(0, tracksCacheBytes - delSize);
     console.debug(
-      `[debug][db.js] deleteExcessCacheSucces, track: ${delCache.name}, size: ${delCache.source.byteLength}, cacheSize:${tracksCacheBytes}`
+      `[debug][db.js] deleteExcessCacheSucces, track: ${delCache.name}, size: ${delSize}, cacheSize:${tracksCacheBytes}`
     );
     deleteExcessCache();
   } catch (error) {
@@ -68,35 +75,33 @@ export function cacheTrackSource(
     (trackInfo.ar && trackInfo.ar[0]?.name) ||
     (trackInfo.artists && trackInfo.artists[0]?.name) ||
     'Unknown';
-  let cover = trackInfo.al?.picUrl || '';
-  if (cover) {
-    if (cover.slice(0, 5) !== 'https') {
-      cover = 'https' + cover.slice(4);
-    }
-    axios.get(`${cover}?param=512y512`).catch(() => {});
-    axios.get(`${cover}?param=224y224`).catch(() => {});
-    axios.get(`${cover}?param=1024y1024`).catch(() => {});
-  }
+  // 使用 responseType: 'blob' 让 Chromium 直接走磁盘/Blob 存储，避免 40-100MB FLAC ArrayBuffer 挤爆渲染进程 JS 堆
   return axios
     .get(url, {
-      responseType: 'arraybuffer',
+      responseType: 'blob',
     })
-    .then(response => {
-      const data = response.data;
+    .then(async response => {
+      const rawBlob = response.data;
+      if (!(rawBlob instanceof Blob) || rawBlob.size === 0) {
+        return null;
+      }
+      const headerSlice = rawBlob.slice(0, Math.min(rawBlob.size, 65536));
+      const headerBuf = await headerSlice.arrayBuffer();
       const contentType =
         response.headers?.['content-type'] ||
         response.headers?.['Content-Type'] ||
+        rawBlob.type ||
         meta.mime ||
         '';
       const resolved = validateAndResolveAudioMime(
         contentType,
-        data,
+        headerBuf,
         meta.ext || '',
         url
       );
       if (!resolved) {
         console.warn(
-          `[db.js] 跳过非音频响应缓存 👉 ${name} (Content-Type: ${contentType || 'unknown'}, size: ${data?.byteLength || 0})`
+          `[db.js] 跳过非音频响应缓存 👉 ${name} (Content-Type: ${contentType || 'unknown'}, size: ${rawBlob.size})`
         );
         return null;
       }
@@ -106,10 +111,14 @@ export function cacheTrackSource(
       const level = String(meta.level || '')
         .trim()
         .toLowerCase();
+      const typedBlob =
+        mime && rawBlob.type !== mime
+          ? rawBlob.slice(0, rawBlob.size, mime)
+          : rawBlob;
 
-      db.trackSources.put({
+      await db.trackSources.put({
         id: trackInfo.id,
-        source: data,
+        source: typedBlob,
         bitRate,
         from,
         mime,
@@ -122,11 +131,10 @@ export function cacheTrackSource(
       console.debug(
         `[debug][db.js] cached track 👉 ${name} by ${artist} (${mime || ext || 'audio'})`
       );
-      tracksCacheBytes += data.byteLength;
+      tracksCacheBytes += typedBlob.size;
       deleteExcessCache();
       return {
         trackID: trackInfo.id,
-        source: data,
         bitRate,
         mime,
         ext,
@@ -213,7 +221,7 @@ export function countDBSize() {
   const trackSizes = [];
   return db.trackSources
     .each(track => {
-      trackSizes.push(track.source.byteLength);
+      trackSizes.push(getSourceByteSize(track.source));
     })
     .then(() => {
       const res = {

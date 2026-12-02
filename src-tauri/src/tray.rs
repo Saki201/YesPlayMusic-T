@@ -211,6 +211,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             {
                 let app = tray.app_handle();
                 if let Some(win) = app.get_webview_window("main") {
+                    crate::set_webview_memory_low(&win, false);
                     let _ = win.show();
                     let _ = win.unminimize();
                     let _ = win.set_focus();
