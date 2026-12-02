@@ -887,45 +887,51 @@
           return out;
         }
 
-        // 翻译对齐：yrc 与 tlyric 时间戳经常差几十～几百 ms，
-        // 仅用 10ms 键或 0.35s 阈值会漏很多句 → 表现为「有的句有翻译、有的没有」。
-        // 策略：精确键 → 最近邻（阈值 1.2s）→ 按句序兜底（数量接近时）。
+        // 翻译对齐：同轴（yrc+ytlrc / lrc+tlyric）精确命中；跨轴回退时按最近邻（不越界抢邻句）+ 句序兜底
         function matchTranslations(result, tlyricText) {
           if (!tlyricText || !result.length) return;
           var tLines = parseLrc(tlyricText).lines;
           if (!tLines.length) return;
 
-          var tMap = {};
-          for (var i = 0; i < tLines.length; i++) {
-            // 10ms / 100ms 两级键，兼容不同精度
-            tMap[Math.round(tLines[i].t * 100)] = tLines[i].txt;
-            tMap[Math.round(tLines[i].t * 10)] = tLines[i].txt;
-          }
-
           var used = {};
+          // Pass 1: 精确时间匹配（<=25ms）
           for (var j = 0; j < result.length; j++) {
-            var key100 = Math.round(result[j].t * 100);
-            var key10 = Math.round(result[j].t * 10);
-            var tr = tMap[key100] || tMap[key10] || null;
-            if (!tr) {
-              var best = null;
-              var bestD = 1.2; // 放宽到 1.2s
-              var bestIdx = -1;
-              for (var p = 0; p < tLines.length; p++) {
-                if (used[p]) continue;
-                var d = Math.abs(tLines[p].t - result[j].t);
-                if (d < bestD) {
-                  bestD = d;
-                  best = tLines[p].txt;
-                  bestIdx = p;
-                }
-              }
-              if (best != null) {
-                tr = best;
-                if (bestIdx >= 0) used[bestIdx] = true;
+            var bestExact = -1;
+            var bestExactD = 0.026;
+            for (var p = 0; p < tLines.length; p++) {
+              if (used[p]) continue;
+              var d0 = Math.abs(tLines[p].t - result[j].t);
+              if (d0 < bestExactD) {
+                bestExactD = d0;
+                bestExact = p;
               }
             }
-            if (tr) result[j].tr = tr;
+            if (bestExact >= 0) {
+              result[j].tr = tLines[bestExact].txt;
+              used[bestExact] = true;
+            }
+          }
+
+          // Pass 2: 跨轴容差最近邻（<=1.2s），且不抢邻句翻译
+          for (j = 0; j < result.length; j++) {
+            if (result[j].tr) continue;
+            var prevT = j > 0 ? result[j - 1].t : -Infinity;
+            var nextT = j + 1 < result.length ? result[j + 1].t : Infinity;
+            var bestIdx = -1;
+            var bestD = 1.2;
+            for (p = 0; p < tLines.length; p++) {
+              if (used[p]) continue;
+              var st = tLines[p].t;
+              var d = Math.abs(st - result[j].t);
+              if (d >= bestD) continue;
+              if (d > Math.abs(st - prevT) || d > Math.abs(st - nextT)) continue;
+              bestD = d;
+              bestIdx = p;
+            }
+            if (bestIdx >= 0) {
+              result[j].tr = tLines[bestIdx].txt;
+              used[bestIdx] = true;
+            }
           }
 
           // 仍有大量未匹配且句数接近：按顺序填未占用的翻译（跳过已有 tr 的主句）
@@ -946,10 +952,11 @@
           }
         }
 
-        function buildLyrics(lrcText, tlyricText, yrcText) {
+        function buildLyrics(lrcText, tlyricText, yrcText, ytlrcText) {
           var yrcLines = yrcText ? parseYrc(yrcText) : [];
+          var useYrc = yrcLines.length > 0;
           var result;
-          if (yrcLines.length) {
+          if (useYrc) {
             result = yrcLines;
           } else {
             var main = parseLrc(lrcText);
@@ -960,8 +967,11 @@
               for (var k = 0; k < result.length; k++) result[k].t -= main.offset;
             }
           }
-          // 优先 tlyric，其次 ytlrc（新接口逐字翻译有时在 ytlrc）
-          matchTranslations(result, tlyricText);
+          // 同轴优先：YRC 优先配对 ytlrc，LRC 优先配对 tlyric
+          var preferredTrans = useYrc
+            ? ytlrcText || tlyricText || ''
+            : tlyricText || ytlrcText || '';
+          matchTranslations(result, preferredTrans);
           for (var n = 0; n < result.length; n++) {
             if (result[n].end == null) {
               result[n].end =
@@ -987,12 +997,9 @@
               '';
             if (typeof yrc !== 'string') yrc = (yrc && yrc.lyric) || '';
             var lrc = (data && data.lrc && data.lrc.lyric) || '';
-            // 翻译字段优先级：tlyric → ytlrc → romalrc 不作为翻译
-            var tlyric =
-              (data && data.tlyric && data.tlyric.lyric) ||
-              (data && data.ytlrc && data.ytlrc.lyric) ||
-              '';
-            lines = buildLyrics(lrc, tlyric, yrc);
+            var tlyric = (data && data.tlyric && data.tlyric.lyric) || '';
+            var ytlrc = (data && data.ytlrc && data.ytlrc.lyric) || '';
+            lines = buildLyrics(lrc, tlyric, yrc, ytlrc);
             curIdx = -2;
             lastWordKey = '';
             renderMode = '';

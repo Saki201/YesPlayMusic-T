@@ -79,7 +79,7 @@
           :track-prop="item.track"
           :track-no="item.realIndex + 1"
           :highlight-playing-track="highlightPlayingTrack"
-          @dblclick="playThisList(item.track.id || item.track.songId)"
+          @click="onTrackClick($event, item.track.id || item.track.songId)"
           @click.right="openMenu($event, item.track, item.realIndex)"
         />
       </div>
@@ -386,6 +386,11 @@ export default {
         al: { picUrl: '' },
       };
       this.rightClickedTrackIndex = -1;
+    },
+    onTrackClick(event, trackID) {
+      // 点击歌手/专辑链接或收藏/播放等内部按钮时不触发整行单击播放
+      if (event?.target?.closest?.('a, button')) return;
+      this.playThisList(trackID);
     },
     playThisList(trackID) {
       if (this.dbclickTrackFunc === 'default') {

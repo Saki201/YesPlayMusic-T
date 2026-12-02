@@ -132,13 +132,17 @@ pub async fn ipc_send(
                 let _ = window.unmaximize();
             }
             let _ = window.set_fullscreen(true);
+            let _ = window.emit("isFullscreen", serde_json::json!([true]));
         }
         "exitFullscreen" => {
             let _ = window.set_fullscreen(false);
             // 退出全屏后恢复之前的最大化状态
-            if WAS_MAXIMIZED.swap(false, Ordering::Relaxed) {
+            let restore_max = WAS_MAXIMIZED.swap(false, Ordering::Relaxed);
+            if restore_max {
                 let _ = window.maximize();
             }
+            let _ = window.emit("isFullscreen", serde_json::json!([false]));
+            let _ = window.emit("isMaximized", serde_json::json!([restore_max]));
         }
         "close" => {
             handle_close(&app);

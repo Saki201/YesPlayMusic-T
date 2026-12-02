@@ -1,7 +1,11 @@
 <template>
   <transition name="queue-fade">
     <div v-if="showQueueDrawer" class="queue-overlay" @click.self="close">
-      <aside class="queue-drawer" @click.stop>
+      <aside
+        class="queue-drawer"
+        :class="{ 'is-dragging': dragging }"
+        @click.stop
+      >
         <header class="drawer-header">
           <div class="title-wrap">
             <h3>播放队列</h3>
@@ -37,14 +41,22 @@
               v-for="(track, idx) in playNextTracks"
               :key="`pn-${track.id}-${idx}`"
               class="queue-item"
-              :class="{ 'drag-over': dragTarget === `pn-${idx}` }"
-              draggable="true"
-              @dragstart="onDragStart('playNext', idx, $event)"
-              @dragover.prevent="dragTarget = `pn-${idx}`"
-              @dragleave="dragTarget = ''"
-              @drop.prevent="onDrop('playNext', idx)"
-              @dragend="resetDrag"
-              @dblclick="playNextItem(track.id)"
+              :class="{
+                'is-dragging-source':
+                  dragging && dragType === 'playNext' && dragFrom === idx,
+                'drag-over-before':
+                  dragging &&
+                  dragHoverKey === `playNext-${idx}` &&
+                  dragHoverPos === 'before',
+                'drag-over-after':
+                  dragging &&
+                  dragHoverKey === `playNext-${idx}` &&
+                  dragHoverPos === 'after',
+              }"
+              data-drag-type="playNext"
+              :data-drag-index="idx"
+              @pointerdown="onItemPointerDown('playNext', idx, track, $event)"
+              @click="onQueueItemClick($event, () => playNextItem(track.id))"
             >
               <span class="drag-grip" title="拖动排序">⋮⋮</span>
               <img
@@ -73,7 +85,7 @@
           <section class="queue-section">
             <div class="section-head">
               <span>播放列表（{{ player.list.length }}）</span>
-              <span class="hint">拖动调整顺序 · 双击播放</span>
+              <span class="hint">拖动调整顺序 · 单击播放</span>
             </div>
 
             <div v-if="!listTracks.length && !loading" class="empty-tip">
@@ -84,21 +96,31 @@
             </div>
 
             <div
-              v-for="(item, idx) in listTracks"
+              v-for="item in listTracks"
               :key="`list-${item.id}-${item.listIndex}`"
               :ref="item.listIndex === player.current ? 'currentItem' : null"
               class="queue-item"
               :class="{
                 playing: item.listIndex === player.current,
-                'drag-over': dragTarget === `list-${idx}`,
+                'is-dragging-source':
+                  dragging &&
+                  dragType === 'list' &&
+                  dragFrom === item.listIndex,
+                'drag-over-before':
+                  dragging &&
+                  dragHoverKey === `list-${item.listIndex}` &&
+                  dragHoverPos === 'before',
+                'drag-over-after':
+                  dragging &&
+                  dragHoverKey === `list-${item.listIndex}` &&
+                  dragHoverPos === 'after',
               }"
-              draggable="true"
-              @dragstart="onDragStart('list', item.listIndex, $event)"
-              @dragover.prevent="dragTarget = `list-${idx}`"
-              @dragleave="dragTarget = ''"
-              @drop.prevent="onDrop('list', item.listIndex)"
-              @dragend="resetDrag"
-              @dblclick="playListTrack(item.id)"
+              data-drag-type="list"
+              :data-drag-index="item.listIndex"
+              @pointerdown="
+                onItemPointerDown('list', item.listIndex, item.track, $event)
+              "
+              @click="onQueueItemClick($event, () => playListTrack(item.id))"
             >
               <span class="drag-grip" title="拖动排序">⋮⋮</span>
               <img
@@ -139,6 +161,20 @@
             </button>
           </section>
         </div>
+
+        <div
+          v-if="dragging && dragGhost"
+          class="queue-item drag-ghost"
+          :style="dragGhostStyle"
+        >
+          <span class="drag-grip">⋮⋮</span>
+          <img v-if="dragGhost.cover" class="cover" :src="dragGhost.cover" />
+          <div v-else class="cover placeholder">♪</div>
+          <div class="meta">
+            <div class="name">{{ dragGhost.name }}</div>
+            <div class="artist">{{ dragGhost.artist }}</div>
+          </div>
+        </div>
       </aside>
     </div>
   </transition>
@@ -159,13 +195,29 @@ export default {
       trackCache: {},
       visibleEnd: PAGE_SIZE,
       loading: false,
+      dragging: false,
       dragType: '',
       dragFrom: -1,
-      dragTarget: '',
+      dragToIndex: -1,
+      dragHoverKey: '',
+      dragHoverPos: '',
+      dragGhost: null,
+      dragPending: null,
+      suppressClickUntil: 0,
+      autoScrollRaf: 0,
+      lastPointerY: 0,
     };
   },
   computed: {
     ...mapState(['showQueueDrawer', 'player', 'localMusic']),
+    dragGhostStyle() {
+      if (!this.dragGhost) return {};
+      return {
+        left: `${this.dragGhost.left}px`,
+        top: `${this.dragGhost.top}px`,
+        width: `${this.dragGhost.width}px`,
+      };
+    },
     totalCount() {
       return (
         (this.player.playNextList?.length || 0) +
@@ -216,6 +268,7 @@ export default {
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);
+    this.cleanupPointerDrag();
   },
   methods: {
     close() {
@@ -316,6 +369,11 @@ export default {
       if (!ms) return '--:--';
       return formatTrackTime(Math.floor(ms / 1000)) || '0:00';
     },
+    onQueueItemClick(event, action) {
+      if (Date.now() < this.suppressClickUntil) return;
+      if (event?.target?.closest?.('button, .drag-grip')) return;
+      action();
+    },
     playListTrack(id) {
       this.player.playTrackOnListByID(id);
     },
@@ -334,28 +392,181 @@ export default {
     clearAll() {
       this.player.clearPlaylist();
     },
-    onDragStart(type, index, e) {
-      this.dragType = type;
-      this.dragFrom = index;
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', String(index));
-      }
+    onItemPointerDown(type, index, track, e) {
+      if (e.button !== 0) return;
+      if (e.target?.closest?.('button')) return;
+      const rowEl = e.currentTarget;
+      const rect = rowEl?.getBoundingClientRect?.();
+      if (!rect) return;
+      const fromGrip = Boolean(e.target?.closest?.('.drag-grip'));
+      if (e.pointerType === 'touch' && !fromGrip) return;
+      // 从拖拽手柄按下时直接阻断默认选择，任意位置拖动则等待超过阈值再进入拖拽态
+      if (fromGrip) e.preventDefault();
+      this.cleanupPointerDrag();
+      this.dragPending = {
+        type,
+        fromIndex: index,
+        startX: e.clientX,
+        startY: e.clientY,
+        threshold: fromGrip ? 2 : 6,
+        left: rect.left,
+        width: rect.width,
+        offsetY: e.clientY - rect.top,
+        name: track?.name || '',
+        artist: this.artistOf(track),
+        cover: this.coverOf(track),
+      };
+      this.lastPointerY = e.clientY;
+      window.addEventListener('pointermove', this.onPointerMove, {
+        passive: false,
+      });
+      window.addEventListener('pointerup', this.onPointerUp);
+      window.addEventListener('pointercancel', this.onPointerCancel);
     },
-    onDrop(type, toIndex) {
-      if (this.dragType === type && this.dragFrom >= 0) {
-        if (type === 'playNext') {
-          this.player.movePlayNextTrack(this.dragFrom, toIndex);
-        } else {
-          this.player.moveTrackInList(this.dragFrom, toIndex);
+    onPointerMove(e) {
+      const pending = this.dragPending;
+      if (!pending) return;
+      this.lastPointerY = e.clientY;
+      if (!this.dragging) {
+        const dist = Math.hypot(
+          e.clientX - pending.startX,
+          e.clientY - pending.startY
+        );
+        if (dist < pending.threshold) return;
+        this.dragging = true;
+        this.dragType = pending.type;
+        this.dragFrom = pending.fromIndex;
+        this.dragToIndex = pending.fromIndex;
+        this.dragGhost = {
+          left: pending.left,
+          top: e.clientY - pending.offsetY,
+          width: pending.width,
+          name: pending.name,
+          artist: pending.artist,
+          cover: pending.cover,
+        };
+        this.startAutoScroll();
+      }
+      e.preventDefault();
+      if (this.dragGhost) {
+        this.dragGhost.top = e.clientY - pending.offsetY;
+      }
+      this.updateDropTarget(e.clientY);
+    },
+    updateDropTarget(clientY) {
+      const container = this.$refs.scrollArea;
+      if (!container || !this.dragType) return;
+      const rows = Array.from(
+        container.querySelectorAll(
+          `.queue-item[data-drag-type="${this.dragType}"]`
+        )
+      );
+      if (!rows.length) return;
+
+      let chosenRow = rows[rows.length - 1];
+      let pos = 'after';
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i].getBoundingClientRect();
+        if (clientY < r.top + r.height / 2) {
+          chosenRow = rows[i];
+          pos = 'before';
+          break;
+        }
+        if (clientY <= r.bottom) {
+          chosenRow = rows[i];
+          pos = 'after';
+          break;
         }
       }
-      this.resetDrag();
+
+      const hoveredIdx = Number(chosenRow.dataset.dragIndex);
+      if (!Number.isFinite(hoveredIdx)) return;
+
+      const slot = pos === 'before' ? hoveredIdx : hoveredIdx + 1;
+      const rawTarget = this.dragFrom < slot ? slot - 1 : slot;
+      const arrLen =
+        this.dragType === 'playNext'
+          ? this.player.playNextList?.length || 0
+          : this.player.list?.length || 0;
+      const clampedTarget = Math.max(
+        0,
+        Math.min(Math.max(0, arrLen - 1), rawTarget)
+      );
+
+      this.dragHoverKey = `${this.dragType}-${hoveredIdx}`;
+      this.dragHoverPos = pos;
+      this.dragToIndex = clampedTarget;
     },
-    resetDrag() {
+    startAutoScroll() {
+      if (this.autoScrollRaf) return;
+      const step = () => {
+        if (!this.dragging) {
+          this.autoScrollRaf = 0;
+          return;
+        }
+        const container = this.$refs.scrollArea;
+        if (container) {
+          const rect = container.getBoundingClientRect();
+          const edge = 48;
+          let delta = 0;
+          if (this.lastPointerY < rect.top + edge) {
+            delta = -Math.ceil(
+              ((rect.top + edge - this.lastPointerY) / edge) * 14
+            );
+          } else if (this.lastPointerY > rect.bottom - edge) {
+            delta = Math.ceil(
+              ((this.lastPointerY - (rect.bottom - edge)) / edge) * 14
+            );
+          }
+          if (delta !== 0) {
+            container.scrollTop += delta;
+            this.updateDropTarget(this.lastPointerY);
+          }
+        }
+        this.autoScrollRaf = requestAnimationFrame(step);
+      };
+      this.autoScrollRaf = requestAnimationFrame(step);
+    },
+    onPointerUp() {
+      const wasDragging = this.dragging;
+      const type = this.dragType;
+      const from = this.dragFrom;
+      const to = this.dragToIndex;
+      this.cleanupPointerDrag();
+      if (wasDragging) {
+        this.suppressClickUntil = Date.now() + 260;
+        if (from >= 0 && to >= 0 && from !== to) {
+          if (type === 'playNext') {
+            this.player.movePlayNextTrack(from, to);
+          } else if (type === 'list') {
+            this.player.moveTrackInList(from, to);
+          }
+        }
+      }
+    },
+    onPointerCancel() {
+      const wasDragging = this.dragging;
+      this.cleanupPointerDrag();
+      if (wasDragging) {
+        this.suppressClickUntil = Date.now() + 260;
+      }
+    },
+    cleanupPointerDrag() {
+      window.removeEventListener('pointermove', this.onPointerMove);
+      window.removeEventListener('pointerup', this.onPointerUp);
+      window.removeEventListener('pointercancel', this.onPointerCancel);
+      if (this.autoScrollRaf) {
+        cancelAnimationFrame(this.autoScrollRaf);
+        this.autoScrollRaf = 0;
+      }
+      this.dragging = false;
       this.dragType = '';
       this.dragFrom = -1;
-      this.dragTarget = '';
+      this.dragToIndex = -1;
+      this.dragHoverKey = '';
+      this.dragHoverPos = '';
+      this.dragGhost = null;
+      this.dragPending = null;
     },
   },
 };
@@ -477,6 +688,11 @@ export default {
   }
 }
 
+.queue-drawer.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .queue-item {
   display: flex;
   align-items: center;
@@ -485,6 +701,7 @@ export default {
   border-radius: 8px;
   cursor: pointer;
   user-select: none;
+  -webkit-user-drag: none;
   transition: background 0.15s;
 
   &:hover {
@@ -502,17 +719,36 @@ export default {
     }
   }
 
-  &.drag-over {
-    border-top: 2px solid var(--color-primary);
+  &.is-dragging-source {
+    opacity: 0.35;
+  }
+
+  &.drag-over-before {
+    box-shadow: inset 0 2px 0 0 var(--color-primary);
+  }
+
+  &.drag-over-after {
+    box-shadow: inset 0 -2px 0 0 var(--color-primary);
+  }
+
+  &.drag-ghost {
+    position: fixed;
+    z-index: 300;
+    pointer-events: none;
+    background: var(--color-body-bg);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+    border: 1px solid var(--color-primary);
+    opacity: 0.94;
   }
 
   .drag-grip {
     font-size: 12px;
-    opacity: 0.25;
+    opacity: 0.32;
     cursor: grab;
-    width: 14px;
+    width: 16px;
     text-align: center;
     flex-shrink: 0;
+    touch-action: none;
   }
 
   .cover {
@@ -521,6 +757,7 @@ export default {
     border-radius: 6px;
     object-fit: cover;
     flex-shrink: 0;
+    -webkit-user-drag: none;
     &.placeholder {
       display: flex;
       align-items: center;

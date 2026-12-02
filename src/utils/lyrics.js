@@ -2,15 +2,81 @@ export function lyricParser(lrc) {
   const yrcRaw =
     (typeof lrc?.yrc === 'string' ? lrc.yrc : lrc?.yrc?.lyric) || '';
   const yrcLines = yrcRaw ? parseYrc(yrcRaw) : [];
-  const tlyricRaw = lrc?.tlyric?.lyric || lrc?.ytlrc?.lyric || '';
+  const useYrc = yrcLines.length > 0;
+  // 同轴优先：主歌词采用逐字 YRC 时优先配对 ytlrc / yromalrc，避免与旧 LRC 时间轴错位漏译
+  const tlyricRaw = useYrc
+    ? lrc?.ytlrc?.lyric || lrc?.tlyric?.lyric || ''
+    : lrc?.tlyric?.lyric || lrc?.ytlrc?.lyric || '';
+  const romaRaw = useYrc
+    ? lrc?.yromalrc?.lyric || lrc?.romalrc?.lyric || ''
+    : lrc?.romalrc?.lyric || lrc?.yromalrc?.lyric || '';
   return {
-    lyric: yrcLines.length ? yrcLines : parseLyric(lrc?.lrc?.lyric || ''),
+    lyric: useYrc ? yrcLines : parseLyric(lrc?.lrc?.lyric || ''),
     tlyric: parseLyric(tlyricRaw),
-    romalyric: parseLyric(lrc?.romalrc?.lyric || ''),
+    romalyric: parseLyric(romaRaw),
     lyricuser: lrc.lyricUser,
     transuser: lrc.transUser,
-    hasYrc: yrcLines.length > 0,
+    hasYrc: useYrc,
   };
+}
+
+/**
+ * 将主歌词与翻译/罗马音按时间戳对齐：
+ * 1) 精确对齐（<=25ms 或 rawTime 相等），优先最近且未占用的行；
+ * 2) 容差最近邻（<=0.8s），且要求副句离当前主句比离相邻主句更近，防止无译句抢走邻句翻译。
+ */
+export function matchSecondaryLyrics(mainLines, secondaryLines) {
+  const main = Array.isArray(mainLines) ? mainLines : [];
+  const sec = Array.isArray(secondaryLines) ? secondaryLines : [];
+  const matched = new Array(main.length).fill(null);
+  if (!main.length || !sec.length) return matched;
+
+  const used = new Array(sec.length).fill(false);
+
+  // Pass 1: 精确时间匹配（同轴 yrc+ytlrc / lrc+tlyric 几乎 100% 在此命中）
+  for (let i = 0; i < main.length; i++) {
+    const l = main[i];
+    let bestIdx = -1;
+    let bestDiff = 0.026;
+    for (let j = 0; j < sec.length; j++) {
+      if (used[j]) continue;
+      const d = Math.abs(sec[j].time - l.time);
+      if (d < bestDiff || (sec[j].rawTime === l.rawTime && bestIdx === -1)) {
+        bestDiff = d;
+        bestIdx = j;
+      }
+    }
+    if (bestIdx >= 0) {
+      matched[i] = sec[bestIdx].content;
+      used[bestIdx] = true;
+    }
+  }
+
+  // Pass 2: 跨轴兜底（仅存在 yrc + 旧 tlyric 时），最近邻唯一匹配且不越界抢邻句
+  const TOLERANCE = 0.8;
+  for (let i = 0; i < main.length; i++) {
+    if (matched[i] !== null) continue;
+    const l = main[i];
+    const prevTime = i > 0 ? main[i - 1].time : -Infinity;
+    const nextTime = i + 1 < main.length ? main[i + 1].time : Infinity;
+    let bestIdx = -1;
+    let bestDiff = TOLERANCE;
+    for (let j = 0; j < sec.length; j++) {
+      if (used[j]) continue;
+      const st = sec[j].time;
+      const d = Math.abs(st - l.time);
+      if (d >= bestDiff) continue;
+      if (d > Math.abs(st - prevTime) || d > Math.abs(st - nextTime)) continue;
+      bestDiff = d;
+      bestIdx = j;
+    }
+    if (bestIdx >= 0) {
+      matched[i] = sec[bestIdx].content;
+      used[bestIdx] = true;
+    }
+  }
+
+  return matched;
 }
 
 /**
@@ -24,7 +90,8 @@ export function parseYrc(text) {
     if (!raw || raw.startsWith('{')) continue;
     const head = raw.match(/^\[(\d+),(\d+)\](.*)$/);
     if (!head) continue;
-    const lineStart = parseInt(head[1], 10) / 1000;
+    const startMs = parseInt(head[1], 10);
+    const lineStart = startMs / 1000;
     const lineDur = parseInt(head[2], 10) / 1000;
     const body = head[3] || '';
     const words = [];
@@ -49,13 +116,13 @@ export function parseYrc(text) {
     }
     const content = words.map(w => w.txt).join('') || body.replace(/^\s+/, '');
     if (!content) continue;
-    const mins = Math.floor(lineStart / 60)
+    const mins = Math.floor(startMs / 60000)
       .toString()
       .padStart(2, '0');
-    const secs = Math.floor(lineStart % 60)
+    const secs = Math.floor((startMs % 60000) / 1000)
       .toString()
       .padStart(2, '0');
-    const cs = Math.floor((lineStart % 1) * 100)
+    const cs = Math.floor((startMs % 1000) / 10)
       .toString()
       .padStart(2, '0');
     out.push({
@@ -126,9 +193,12 @@ function parseLyric(lrc) {
 
     for (const timestamp of lyricTimestamps.matchAll(extractTimestampRegex)) {
       const { min, sec, ms } = timestamp.groups;
-      const validMs = ms?.slice(0, 2) ?? '00';
-      const rawTime = `[${min}:${sec}.${validMs}]`;
-      const time = Number(min) * 60 + Number(sec) + Number(validMs) * 0.01;
+      const msNum = ms ? Number(ms.padEnd(3, '0').slice(0, 3)) : 0;
+      const validCs = Math.floor(msNum / 10)
+        .toString()
+        .padStart(2, '0');
+      const rawTime = `[${min.padStart(2, '0')}:${sec.padStart(2, '0')}.${validCs}]`;
+      const time = Number(min) * 60 + Number(sec) + msNum / 1000;
 
       /** @type {ParsedLyric} */
       const parsedLyric = { rawTime, time, content: trimContent(content) };

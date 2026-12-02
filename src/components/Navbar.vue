@@ -9,6 +9,14 @@
       @dblclick="onNavDblClick"
     >
       <LinuxTitlebar v-if="enableLinuxTitlebar" />
+      <button-icon
+        class="fullscreen-button"
+        :title="isFullscreen ? '退出全屏 (F11)' : '全屏 (F11)'"
+        @click="toggleFullscreen"
+      >
+        <svg-icon v-if="isFullscreen" icon-class="fullscreen-exit" />
+        <svg-icon v-else icon-class="fullscreen" />
+      </button-icon>
       <div class="navigation-buttons" data-tauri-drag-region>
         <button-icon @click="go('back')"
           ><svg-icon icon-class="arrow-left"
@@ -114,6 +122,11 @@
 <script>
 import { mapState } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
+import {
+  fullscreenState,
+  initFullscreenSync,
+  toggleFullscreen as toggleAppFullscreen,
+} from '@/utils/fullscreen';
 
 // import icons for win32 title bar
 // icons by https://github.com/microsoft/vscode-codicons
@@ -147,6 +160,9 @@ export default {
   },
   computed: {
     ...mapState(['settings', 'data', 'showLyrics']),
+    isFullscreen() {
+      return fullscreenState.active;
+    },
     isLooseLoggedIn() {
       void this.data?.loginMode;
       return isLooseLoggedIn();
@@ -161,8 +177,12 @@ export default {
     showLyrics() {
       requestAnimationFrame(() => this.syncMaxButtonRect());
     },
+    isFullscreen() {
+      requestAnimationFrame(() => this.syncMaxButtonRect());
+    },
   },
   created() {
+    initFullscreenSync();
     if (process.platform === 'win32') {
       this.enableWin32Titlebar = true;
       ipcRenderer?.on('isMaximized', (_, value) => {
@@ -191,7 +211,12 @@ export default {
     syncMaxButtonRect() {
       if (!this.enableWin32Titlebar || !ipcRenderer) return;
       const btn = this.$refs.maxBtn;
-      if (!btn || this.showLyrics || document.fullscreenElement) {
+      if (
+        !btn ||
+        this.showLyrics ||
+        document.fullscreenElement ||
+        this.isFullscreen
+      ) {
         ipcRenderer.send('setMaxButtonRect', 0, 0, 0, 0);
         return;
       }
@@ -210,10 +235,17 @@ export default {
       if (e.target.closest('button, a, input, .avatar, .win-controls')) return;
       this.windowMaxRestore();
     },
+    toggleFullscreen() {
+      toggleAppFullscreen();
+    },
     windowMinimize() {
       ipcRenderer?.send('minimize');
     },
     windowMaxRestore() {
+      if (this.isFullscreen) {
+        toggleAppFullscreen();
+        return;
+      }
       ipcRenderer?.send('maximizeOrUnmaximize');
     },
     windowClose() {
@@ -347,6 +379,18 @@ nav.has-win-controls .right-part {
   }
 }
 
+.fullscreen-button {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  -webkit-app-region: no-drag;
+  .svg-icon {
+    height: 20px;
+    width: 20px;
+  }
+}
+
 .navigation-buttons {
   justify-self: start;
   display: flex;
@@ -362,7 +406,7 @@ nav.has-win-controls .right-part {
 }
 @media (max-width: 1336px) {
   .navigation-buttons {
-    padding-left: 5vw;
+    padding-left: max(5vw, 68px);
   }
 }
 

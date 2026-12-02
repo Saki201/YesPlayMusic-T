@@ -64,7 +64,7 @@ WebView 窗口（label `lyrics`）实现：
   「解锁桌面歌词」恢复
 - **数据流与长句跟随**：主窗口每秒推送播放状态（`update_player_state`，取 Howler 实时
   进度）→ Rust 以 `osd-state` 事件转发；拖动进度条经 `seeked` channel 即时下发
-  `osd-seek`；歌词文本由页面自行请求同源 `/api/lyric/new` 并解析 YRC/LRC（含翻译合并）；
+  `osd-seek`；歌词文本由页面自行请求同源 `/api/lyric/new` 并按同轴优先（`yrc` 配 `ytlrc`、`lrc` 配 `tlyric`）解析合并翻译；
   超长句采用高亮光标跟随滚动与亚像素词宽对齐，开场超长「歌名 - 歌手」支持平滑往返滚动，暂停时自动停滚并停掉 60fps 渲染循环省电
 - **配置**：settings.json 顶层 `osdLyrics` 键（`enabled`/`locked`/`fontSize`）。
   注意不能放进 `settings` 子树——前端每次变更会整体覆写该子树

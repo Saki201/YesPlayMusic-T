@@ -282,7 +282,7 @@
       </div>
     </div>
     <div class="right-side">
-      <transition name="slide-fade">
+      <transition name="slide-fade" @enter="onLyricsPanelEnter">
         <div
           v-show="!noLyric && rightPanel === 'lyrics'"
           ref="lyricsContainer"
@@ -484,7 +484,12 @@ import {
   likeComment,
   postComment,
 } from '@/api/comment';
-import { lyricParser, copyLyric } from '@/utils/lyrics';
+import { lyricParser, copyLyric, matchSecondaryLyrics } from '@/utils/lyrics';
+import {
+  fullscreenState,
+  initFullscreenSync,
+  toggleFullscreen as toggleAppFullscreen,
+} from '@/utils/fullscreen';
 import ButtonIcon from '@/components/ButtonIcon.vue';
 import CommentItem from '@/components/CommentItem.vue';
 import VibrantModule from 'node-vibrant/dist/vibrant.worker.min.js';
@@ -493,11 +498,6 @@ import Color from 'color';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
 import locale from '@/locale';
-
-const electron =
-  process.env.IS_ELECTRON === true ? window.require('electron') : null;
-const ipcRenderer =
-  process.env.IS_ELECTRON === true ? electron.ipcRenderer : null;
 
 export default {
   name: 'Lyrics',
@@ -523,7 +523,6 @@ export default {
       lastCoverColorUrl: '',
       currentProgress: 0,
       date: this.formatTime(new Date()),
-      isFullscreen: !!document.fullscreenElement,
       rightClickLyric: null,
       // 右侧面板：歌词 / 评论
       rightPanel: 'lyrics',
@@ -577,54 +576,40 @@ export default {
         ? this.lyricWithTranslation
         : this.lyricWithRomaPronunciation;
     },
+    isFullscreen() {
+      return fullscreenState.active;
+    },
     lyricWithTranslation() {
-      let ret = [];
-      // 空内容的去除
       const lyricFiltered = this.lyric.filter(({ content }) =>
         Boolean(content)
       );
-      if (lyricFiltered.length) {
-        lyricFiltered.forEach(l => {
-          const { rawTime, time, content, words } = l;
-          const lyricItem = { time, content, words, contents: [content] };
-          const sameTimeTLyric =
-            this.tlyric.find(
-              ({ rawTime: tLyricRawTime }) => tLyricRawTime === rawTime
-            ) || this.tlyric.find(t => Math.abs(t.time - time) < 0.45);
-          if (sameTimeTLyric) {
-            const { content: tLyricContent } = sameTimeTLyric;
-            if (content) {
-              lyricItem.contents.push(tLyricContent);
-            }
-          }
-          ret.push(lyricItem);
-        });
-      }
-      return ret;
+      if (!lyricFiltered.length) return [];
+      const matched = matchSecondaryLyrics(lyricFiltered, this.tlyric);
+      return lyricFiltered.map((l, idx) => {
+        const contents = matched[idx] ? [l.content, matched[idx]] : [l.content];
+        return {
+          time: l.time,
+          content: l.content,
+          words: l.words,
+          contents,
+        };
+      });
     },
     lyricWithRomaPronunciation() {
-      let ret = [];
       const lyricFiltered = this.lyric.filter(({ content }) =>
         Boolean(content)
       );
-      if (lyricFiltered.length) {
-        lyricFiltered.forEach(l => {
-          const { rawTime, time, content, words } = l;
-          const lyricItem = { time, content, words, contents: [content] };
-          const sameTimeRomaLyric =
-            this.romalyric.find(
-              ({ rawTime: tLyricRawTime }) => tLyricRawTime === rawTime
-            ) || this.romalyric.find(t => Math.abs(t.time - time) < 0.45);
-          if (sameTimeRomaLyric) {
-            const { content: romaLyricContent } = sameTimeRomaLyric;
-            if (content) {
-              lyricItem.contents.push(romaLyricContent);
-            }
-          }
-          ret.push(lyricItem);
-        });
-      }
-      return ret;
+      if (!lyricFiltered.length) return [];
+      const matched = matchSecondaryLyrics(lyricFiltered, this.romalyric);
+      return lyricFiltered.map((l, idx) => {
+        const contents = matched[idx] ? [l.content, matched[idx]] : [l.content];
+        return {
+          time: l.time,
+          content: l.content,
+          words: l.words,
+          contents,
+        };
+      });
     },
     lyricFontSize() {
       return {
@@ -758,23 +743,13 @@ export default {
     },
   },
   created() {
+    initFullscreenSync();
     this.getLyric();
     if (this.showLyrics) {
       this.getCoverColor();
       this.initDate();
       this.setLyricsInterval();
     }
-    document.addEventListener('keydown', e => {
-      if (e.key === 'F11') {
-        e.preventDefault();
-        this.fullscreen();
-      }
-    });
-    // Tauri：原生窗口全屏，监听 Rust 端 fullscreenChanged 事件
-    // 非 Tauri（Electron / 浏览器）：监听浏览器 fullscreenchange 事件
-    document.addEventListener('fullscreenchange', () => {
-      this.isFullscreen = !!document.fullscreenElement;
-    });
   },
   beforeUnmount: function () {
     this.commentRequest = null;
@@ -808,20 +783,7 @@ export default {
       );
     },
     fullscreen() {
-      // Tauri：先切换原生窗口全屏，再切换 Web 全屏，两者配合避免最大化→全屏黑条
-      if (process.env.IS_TAURI) {
-        if (document.fullscreenElement) {
-          document.exitFullscreen();
-          setTimeout(() => ipcRenderer.send('exitFullscreen'), 80);
-        } else {
-          ipcRenderer.send('enterFullscreen');
-          setTimeout(() => document.documentElement.requestFullscreen(), 120);
-        }
-      } else if (document.fullscreenElement) {
-        document.exitFullscreen();
-      } else {
-        document.documentElement.requestFullscreen();
-      }
+      toggleAppFullscreen();
     },
     addToPlaylist() {
       if (!isAccountLoggedIn()) {
@@ -904,13 +866,58 @@ export default {
     },
     toggleComments() {
       this.rightPanel = this.rightPanel === 'comments' ? 'lyrics' : 'comments';
-      if (
-        this.rightPanel === 'comments' &&
-        !this.comments.length &&
-        !this.commentsLoading
-      ) {
-        this.loadComments();
+      if (this.rightPanel === 'comments') {
+        if (!this.comments.length && !this.commentsLoading) {
+          this.loadComments();
+        }
+      } else {
+        // 从评论页切回歌词页时立刻对齐并滚动到当前高亮句，无需等待唱到下一句
+        this.$nextTick(() => {
+          requestAnimationFrame(() => {
+            this.syncHighlightAndScroll('auto');
+          });
+        });
       }
+    },
+    onLyricsPanelEnter() {
+      requestAnimationFrame(() => {
+        this.syncHighlightAndScroll('auto');
+      });
+    },
+    computeCurrentLyricIndex(progress) {
+      return this.lyric.findIndex((l, index) => {
+        const nextLyric = this.lyric[index + 1];
+        return (
+          progress >= l.time && (nextLyric ? progress < nextLyric.time : true)
+        );
+      });
+    },
+    scrollToCurrentLyric(behavior = 'auto') {
+      const container = this.$refs.lyricsContainer;
+      if (!container || !this.showLyrics || this.rightPanel !== 'lyrics')
+        return;
+      if (container.clientHeight <= 0) return;
+      const el = document.getElementById(`line${this.highlightLyricIndex}`);
+      if (!el) return;
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      const targetTop =
+        container.scrollTop +
+        (eRect.top - cRect.top) -
+        container.clientHeight / 2 +
+        eRect.height / 2;
+      container.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior,
+      });
+    },
+    syncHighlightAndScroll(behavior = 'auto') {
+      const progress = this.player.seek(null, false) ?? 0;
+      const nextIdx = this.computeCurrentLyricIndex(progress);
+      this.highlightLyricIndex = nextIdx;
+      this.$nextTick(() => {
+        this.scrollToCurrentLyric(behavior);
+      });
     },
     resetComments() {
       this.commentRequest = null;
@@ -1131,6 +1138,13 @@ export default {
               this.lyricType =
                 lyric.length > 0 ? 'translation' : 'romaPronunciation';
             }
+            if (this.showLyrics && this.rightPanel === 'lyrics') {
+              this.$nextTick(() => {
+                requestAnimationFrame(() => {
+                  this.syncHighlightAndScroll('auto');
+                });
+              });
+            }
             return true;
           }
         }
@@ -1139,6 +1153,9 @@ export default {
     switchLyricType() {
       this.lyricType =
         this.lyricType === 'translation' ? 'romaPronunciation' : 'translation';
+      this.$nextTick(() => {
+        this.scrollToCurrentLyric('auto');
+      });
     },
     formatTrackTime(value) {
       return formatTrackTime(value);
@@ -1188,23 +1205,12 @@ export default {
         lastNonYrcTick = now;
         const progress = this.player.seek(null, false) ?? 0;
         let oldHighlightLyricIndex = this.highlightLyricIndex;
-        const nextIdx = this.lyric.findIndex((l, index) => {
-          const nextLyric = this.lyric[index + 1];
-          return (
-            progress >= l.time && (nextLyric ? progress < nextLyric.time : true)
-          );
-        });
-        if (nextIdx !== oldHighlightLyricIndex) {
+        const nextIdx = this.computeCurrentLyricIndex(progress);
+        if (nextIdx !== oldHighlightLyricIndex || force) {
           this.highlightLyricIndex = nextIdx;
           const scrollBehavior = force ? 'auto' : 'smooth';
           requestAnimationFrame(() => {
-            const el = document.getElementById(`line${nextIdx}`);
-            if (el) {
-              el.scrollIntoView({
-                behavior: scrollBehavior,
-                block: 'center',
-              });
-            }
+            this.scrollToCurrentLyric(scrollBehavior);
           });
         }
         const nextLineHasYrc = Boolean(this.lyric[nextIdx]?.words?.length);

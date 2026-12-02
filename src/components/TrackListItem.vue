@@ -13,10 +13,10 @@
       loading="lazy"
       decoding="async"
       :class="{ hover: focus }"
-      @click="goToAlbum"
+      @click="goToAlbum($event)"
     />
     <div v-if="showOrderNumber" class="no">
-      <button v-show="focus && playable && !isPlaying" @click="playTrack">
+      <button v-show="focus && playable && !isPlaying" @click.stop="playTrack">
         <svg-icon
           icon-class="play"
           style="height: 14px; width: 14px"
@@ -69,7 +69,7 @@
     </div>
 
     <div v-if="showLikeButton" class="actions">
-      <button @click="likeThisSong">
+      <button @click.stop="likeThisSong">
         <svg-icon
           icon-class="heart"
           :style="{
@@ -219,8 +219,9 @@ export default {
   },
 
   methods: {
-    goToAlbum() {
-      if (this.track.al.id === 0) return;
+    goToAlbum(e) {
+      if (!this.track?.al?.id) return;
+      e?.stopPropagation?.();
       this.$router.push({ path: '/album/' + this.track.al.id });
     },
     playTrack() {
@@ -261,6 +262,7 @@ button {
   padding: 8px;
   border-radius: 12px;
   user-select: none;
+  cursor: pointer;
 
   .no {
     display: flex;
