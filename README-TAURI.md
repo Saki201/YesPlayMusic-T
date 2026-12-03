@@ -56,8 +56,7 @@ Electron 版在 Windows 没有桌面歌词（osdlyrics 仅 Linux）；Tauri 版�
 WebView 窗口（label `lyrics`）实现：
 
 - **入口**：托盘右键菜单「开启/关闭桌面歌词」，开关状态跨启动保留
-- **窗口**：无边框、透明、置顶、不占任务栏；文本区域可拖拽移动，边缘可调大小，
-  位置尺寸由 window-state 插件持久化
+- **窗口**：无边框、透明、置顶、不占任务栏；文本区域可拖拽移动，四边与四角热区支持原生 `start_resize_dragging` 自由调整宽高（缩放时自动重算长句滚动宽度），位置尺寸由 window-state 插件持久化
 - **悬停控制条**：上一首 / 播放暂停 / 下一首（直接广播 `previous`/`play`/`next`
   事件，与托盘菜单同一路径）、字号增减、锁定、关闭
 - **锁定 = 鼠标点击穿透**（`set_ignore_cursor_events`），锁定后从托盘菜单

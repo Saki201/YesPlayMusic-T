@@ -403,6 +403,33 @@ async fn local_cover_handler(Query(q): Query<LocalIdQuery>) -> impl IntoResponse
         .into_response()
 }
 
+/// 本地自定义背景图片（来自配置目录 custom-bg.*，同源提供避免把大图塞进 localStorage / JS 堆）
+async fn local_custom_bg_handler() -> impl IntoResponse {
+    let Some(app) = APP_HANDLE.get().cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let image = tauri::async_runtime::spawn_blocking(move || {
+        crate::ipc::read_custom_background_file(&app)
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some((bytes, mime)) = image else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    (
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (
+                header::CACHE_CONTROL,
+                "public, max-age=31536000, immutable".to_string(),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
 #[derive(Deserialize)]
 struct AudioProxyQuery {
     url: Option<String>,
@@ -641,6 +668,7 @@ pub fn start(app: AppHandle) -> Result<(), String> {
             .route("/lastfm/callback", get(lastfm_callback_handler))
             .route("/local/audio", get(local_audio_handler))
             .route("/local/cover", get(local_cover_handler))
+            .route("/local/custom-bg", get(local_custom_bg_handler))
             .route("/audio-proxy", get(audio_proxy_handler))
             .nest("/api", ncm)
             .fallback(static_handler);

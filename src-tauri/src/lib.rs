@@ -136,6 +136,8 @@ pub fn run() {
             ipc::ipc_send,
             ipc::update_player_state,
             ipc::log_error,
+            ipc::pick_custom_background,
+            ipc::clear_custom_background,
             unm::unblock_music,
             taskbar::set_taskbar_cover,
             local_music::pick_local_music_dir,

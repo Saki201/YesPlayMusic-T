@@ -33,8 +33,48 @@
         gap: 6px;
         padding: 38px 18px 12px;
         border-radius: 12px;
+        border: 1px solid transparent;
         cursor: move;
         background: transparent;
+      }
+      #root:hover {
+        border-color: rgba(255, 255, 255, 0.24);
+      }
+      /* 透明无边框窗口四边 + 四角拖拽缩放热区（锁定穿透态自动禁用） */
+      .resize-handle {
+        position: absolute;
+        z-index: 20;
+      }
+      .resize-n { top: 0; left: 12px; right: 12px; height: 7px; cursor: ns-resize; }
+      .resize-s { bottom: 0; left: 12px; right: 12px; height: 7px; cursor: ns-resize; }
+      .resize-w { left: 0; top: 12px; bottom: 12px; width: 7px; cursor: ew-resize; }
+      .resize-e { right: 0; top: 12px; bottom: 12px; width: 7px; cursor: ew-resize; }
+      .resize-nw { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+      .resize-ne { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+      .resize-sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+      .resize-se { bottom: 0; right: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+      .resize-se::after {
+        content: '';
+        position: absolute;
+        right: 4px;
+        bottom: 4px;
+        width: 8px;
+        height: 8px;
+        border-right: 2px solid rgba(255, 255, 255, 0.55);
+        border-bottom: 2px solid rgba(255, 255, 255, 0.55);
+        border-radius: 0 0 2px 0;
+        opacity: 0;
+        transition: opacity 0.15s ease;
+        pointer-events: none;
+      }
+      #root:hover .resize-se::after {
+        opacity: 1;
+      }
+      body.locked .resize-handle {
+        display: none !important;
+      }
+      body.locked #root:hover {
+        border-color: transparent;
       }
       /* 不在整窗铺半透明底（叠主窗口 WebView 时 DWM 会闪）；仅文字区用稳定底板 */
       #controls {
@@ -318,6 +358,14 @@
       <div id="tline" class="lyric-view hidden">
         <div id="tline-track" class="lyric-track"></div>
       </div>
+      <div class="resize-handle resize-n" data-resize="North"></div>
+      <div class="resize-handle resize-s" data-resize="South"></div>
+      <div class="resize-handle resize-w" data-resize="West"></div>
+      <div class="resize-handle resize-e" data-resize="East"></div>
+      <div class="resize-handle resize-nw" data-resize="NorthWest"></div>
+      <div class="resize-handle resize-ne" data-resize="NorthEast"></div>
+      <div class="resize-handle resize-sw" data-resize="SouthWest"></div>
+      <div class="resize-handle resize-se" data-resize="SouthEast" title="拖拽调整窗口大小"></div>
     </div>
 
     <script>
@@ -1833,7 +1881,7 @@
         }
 
         // ---- 字体 / 配置 ----
-        function applyFont() {
+        function applyFont(forceHeight) {
           elLine.style.fontSize = fontSize + 'px';
           elTline.style.fontSize = Math.round(fontSize * 0.55) + 'px';
           document.body.style.fontFamily = fontFamily
@@ -1846,13 +1894,16 @@
           document.body.classList.remove('align-left', 'align-right');
           if (alignMode === 'left') document.body.classList.add('align-left');
           else if (alignMode === 'right') document.body.classList.add('align-right');
-          fitWindowHeight();
+          fitWindowHeight(!!forceHeight);
           requestAnimationFrame(relayoutCurrentLine);
         }
-        function fitWindowHeight() {
+        function fitWindowHeight(force) {
           var secondLineH = layoutMode === 'single' ? 0 : 6 + fontSize * 0.55 * 1.3;
           var h = Math.ceil(38 + fontSize * 1.35 + secondLineH + 12) + 8;
-          invoke('osdHeight', [Math.max(h, layoutMode === 'single' ? 84 : 100)]).catch(function () {});
+          invoke('osdHeight', [
+            Math.max(h, layoutMode === 'single' ? 84 : 100),
+            !!force,
+          ]).catch(function () {});
         }
         function setLockedUI(locked) {
           document.body.classList.toggle('locked', locked);
@@ -1967,10 +2018,31 @@
           renderOnce();
         });
 
-        // ---- 拖拽 ----
+        // ---- 拖拽移动 & 四边四角拖拽缩放 ----
         document.getElementById('root').addEventListener('mousedown', function (e) {
           if (e.button !== 0) return;
+          if (document.body.classList.contains('locked')) return;
           if (e.target.closest && e.target.closest('#controls')) return;
+          var resizeEl =
+            e.target.closest && e.target.closest('[data-resize]');
+          if (resizeEl) {
+            var dir = resizeEl.getAttribute('data-resize');
+            if (dir) {
+              e.preventDefault();
+              e.stopPropagation();
+              var rw = T.window.getCurrentWindow
+                ? T.window.getCurrentWindow()
+                : T.window.getCurrent();
+              if (rw && rw.startResizeDragging) {
+                rw.startResizeDragging(dir).catch(function () {
+                  invoke('osdStartResize', [dir]).catch(function () {});
+                });
+              } else {
+                invoke('osdStartResize', [dir]).catch(function () {});
+              }
+            }
+            return;
+          }
           var w = T.window.getCurrentWindow
             ? T.window.getCurrentWindow()
             : T.window.getCurrent();
@@ -1989,12 +2061,12 @@
         });
         document.getElementById('btn-minus').addEventListener('click', function () {
           fontSize = Math.max(18, fontSize - 2);
-          applyFont();
+          applyFont(true);
           invoke('osdFontSize', [fontSize]).catch(function () {});
         });
         document.getElementById('btn-plus').addEventListener('click', function () {
           fontSize = Math.min(54, fontSize + 2);
-          applyFont();
+          applyFont(true);
           invoke('osdFontSize', [fontSize]).catch(function () {});
         });
         elBtnWord.addEventListener('click', function () {

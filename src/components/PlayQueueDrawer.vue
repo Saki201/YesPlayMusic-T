@@ -595,7 +595,7 @@ export default {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--color-navbar-bg);
+  background: var(--color-drawer-bg, var(--color-navbar-bg));
   backdrop-filter: saturate(180%) blur(28px);
   border-left: 1px solid rgba(128, 128, 128, 0.16);
   box-shadow: -8px 0 32px rgba(0, 0, 0, 0.14);
@@ -742,7 +742,7 @@ export default {
     position: fixed;
     z-index: 300;
     pointer-events: none;
-    background: var(--color-body-bg);
+    background: var(--color-solid-bg, var(--color-body-bg));
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
     border: 1px solid var(--color-primary);
     opacity: 0.94;

@@ -357,12 +357,51 @@ pub async fn ipc_send(
             }
         }
         "osdHeight" => {
-            // 页面按字号计算所需高度自适应，宽度保持用户手动调整的值
+            // 页面按字号计算最小所需高度：默认仅在当前高度不足时增高，避免覆盖用户手动拖拉后的窗口高度；
+            // 仅当用户主动调字号/切单双行（force=true）时才按新高度收缩/贴合。
             if let Some(h) = args.first().and_then(|v| v.as_f64()) {
+                let force = args.get(1).and_then(|v| v.as_bool()).unwrap_or(false);
                 if let Some(win) = app.get_webview_window("lyrics") {
                     if let (Ok(size), Ok(scale)) = (win.inner_size(), win.scale_factor()) {
                         let w = size.width as f64 / scale;
-                        let _ = win.set_size(tauri::LogicalSize::new(w, h));
+                        let cur_h = size.height as f64 / scale;
+                        if force || cur_h + 1.0 < h {
+                            let _ = win.set_size(tauri::LogicalSize::new(w, h));
+                        }
+                    }
+                }
+            }
+        }
+        "osdStartResize" => {
+            #[cfg(target_os = "windows")]
+            if let Some(ht) = args
+                .first()
+                .and_then(|v| v.as_str())
+                .and_then(parse_resize_hit_test)
+            {
+                if let Some(win) = app.get_webview_window("lyrics") {
+                    if let Ok(hwnd) = win.hwnd() {
+                        let hwnd_raw = hwnd.0 as isize;
+                        let _ = app.run_on_main_thread(move || unsafe {
+                            use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+                            use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+                            use windows::Win32::UI::WindowsAndMessaging::{
+                                GetCursorPos, PostMessageW, WM_NCLBUTTONDOWN,
+                            };
+                            let mut pt = POINT::default();
+                            let _ = GetCursorPos(&mut pt);
+                            let lparam = LPARAM(
+                                (((pt.y as i16 as u16 as usize) << 16)
+                                    | (pt.x as i16 as u16 as usize)) as isize,
+                            );
+                            let _ = ReleaseCapture();
+                            let _ = PostMessageW(
+                                HWND(hwnd_raw as *mut _),
+                                WM_NCLBUTTONDOWN,
+                                WPARAM(ht as usize),
+                                lparam,
+                            );
+                        });
                     }
                 }
             }
@@ -417,6 +456,139 @@ pub fn log_error(app: AppHandle, message: String) {
     }
 }
 
+const CUSTOM_BG_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+const MAX_CUSTOM_BG_BYTES: u64 = 25 * 1024 * 1024;
+
+fn remove_existing_custom_bg(dir: &std::path::Path) {
+    for ext in CUSTOM_BG_EXTS {
+        let p = dir.join(format!("custom-bg.{ext}"));
+        if p.exists() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+fn custom_bg_mime(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "gif" => "image/gif",
+        _ => "application/octet-stream",
+    }
+}
+
+/// 读取持久化在配置目录的自定义背景图片（供 /local/custom-bg 同源静态接口使用）
+pub fn read_custom_background_file(app: &AppHandle) -> Option<(Vec<u8>, &'static str)> {
+    let dir = app.path().app_config_dir().ok()?;
+    let configured = app
+        .state::<Settings>()
+        .get_root("customBgFile")
+        .and_then(|v| v.as_str().map(String::from));
+
+    if let Some(name) = configured {
+        if !name.contains('/') && !name.contains('\\') && name.starts_with("custom-bg.") {
+            let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            if CUSTOM_BG_EXTS.contains(&ext.as_str()) {
+                let path = dir.join(&name);
+                if let Ok(bytes) = std::fs::read(path) {
+                    return Some((bytes, custom_bg_mime(&ext)));
+                }
+            }
+        }
+    }
+
+    for ext in CUSTOM_BG_EXTS {
+        let path = dir.join(format!("custom-bg.{ext}"));
+        if let Ok(bytes) = std::fs::read(path) {
+            return Some((bytes, custom_bg_mime(ext)));
+        }
+    }
+    None
+}
+
+/// 打开系统文件选择器挑选自定义背景图片，复制到配置目录并持久化
+#[tauri::command]
+pub async fn pick_custom_background(app: AppHandle) -> Result<Value, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("选择自定义背景图片")
+        .add_filter("图片文件", CUSTOM_BG_EXTS)
+        .pick_file(move |file| {
+            let path = file.and_then(|f| f.into_path().ok());
+            let _ = tx.send(path);
+        });
+
+    let Some(src_path) = rx.await.ok().flatten() else {
+        return Ok(Value::Null);
+    };
+
+    let ext = src_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .filter(|e| CUSTOM_BG_EXTS.contains(&e.as_str()))
+        .ok_or_else(|| "仅支持 PNG / JPG / WebP / BMP / GIF 图片".to_string())?;
+
+    let meta = std::fs::metadata(&src_path).map_err(|e| format!("读取图片失败: {e}"))?;
+    if meta.len() == 0 || meta.len() > MAX_CUSTOM_BG_BYTES {
+        return Err("图片大小需在 25MB 以内".to_string());
+    }
+
+    let orig_name = src_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("自定义图片")
+        .to_string();
+
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("获取配置目录失败: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
+
+    let dest_name = format!("custom-bg.{ext}");
+    let dest_path = dir.join(&dest_name);
+    let src_clone = src_path.clone();
+    let dir_clone = dir.clone();
+    let dest_clone = dest_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        remove_existing_custom_bg(&dir_clone);
+        std::fs::copy(&src_clone, &dest_clone)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("保存背景图片失败: {e}"))?;
+
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+
+    let settings = app.state::<Settings>();
+    settings.set_root("customBgFile", Value::String(dest_name));
+    settings.set_root("customBgName", Value::String(orig_name.clone()));
+
+    Ok(serde_json::json!({
+        "url": format!("/local/custom-bg?v={ts}"),
+        "name": orig_name,
+    }))
+}
+
+/// 清除已保存的自定义背景图片
+#[tauri::command]
+pub async fn clear_custom_background(app: AppHandle) -> Result<Value, String> {
+    if let Ok(dir) = app.path().app_config_dir() {
+        let _ = tauri::async_runtime::spawn_blocking(move || remove_existing_custom_bg(&dir)).await;
+    }
+    let settings = app.state::<Settings>();
+    settings.set_root("customBgFile", Value::String(String::new()));
+    settings.set_root("customBgName", Value::String(String::new()));
+    Ok(Value::Bool(true))
+}
+
 /// 前端每秒推送播放状态，缓存给 /player 对外接口；
 /// 桌面歌词窗口开着时顺带以 osd-state 事件转发（页面据此插值进度、检测切歌）
 #[tauri::command]
@@ -431,9 +603,27 @@ pub async fn update_player_state(app: AppHandle, state: Value) {
     *crate::server::PLAYER_STATE.lock().unwrap() = state;
 }
 
+#[cfg(target_os = "windows")]
+fn parse_resize_hit_test(dir: &str) -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+    };
+    match dir {
+        "North" => Some(HTTOP),
+        "South" => Some(HTBOTTOM),
+        "East" => Some(HTRIGHT),
+        "West" => Some(HTLEFT),
+        "NorthEast" => Some(HTTOPRIGHT),
+        "NorthWest" => Some(HTTOPLEFT),
+        "SouthEast" => Some(HTBOTTOMRIGHT),
+        "SouthWest" => Some(HTBOTTOMLEFT),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sanitize_proxy_url;
+    use super::{custom_bg_mime, sanitize_proxy_url};
 
     #[test]
     fn sanitize_proxy_accepts_valid_rules() {
@@ -456,5 +646,33 @@ mod tests {
         assert_eq!(sanitize_proxy_url("file:///etc/passwd"), None);
         assert_eq!(sanitize_proxy_url("http://127.0.0.1"), None);
         assert_eq!(sanitize_proxy_url(""), None);
+    }
+
+    #[test]
+    fn custom_bg_mime_maps_allowed_extensions() {
+        assert_eq!(custom_bg_mime("png"), "image/png");
+        assert_eq!(custom_bg_mime("jpg"), "image/jpeg");
+        assert_eq!(custom_bg_mime("jpeg"), "image/jpeg");
+        assert_eq!(custom_bg_mime("webp"), "image/webp");
+        assert_eq!(custom_bg_mime("unknown"), "application/octet-stream");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn parse_resize_hit_test_covers_all_directions() {
+        use super::parse_resize_hit_test;
+        for dir in [
+            "North",
+            "South",
+            "East",
+            "West",
+            "NorthEast",
+            "NorthWest",
+            "SouthEast",
+            "SouthWest",
+        ] {
+            assert!(parse_resize_hit_test(dir).is_some(), "missing {dir}");
+        }
+        assert_eq!(parse_resize_hit_test("Invalid"), None);
     }
 }

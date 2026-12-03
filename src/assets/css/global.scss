@@ -36,6 +36,13 @@
 }
 
 :root {
+  --app-font-family: 'Barlow', ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, Helvetica Neue, 'Apple SD Gothic Neo', 'Malgun Gothic',
+    'Noto Sans KR', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', 'Noto Sans JP',
+    'PingFang SC', 'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC',
+    'WenQuanYi Micro Hei', 'Segoe UI', 'Leelawadee UI', 'Tahoma', 'Arial',
+    sans-serif, 'microsoft uighur';
+  --color-solid-bg: #ffffff;
   --color-body-bg: #ffffff;
   --color-text: #000;
   --color-primary: #335eea;
@@ -43,12 +50,14 @@
   --color-secondary: #7a7a7b;
   --color-secondary-bg: #f5f5f7;
   --color-navbar-bg: rgba(255, 255, 255, 0.96);
+  --color-drawer-bg: rgba(255, 255, 255, 0.92);
   --color-primary-bg-for-transparent: rgba(189, 207, 255, 0.28);
   --color-secondary-bg-for-transparent: rgba(209, 209, 214, 0.28);
   --html-overflow-y: overlay;
 }
 
 [data-theme='dark'] {
+  --color-solid-bg: #222222;
   --color-body-bg: #222222;
   --color-text: #ffffff;
   --color-primary: #335eea;
@@ -56,28 +65,33 @@
   --color-secondary: #7a7a7b;
   --color-secondary-bg: #323232;
   --color-navbar-bg: rgba(34, 34, 34, 0.96);
+  --color-drawer-bg: rgba(30, 30, 34, 0.92);
   --color-primary-bg-for-transparent: rgba(255, 255, 255, 0.12);
   --color-secondary-bg-for-transparent: rgba(255, 255, 255, 0.08);
 }
 
-/* Win11 Mica / Acrylic / Mica Alt 系统背景材质透出：
-   DWM 已在窗口底层渲染原生云母/亚克力，禁用重复 CSS backdrop-filter 避免 WebView2 合成掉帧，
-   同时将 main 裁切在顶栏与底栏之间，彻底消除滚动内容穿透重叠 */
+/* Win11 Mica / Acrylic / Mica Alt 与自定义背景图片统一透出层：
+   body 保持透明，由 App.vue 的独立 .app-bg-layer 承载底图与单层半透明遮罩，
+   顶栏与底栏仅叠轻薄对比层（消除原 body 0.52 + navbar 0.72 = 86.6% 叠白问题），
+   同时将 main 裁切在顶栏与底栏之间，杜绝滚动内容穿透重叠 */
 html[data-backdrop='mica'],
 html[data-backdrop='acrylic'],
-html[data-backdrop='tabbed'] {
+html[data-backdrop='tabbed'],
+html[data-custom-bg='true'] {
   background-color: transparent !important;
   body {
-    background-color: rgba(255, 255, 255, 0.52) !important;
-    --color-body-bg: rgba(255, 255, 255, 0.48);
-    --color-navbar-bg: rgba(255, 255, 255, 0.72);
-    --color-secondary-bg: rgba(245, 245, 247, 0.65);
+    background-color: transparent !important;
+    --color-body-bg: rgba(255, 255, 255, var(--bg-veil-alpha, 0.23));
+    --color-navbar-bg: rgba(255, 255, 255, var(--bg-bar-alpha, 0.09));
+    --color-secondary-bg: rgba(245, 245, 247, var(--bg-surface-alpha, 0.45));
+    --color-drawer-bg: rgba(255, 255, 255, 0.88);
   }
   body[data-theme='dark'] {
-    background-color: rgba(24, 24, 28, 0.54) !important;
-    --color-body-bg: rgba(24, 24, 28, 0.48);
-    --color-navbar-bg: rgba(24, 24, 28, 0.74);
-    --color-secondary-bg: rgba(50, 50, 56, 0.62);
+    background-color: transparent !important;
+    --color-body-bg: rgba(22, 22, 26, var(--bg-veil-alpha, 0.25));
+    --color-navbar-bg: rgba(18, 18, 22, var(--bg-bar-alpha, 0.12));
+    --color-secondary-bg: rgba(50, 50, 56, var(--bg-surface-alpha, 0.48));
+    --color-drawer-bg: rgba(26, 26, 30, 0.9);
   }
   #app > main {
     top: 64px;
@@ -90,24 +104,22 @@ html[data-backdrop='tabbed'] {
     padding-top: 12px;
     padding-bottom: 32px;
   }
-  nav {
+  nav:not(.sidebar-nav) {
     backdrop-filter: none !important;
-    border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+    border-bottom: 1px solid rgba(128, 128, 128, 0.14);
   }
   .player {
     backdrop-filter: none !important;
-    border-top: 1px solid rgba(128, 128, 128, 0.12);
+    border-top: 1px solid rgba(128, 128, 128, 0.14);
   }
 }
 
 #app,
-input {
-  font-family: 'Barlow', ui-sans-serif, system-ui, -apple-system,
-    BlinkMacSystemFont, Helvetica Neue, 'Apple SD Gothic Neo', 'Malgun Gothic',
-    'Noto Sans KR', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', 'Noto Sans JP',
-    'PingFang SC', 'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC',
-    'WenQuanYi Micro Hei', 'Segoe UI', 'Leelawadee UI', 'Tahoma', 'Arial',
-    sans-serif, 'microsoft uighur';
+input,
+select,
+textarea,
+button {
+  font-family: var(--app-font-family);
 }
 body {
   background-color: var(--color-body-bg);

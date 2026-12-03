@@ -114,6 +114,92 @@ export function dailyTask() {
   }
 }
 
+const DEFAULT_APP_FONT_STACK =
+  "'Barlow', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Helvetica Neue, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', 'Noto Sans JP', 'PingFang SC', 'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC', 'WenQuanYi Micro Hei', 'Segoe UI', 'Leelawadee UI', 'Tahoma', 'Arial', sans-serif, 'microsoft uighur'";
+
+export function sanitizeFontFamily(raw) {
+  const cleaned = String(raw ?? '')
+    .replace(/[;{}<>\\]/g, '')
+    .trim();
+  if (!cleaned) return '';
+  if (cleaned.includes(',')) {
+    return cleaned
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .join(', ');
+  }
+  if (
+    (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+    (cleaned.startsWith('"') && cleaned.endsWith('"'))
+  ) {
+    return cleaned;
+  }
+  return `'${cleaned.replace(/'/g, '')}'`;
+}
+
+export function applyAppFontFamily(fontFamily) {
+  const settings = store?.state?.settings;
+  const raw = fontFamily !== undefined ? fontFamily : settings?.appFontFamily;
+  const safe = sanitizeFontFamily(raw);
+  const stack = safe
+    ? `${safe}, ${DEFAULT_APP_FONT_STACK}`
+    : DEFAULT_APP_FONT_STACK;
+  document.documentElement.style.setProperty('--app-font-family', stack);
+}
+
+export function applyBackgroundAppearance(overrides = {}) {
+  const settings = store?.state?.settings || {};
+  const mode = overrides.windowBackdrop ?? settings.windowBackdrop ?? 'none';
+  const customUrl = String(
+    overrides.customBackgroundUrl ?? settings.customBackgroundUrl ?? ''
+  ).trim();
+  const hasCustomBg = Boolean(customUrl);
+  const hasSystemBackdrop = ['mica', 'acrylic', 'tabbed'].includes(mode);
+
+  const rawOpacity =
+    overrides.backgroundOpacity ?? settings.backgroundOpacity ?? 45;
+  const opacityPct = Math.max(
+    0,
+    Math.min(85, Number.isFinite(Number(rawOpacity)) ? Number(rawOpacity) : 45)
+  );
+  const t = opacityPct / 100;
+
+  const rawBlur = overrides.backgroundBlur ?? settings.backgroundBlur ?? 8;
+  const blurPx = Math.max(
+    0,
+    Math.min(40, Number.isFinite(Number(rawBlur)) ? Number(rawBlur) : 8)
+  );
+
+  const root = document.documentElement;
+  root.setAttribute('data-backdrop', mode);
+  root.setAttribute('data-custom-bg', hasCustomBg ? 'true' : 'false');
+  root.style.setProperty('--custom-bg-blur', `${blurPx}px`);
+
+  if (hasCustomBg) {
+    // 自定义壁纸：单层遮罩控制文字对比度，顶栏/底栏仅叠轻薄层次，消除双重叠白
+    const veilAlpha = (1 - t).toFixed(3);
+    const barAlpha = Math.max(0.06, (1 - t) * 0.24).toFixed(3);
+    const surfaceAlpha = Math.max(0.28, (1 - t) * 0.72).toFixed(3);
+    root.style.setProperty('--bg-veil-alpha', veilAlpha);
+    root.style.setProperty('--bg-bar-alpha', barAlpha);
+    root.style.setProperty('--bg-surface-alpha', surfaceAlpha);
+  } else if (hasSystemBackdrop) {
+    // Win11 Mica / Mica Alt / Acrylic：DWM 自身已带浅/深色调，大幅减轻前端遮罩与顶/底栏叠加，
+    // 让三种材质在顶栏、内容区与底栏呈现明显差异并支持滑块微调通透度
+    const veilAlpha = ((1 - t) * 0.26).toFixed(3);
+    const barAlpha = ((1 - t) * 0.08).toFixed(3);
+    const surfaceAlpha = Math.max(0.24, (1 - t) * 0.56).toFixed(3);
+    root.style.setProperty('--bg-veil-alpha', veilAlpha);
+    root.style.setProperty('--bg-bar-alpha', barAlpha);
+    root.style.setProperty('--bg-surface-alpha', surfaceAlpha);
+  } else {
+    root.style.setProperty('--bg-veil-alpha', '1');
+    root.style.setProperty('--bg-bar-alpha', '0.96');
+    root.style.setProperty('--bg-surface-alpha', '1');
+  }
+}
+
 export function applyWindowBackdrop(backdrop, appearance) {
   const settings = store?.state?.settings;
   const mode = backdrop || settings?.windowBackdrop || 'none';
@@ -123,7 +209,7 @@ export function applyWindowBackdrop(backdrop, appearance) {
       ? 'dark'
       : 'light';
   }
-  document.documentElement.setAttribute('data-backdrop', mode);
+  applyBackgroundAppearance({ windowBackdrop: mode });
   if (process.env.IS_TAURI && window.require) {
     try {
       window
@@ -149,6 +235,7 @@ export function changeAppearance(appearance, windowBackdrop) {
     windowBackdrop ?? store?.state?.settings?.windowBackdrop,
     appearance
   );
+  applyAppFontFamily();
 }
 
 export function splitSoundtrackAlbumTitle(title) {

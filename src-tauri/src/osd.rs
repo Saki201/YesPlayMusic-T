@@ -85,6 +85,7 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         .minimizable(false)
         // 桌面歌词不抢焦点（创建时不打断用户当前输入）
         .focused(false)
+        .min_inner_size(320.0, 84.0)
         .inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT);
 
     // WebView2 同一 user-data-folder 只有一个浏览器进程：后创建的 WebView 若带

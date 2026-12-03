@@ -6,6 +6,18 @@
       'has-player': enablePlayer && showPlayer,
     }"
   >
+    <div
+      v-if="hasCustomBackground || hasWindowBackdrop"
+      class="app-bg-layer"
+      aria-hidden="true"
+    >
+      <div
+        v-if="hasCustomBackground"
+        class="app-bg-image"
+        :style="customBgImageStyle"
+      ></div>
+      <div class="app-bg-veil"></div>
+    </div>
     <Scrollbar v-show="!showLyrics" ref="scrollbar" />
     <Navbar v-show="showNavbar" ref="navbar" />
     <main
@@ -153,6 +165,22 @@ export default {
     showNavbar() {
       return this.$route.name !== 'lastfmCallback';
     },
+    hasCustomBackground() {
+      return Boolean(String(this.settings?.customBackgroundUrl || '').trim());
+    },
+    hasWindowBackdrop() {
+      return ['mica', 'acrylic', 'tabbed'].includes(
+        this.settings?.windowBackdrop || 'none'
+      );
+    },
+    customBgImageStyle() {
+      const url = String(this.settings?.customBackgroundUrl || '').trim();
+      if (!url) return {};
+      const safeUrl = url.replace(/"/g, '%22');
+      return {
+        backgroundImage: `url("${safeUrl}")`,
+      };
+    },
   },
   watch: {
     '$route.name': {
@@ -250,12 +278,38 @@ export default {
   width: 100%;
 }
 
+.app-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+
+  .app-bg-image {
+    position: absolute;
+    inset: -48px;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    filter: blur(var(--custom-bg-blur, 0px));
+    transform: translateZ(0);
+  }
+
+  .app-bg-veil {
+    position: absolute;
+    inset: 0;
+    background-color: var(--color-body-bg);
+  }
+}
+
 main.main-stage {
   position: fixed;
   top: 0;
   bottom: 0;
   right: 0;
   left: 0;
+  z-index: 1;
   overflow: hidden;
   padding: 0;
   box-sizing: border-box;

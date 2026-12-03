@@ -1356,7 +1356,7 @@ export default {
   left: 0;
   bottom: 0;
   z-index: 200;
-  background: var(--color-body-bg);
+  background: var(--color-solid-bg, var(--color-body-bg));
   display: flex;
   overflow: hidden;
   overscroll-behavior: contain;

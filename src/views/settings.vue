@@ -77,8 +77,7 @@
             <div class="title">窗口背景材质（Windows 11）</div>
             <div class="description">
               启用系统级云母（Mica）或亚克力（Acrylic）半透明背景，Win10
-              上自动回退纯色；推荐 Mica，Acrylic
-              实时模糊在部分显卡上滚动开销更高
+              上自动回退纯色；顶栏、内容区与底栏统一透出材质
             </div>
           </div>
           <div class="right">
@@ -88,6 +87,104 @@
               <option value="tabbed">Mica Alt（深层云母）</option>
               <option value="acrylic">Acrylic（亚克力毛玻璃）</option>
             </select>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">自定义背景图片</div>
+            <div class="description">
+              {{
+                customBackgroundName
+                  ? `当前图片：${customBackgroundName}（已保存至本地配置目录）`
+                  : '支持 PNG / JPG / WebP / BMP / GIF，选择后自动铺满顶栏、主页与底栏'
+              }}
+            </div>
+          </div>
+          <div class="right bg-picker-row">
+            <img
+              v-if="customBackgroundUrl"
+              :src="customBackgroundUrl"
+              class="bg-thumb"
+              alt="背景预览"
+            />
+            <input
+              ref="bgFileInput"
+              type="file"
+              accept="image/*"
+              style="display: none"
+              @change="onWebBgFileChange"
+            />
+            <button @click="pickCustomBackground">选择图片</button>
+            <button v-if="customBackgroundUrl" @click="clearCustomBackground">
+              清除
+            </button>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">背景透明度（{{ backgroundOpacity }}%）</div>
+            <div class="description">
+              数值越高，自定义背景图片或 Windows 11 云母/亚克力材质透出越明显
+            </div>
+          </div>
+          <div class="right slider-inline">
+            <input
+              v-model.number="backgroundOpacity"
+              type="range"
+              min="0"
+              max="85"
+              step="1"
+            />
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">背景模糊度（{{ backgroundBlur }}px）</div>
+            <div class="description">
+              调节自定义背景图片的毛玻璃模糊强度（0px
+              为原图清晰；系统材质模糊度由 Windows DWM 控制）
+            </div>
+          </div>
+          <div class="right slider-inline">
+            <input
+              v-model.number="backgroundBlur"
+              type="range"
+              min="0"
+              max="40"
+              step="1"
+            />
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">客户端字体</div>
+            <div class="description">
+              自定义整个客户端的界面字体，可选择常用预设或手动输入本机已安装字体名称
+            </div>
+          </div>
+          <div class="right font-setting-col">
+            <select :value="appFontSelectValue" @change="onAppFontPresetChange">
+              <option
+                v-for="opt in appFontPresets"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </option>
+              <option value="__custom__">自定义字体名称…</option>
+            </select>
+            <input
+              v-if="showCustomFontInput"
+              v-model="customFontInput"
+              type="text"
+              class="text-input font-custom-input"
+              placeholder="输入字体名，如 OPPOSans"
+              @input="onCustomFontInput"
+            />
           </div>
         </div>
 
@@ -1164,6 +1261,8 @@ import { auth as lastfmAuth } from '@/api/lastfm';
 import {
   changeAppearance,
   applyWindowBackdrop,
+  applyBackgroundAppearance,
+  applyAppFontFamily,
   bytesToSize,
 } from '@/utils/common';
 import { countDBSize, clearDB } from '@/utils/db';
@@ -1176,6 +1275,19 @@ const ipcRenderer =
   process.env.IS_ELECTRON === true ? electron.ipcRenderer : null;
 
 const validShortcutCodes = ['=', '-', '~', '[', ']', ';', "'", ',', '.', '/'];
+
+const APP_FONT_PRESETS = [
+  { value: '', label: '默认（Barlow + 系统字体）' },
+  { value: "'Microsoft YaHei UI'", label: '微软雅黑 UI' },
+  { value: "'HarmonyOS Sans SC'", label: 'HarmonyOS Sans SC' },
+  { value: "'MiSans'", label: 'MiSans' },
+  { value: "'Noto Sans SC'", label: '思源黑体 (Noto Sans SC)' },
+  { value: "'LXGW WenKai Screen'", label: '霞鹜文楷 (LXGW WenKai)' },
+  { value: "'PingFang SC'", label: '苹方 (PingFang SC)' },
+  { value: "'DengXian'", label: '等线' },
+  { value: "'KaiTi'", label: '楷体' },
+  { value: "'SimSun'", label: '宋体' },
+];
 
 export default {
   name: 'Settings',
@@ -1217,6 +1329,9 @@ export default {
       customSleepMinutes: 25,
       eqBands: EQ_BANDS,
       eqPresets: EQ_PRESETS,
+      appFontPresets: APP_FONT_PRESETS,
+      customFontMode: false,
+      customFontInput: '',
     };
   },
   computed: {
@@ -1332,6 +1447,49 @@ export default {
         this.$store.commit('updateSettings', { key: 'windowBackdrop', value });
         applyWindowBackdrop(value, this.appearance);
       },
+    },
+    customBackgroundUrl() {
+      return this.settings.customBackgroundUrl || '';
+    },
+    customBackgroundName() {
+      return this.settings.customBackgroundName || '';
+    },
+    backgroundOpacity: {
+      get() {
+        const v = this.settings.backgroundOpacity;
+        return Number.isFinite(Number(v)) ? Number(v) : 45;
+      },
+      set(value) {
+        const clamped = Math.max(0, Math.min(85, Number(value) || 0));
+        this.$store.commit('updateSettings', {
+          key: 'backgroundOpacity',
+          value: clamped,
+        });
+        applyBackgroundAppearance({ backgroundOpacity: clamped });
+      },
+    },
+    backgroundBlur: {
+      get() {
+        const v = this.settings.backgroundBlur;
+        return Number.isFinite(Number(v)) ? Number(v) : 8;
+      },
+      set(value) {
+        const clamped = Math.max(0, Math.min(40, Number(value) || 0));
+        this.$store.commit('updateSettings', {
+          key: 'backgroundBlur',
+          value: clamped,
+        });
+        applyBackgroundAppearance({ backgroundBlur: clamped });
+      },
+    },
+    appFontSelectValue() {
+      if (this.customFontMode) return '__custom__';
+      const cur = String(this.settings.appFontFamily || '').trim();
+      const matched = this.appFontPresets.some(p => p.value === cur);
+      return matched ? cur : '__custom__';
+    },
+    showCustomFontInput() {
+      return this.appFontSelectValue === '__custom__';
     },
     enableTaskbarProgress: {
       get() {
@@ -1736,6 +1894,10 @@ export default {
   methods: {
     ...mapActions(['showToast']),
     initSettingsView() {
+      const savedFont = String(this.settings.appFontFamily || '').trim();
+      const isPreset = this.appFontPresets.some(p => p.value === savedFont);
+      this.customFontMode = Boolean(savedFont && !isPreset);
+      this.customFontInput = savedFont.replace(/^['"]|['"]$/g, '');
       this.countDBSize();
       if (process.env.IS_ELECTRON) this.getAllOutputDevices();
       if (this.isTauri) {
@@ -2007,6 +2169,98 @@ export default {
       this.$store.commit('restoreDefaultShortcuts');
       ipcRenderer?.send('restoreDefaultShortcuts');
     },
+    async pickCustomBackground() {
+      if (process.env.IS_TAURI && window.__TAURI__?.core?.invoke) {
+        try {
+          const res = await window.__TAURI__.core.invoke(
+            'pick_custom_background'
+          );
+          if (!res || !res.url) return;
+          this.$store.commit('updateSettings', {
+            key: 'customBackgroundUrl',
+            value: res.url,
+          });
+          this.$store.commit('updateSettings', {
+            key: 'customBackgroundName',
+            value: res.name || '自定义图片',
+          });
+          applyBackgroundAppearance({ customBackgroundUrl: res.url });
+          this.showToast('背景图片已应用');
+        } catch (err) {
+          this.showToast(
+            typeof err === 'string' ? err : err?.message || '设置背景图片失败'
+          );
+        }
+        return;
+      }
+      this.$refs.bgFileInput?.click();
+    },
+    onWebBgFileChange(e) {
+      const file = e.target?.files?.[0];
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) {
+        this.showToast('图片过大，请选择 10MB 以内的图片');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (!dataUrl) return;
+        this.$store.commit('updateSettings', {
+          key: 'customBackgroundUrl',
+          value: dataUrl,
+        });
+        this.$store.commit('updateSettings', {
+          key: 'customBackgroundName',
+          value: file.name || '自定义图片',
+        });
+        applyBackgroundAppearance({ customBackgroundUrl: dataUrl });
+        this.showToast('背景图片已应用');
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    },
+    async clearCustomBackground() {
+      if (process.env.IS_TAURI && window.__TAURI__?.core?.invoke) {
+        await window.__TAURI__.core
+          .invoke('clear_custom_background')
+          .catch(() => {});
+      }
+      this.$store.commit('updateSettings', {
+        key: 'customBackgroundUrl',
+        value: '',
+      });
+      this.$store.commit('updateSettings', {
+        key: 'customBackgroundName',
+        value: '',
+      });
+      applyBackgroundAppearance({ customBackgroundUrl: '' });
+      this.showToast('已清除自定义背景图片');
+    },
+    onAppFontPresetChange(e) {
+      const val = e.target.value;
+      if (val === '__custom__') {
+        this.customFontMode = true;
+        this.customFontInput = String(
+          this.settings.appFontFamily || ''
+        ).replace(/^['"]|['"]$/g, '');
+        return;
+      }
+      this.customFontMode = false;
+      this.$store.commit('updateSettings', {
+        key: 'appFontFamily',
+        value: val,
+      });
+      applyAppFontFamily(val);
+    },
+    onCustomFontInput() {
+      const raw = String(this.customFontInput || '').trim();
+      this.$store.commit('updateSettings', {
+        key: 'appFontFamily',
+        value: raw,
+      });
+      applyAppFontFamily(raw);
+    },
   },
 };
 </script>
@@ -2178,6 +2432,34 @@ h3 {
 .slider-inline input[type='range'] {
   width: 180px;
   accent-color: var(--color-primary);
+}
+
+.bg-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .bg-thumb {
+    width: 44px;
+    height: 30px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid rgba(128, 128, 128, 0.25);
+  }
+}
+
+.font-setting-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+
+  .font-custom-input {
+    width: 210px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
 }
 
 .color-row {
