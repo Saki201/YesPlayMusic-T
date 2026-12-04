@@ -263,6 +263,9 @@ button {
   border-radius: 12px;
   user-select: none;
   cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
 
   .no {
     display: flex;
@@ -387,8 +390,7 @@ button {
 }
 
 .track.focus {
-  transition: background-color 0.15s;
-  background: var(--color-secondary-bg);
+  background: var(--color-track-hover-bg, var(--color-secondary-bg));
 }
 
 .track.playlist {
@@ -441,8 +443,15 @@ button {
 }
 
 .track.playing {
-  background: var(--color-primary-bg);
+  background: var(--color-track-playing-bg, rgba(51, 94, 234, 0.12));
+  box-shadow:
+    inset 0 0 0 1px var(--color-track-playing-border, rgba(51, 94, 234, 0.16)),
+    inset 0 1px 0
+      var(--color-track-playing-highlight, rgba(255, 255, 255, 0.35));
   color: var(--color-primary);
+  &.focus {
+    background: var(--color-track-playing-hover-bg, rgba(51, 94, 234, 0.18));
+  }
   .title,
   .album,
   .time,

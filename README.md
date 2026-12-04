@@ -8,7 +8,7 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ## 项目状态
 
-- **当前版本**：`v1.2.7`
+- **当前版本**：`v1.2.8`
 - **桌面端主线**：Tauri 2 + Rust（axum + `ncm-api-rs`）+ WebView2
 - **前端主线**：Vue 3.5 + Vite 6 + Vuex 4 + Vue Router 4 + Vue I18n 9
 - **包管理器**：pnpm（Node.js >= 18）
@@ -29,7 +29,7 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ### 歌词、评论与账号
 
-- **账号与听歌打卡**：支持扫码、手机、邮箱登录与登录态自动刷新；内置纯 Rust 官方桌面端 **NCBL v3 加密日志上报**（`clientlog3.music.163.com` `_plv` 起播 + `_pld` 真实时长结算，含防重复与退出前 `sendBeacon` 补发），同步网易云「最近播放 / 听歌时长 / 听歌排行」，同时支持 Last.fm Scrobble
+- **账号与听歌打卡**：支持扫码、手机、邮箱登录与登录态自动刷新；内置纯 Rust 官方桌面端 **NCBL v3 加密日志上报**（`clientlog3.music.163.com` → `interface3.music.163.com` → `music.163.com` 多端点防拦截自动故障转移，`_plv` 起播 + `_pld` 真实时长结算，含防重复与退出前 `sendBeacon` 补发），同步网易云「最近播放 / 听歌时长 / 听歌排行」，同时支持 Last.fm Scrobble
 - **全屏歌词与新版评论**：支持 YRC 逐字歌词、同轴翻译/罗马音精准对齐（`yrc` 优先配对 `ytlrc / yromalrc`）、动态封面取色背景、新版评论区（推荐/最热/最新排序、楼层回复、点赞、评论与回复，评论切回歌词立刻居中当前句）以及与顶栏双向同步的窗口全屏切换
 - **独立桌面歌词（OSD）**：无边框透明置顶悬浮窗，支持 YRC 逐字扫光、超长歌词高亮光标跟随滚动与开场超长「歌名 - 歌手」平滑往返滚动（亚像素词宽对齐 + 暂停停滚/停帧省电）、拖拽缩放、字号调节、悬停切歌与鼠标点击穿透锁定
 - **解灰引擎**：内置 UnblockNeteaseMusic Rust 引擎（默认 `ytdl / bilibili / pyncm / kugou`）

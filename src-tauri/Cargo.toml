@@ -1,6 +1,6 @@
 [package]
 name = "yesplaymusic-t"
-version = "1.2.7"
+version = "1.2.8"
 description = "YesPlayMusic 的 Windows Tauri 重构版"
 authors = ["qier222"]
 edition = "2021"

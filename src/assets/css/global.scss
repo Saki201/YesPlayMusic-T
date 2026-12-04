@@ -53,6 +53,11 @@
   --color-drawer-bg: rgba(255, 255, 255, 0.92);
   --color-primary-bg-for-transparent: rgba(189, 207, 255, 0.28);
   --color-secondary-bg-for-transparent: rgba(209, 209, 214, 0.28);
+  --color-track-playing-bg: rgba(51, 94, 234, 0.1);
+  --color-track-playing-hover-bg: rgba(51, 94, 234, 0.15);
+  --color-track-playing-border: rgba(51, 94, 234, 0.14);
+  --color-track-playing-highlight: rgba(255, 255, 255, 0.45);
+  --color-track-hover-bg: var(--color-secondary-bg);
   --html-overflow-y: overlay;
 }
 
@@ -68,6 +73,11 @@
   --color-drawer-bg: rgba(30, 30, 34, 0.92);
   --color-primary-bg-for-transparent: rgba(255, 255, 255, 0.12);
   --color-secondary-bg-for-transparent: rgba(255, 255, 255, 0.08);
+  --color-track-playing-bg: rgba(115, 155, 255, 0.16);
+  --color-track-playing-hover-bg: rgba(115, 155, 255, 0.22);
+  --color-track-playing-border: rgba(140, 175, 255, 0.18);
+  --color-track-playing-highlight: rgba(255, 255, 255, 0.1);
+  --color-track-hover-bg: var(--color-secondary-bg);
 }
 
 /* Win11 Mica / Acrylic / Mica Alt 与自定义背景图片统一透出层：
@@ -85,6 +95,11 @@ html[data-custom-bg='true'] {
     --color-navbar-bg: rgba(255, 255, 255, var(--bg-bar-alpha, 0.09));
     --color-secondary-bg: rgba(245, 245, 247, var(--bg-surface-alpha, 0.45));
     --color-drawer-bg: rgba(255, 255, 255, 0.88);
+    --color-track-playing-bg: rgba(51, 94, 234, 0.16);
+    --color-track-playing-hover-bg: rgba(51, 94, 234, 0.22);
+    --color-track-playing-border: rgba(51, 94, 234, 0.22);
+    --color-track-playing-highlight: rgba(255, 255, 255, 0.34);
+    --color-track-hover-bg: rgba(255, 255, 255, 0.24);
   }
   body[data-theme='dark'] {
     background-color: transparent !important;
@@ -92,6 +107,11 @@ html[data-custom-bg='true'] {
     --color-navbar-bg: rgba(18, 18, 22, var(--bg-bar-alpha, 0.12));
     --color-secondary-bg: rgba(50, 50, 56, var(--bg-surface-alpha, 0.48));
     --color-drawer-bg: rgba(26, 26, 30, 0.9);
+    --color-track-playing-bg: rgba(120, 158, 255, 0.18);
+    --color-track-playing-hover-bg: rgba(120, 158, 255, 0.24);
+    --color-track-playing-border: rgba(150, 184, 255, 0.22);
+    --color-track-playing-highlight: rgba(255, 255, 255, 0.12);
+    --color-track-hover-bg: rgba(255, 255, 255, 0.1);
   }
   #app > main {
     top: 64px;

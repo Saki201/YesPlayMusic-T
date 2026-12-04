@@ -1,7 +1,9 @@
 <template>
   <div
     class="lyrics-page"
-    :class="{ 'no-lyric': noLyric && rightPanel !== 'comments' }"
+    :class="{
+      'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
+    }"
     :data-theme="theme"
   >
     <div
@@ -284,7 +286,7 @@
     <div class="right-side">
       <transition name="slide-fade" @enter="onLyricsPanelEnter">
         <div
-          v-show="!noLyric && rightPanel === 'lyrics'"
+          v-show="rightPanel === 'lyrics' && (!noLyric || lyricLoading)"
           ref="lyricsContainer"
           class="lyrics-container"
           :style="lyricFontSize"
@@ -361,7 +363,12 @@
       </transition>
       <transition name="back-pill-fade">
         <button
-          v-show="isUserScrollingLyrics && !noLyric && rightPanel === 'lyrics'"
+          v-show="
+            isUserScrollingLyrics &&
+            !lyricLoading &&
+            !noLyric &&
+            rightPanel === 'lyrics'
+          "
           class="back-to-current-btn"
           aria-label="回到当前歌词"
           title="回到当前歌词"
@@ -528,6 +535,8 @@ export default {
       lyric: [],
       tlyric: [],
       romalyric: [],
+      lyricLoading: false,
+      lyricRequestSeq: 0,
       lyricType: 'translation', // or 'romaPronunciation'
       highlightLyricIndex: -1,
       isUserScrollingLyrics: false,
@@ -909,7 +918,8 @@ export default {
       this.isUserScrollingLyrics = false;
     },
     onUserLyricScroll() {
-      if (this.noLyric || this.rightPanel !== 'lyrics') return;
+      if (this.lyricLoading || this.noLyric || this.rightPanel !== 'lyrics')
+        return;
       this.isUserScrollingLyrics = true;
       if (this.userScrollTimer) {
         clearTimeout(this.userScrollTimer);
@@ -1144,62 +1154,78 @@ export default {
         });
     },
     getLyric() {
-      if (!this.currentTrack.id || this.currentTrack._local) {
+      const reqSeq = ++this.lyricRequestSeq;
+      if (!this.currentTrack?.id || this.currentTrack._local) {
         this.lyric = [];
         this.tlyric = [];
         this.romalyric = [];
+        this.lyricLoading = false;
         return;
       }
-      return getLyric(this.currentTrack.id).then(data => {
-        if (!data?.lrc?.lyric && !data?.yrc?.lyric) {
-          this.lyric = [];
-          this.tlyric = [];
-          this.romalyric = [];
-          return false;
-        } else {
-          let { lyric, tlyric, romalyric } = lyricParser(data);
-          lyric = lyric.filter(
-            l => !/^作(词|曲)\s*(:|：)\s*无$/.exec(l.content)
-          );
-          let includeAM =
-            lyric.length <= 10 &&
-            lyric.map(l => l.content).includes('纯音乐，请欣赏');
-          if (includeAM) {
-            let reg = /^作(词|曲)\s*(:|：)\s*/;
-            let author = this.currentTrack?.ar[0]?.name;
-            lyric = lyric.filter(l => {
-              let regExpArr = l.content.match(reg);
-              return (
-                !regExpArr || l.content.replace(regExpArr[0], '') !== author
-              );
-            });
-          }
-          if (lyric.length === 1 && includeAM) {
+      this.lyricLoading = true;
+      return getLyric(this.currentTrack.id)
+        .then(data => {
+          if (reqSeq !== this.lyricRequestSeq) return false;
+          if (!data?.lrc?.lyric && !data?.yrc?.lyric) {
             this.lyric = [];
             this.tlyric = [];
             this.romalyric = [];
+            this.lyricLoading = false;
             return false;
           } else {
-            this.lyric = lyric;
-            this.tlyric = tlyric;
-            this.romalyric = romalyric;
-            if (tlyric.length * romalyric.length > 0) {
-              this.lyricType = 'translation';
-            } else {
-              this.lyricType =
-                lyric.length > 0 ? 'translation' : 'romaPronunciation';
-            }
-            if (this.showLyrics && this.rightPanel === 'lyrics') {
-              this.$nextTick(() => {
-                requestAnimationFrame(() => {
-                  this.syncHighlightAndScroll('auto');
-                });
+            let { lyric, tlyric, romalyric } = lyricParser(data);
+            lyric = lyric.filter(
+              l => !/^作(词|曲)\s*(:|：)\s*无$/.exec(l.content)
+            );
+            let includeAM =
+              lyric.length <= 10 &&
+              lyric.map(l => l.content).includes('纯音乐，请欣赏');
+            if (includeAM) {
+              let reg = /^作(词|曲)\s*(:|：)\s*/;
+              let author = this.currentTrack?.ar[0]?.name;
+              lyric = lyric.filter(l => {
+                let regExpArr = l.content.match(reg);
+                return (
+                  !regExpArr || l.content.replace(regExpArr[0], '') !== author
+                );
               });
             }
-            return true;
+            if (lyric.length === 1 && includeAM) {
+              this.lyric = [];
+              this.tlyric = [];
+              this.romalyric = [];
+              this.lyricLoading = false;
+              return false;
+            } else {
+              this.lyric = lyric;
+              this.tlyric = tlyric;
+              this.romalyric = romalyric;
+              if (tlyric.length * romalyric.length > 0) {
+                this.lyricType = 'translation';
+              } else {
+                this.lyricType =
+                  lyric.length > 0 ? 'translation' : 'romaPronunciation';
+              }
+              this.lyricLoading = false;
+              if (this.showLyrics && this.rightPanel === 'lyrics') {
+                this.$nextTick(() => {
+                  requestAnimationFrame(() => {
+                    this.syncHighlightAndScroll('auto');
+                  });
+                });
+              }
+              return true;
+            }
           }
-        }
-      });
+        })
+        .catch(() => {
+          if (reqSeq !== this.lyricRequestSeq) return false;
+          this.lyric = [];
+          this.tlyric = [];
+          this.romalyric = [];
+          this.lyricLoading = false;
+          return false;
+        });
     },
     switchLyricType() {
       this.lyricType =

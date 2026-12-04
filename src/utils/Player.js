@@ -2221,8 +2221,6 @@ export default class {
     if (this._howler?.playing()) return;
 
     const fadeDuration = fadeInMs > 0 ? fadeInMs : PLAY_PAUSE_FADE_DURATION;
-    this._howler?.play();
-
     this._howler?.once('play', () => {
       this._howler?.fade(0, this.volume, fadeDuration);
 
@@ -2245,6 +2243,7 @@ export default class {
         });
       }
     });
+    this._howler?.play();
   }
   playOrPause() {
     if (this._howler?.playing()) {

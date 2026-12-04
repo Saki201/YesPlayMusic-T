@@ -12,12 +12,19 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::{
     collections::BTreeMap,
-    sync::OnceLock,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        OnceLock,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const UPLOAD_URL: &str =
-    "https://clientlog3.music.163.com/api/clientlog/encrypt/upload?multiupload=true";
+const UPLOAD_URLS: &[&str] = &[
+    "https://clientlog3.music.163.com/api/clientlog/encrypt/upload?multiupload=true",
+    // 部分代理/TUN/AdGuard 去广告规则会屏蔽 clientlog3 域名，自动回退至同后端的网易云核心域名
+    "https://interface3.music.163.com/api/clientlog/encrypt/upload?multiupload=true",
+    "https://music.163.com/api/clientlog/encrypt/upload?multiupload=true",
+];
 const APP_VERSION: &str = "3.1.35";
 const APP_VERSION_CODE: &str = "205293";
 const OS_VER: &str = "Microsoft-Windows-10-Professional-build-19045-64bit";
@@ -49,6 +56,7 @@ const CHACHA_SIGMA: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_65
 static STABLE_DEVICE_ID: OnceLock<String> = OnceLock::new();
 static STABLE_WNMCID: OnceLock<String> = OnceLock::new();
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static PREFERRED_UPLOAD_IDX: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaybackEvent {
@@ -88,6 +96,7 @@ pub struct UploadResult {
     pub accepted: bool,
     pub event: String,
     pub file_name: String,
+    pub endpoint: String,
     pub remote: Value,
 }
 
@@ -575,6 +584,12 @@ fn build_multipart(payload: &[u8]) -> (String, String, Vec<u8>) {
     (boundary, file_name, body)
 }
 
+fn ordered_upload_indices(preferred: usize) -> Vec<usize> {
+    let len = UPLOAD_URLS.len();
+    let start = if preferred < len { preferred } else { 0 };
+    (0..len).map(|offset| (start + offset) % len).collect()
+}
+
 pub async fn upload_playback_report(
     req: &PlaybackReport,
     raw_cookie: &str,
@@ -601,47 +616,79 @@ pub async fn upload_playback_report(
     };
     let client = custom_client.as_ref().unwrap_or_else(|| default_http_client());
 
-    let resp = client
-        .post(UPLOAD_URL)
-        .header(
-            reqwest::header::CONTENT_TYPE,
-            format!("multipart/form-data; boundary={boundary}"),
-        )
-        .header(reqwest::header::REFERER, REFERER)
-        .header(reqwest::header::USER_AGENT, USER_AGENT)
-        .header(reqwest::header::ACCEPT_LANGUAGE, "zh-CN,zh;q=0.8")
-        .header(reqwest::header::COOKIE, cookie_header)
-        .body(multipart_body)
-        .send()
-        .await
-        .map_err(|e| format!("上传 NCBL 播放日志失败: {e}"))?;
+    let preferred = PREFERRED_UPLOAD_IDX.load(Ordering::Relaxed);
+    let mut last_err: Option<String> = None;
+    let mut last_unaccepted: Option<UploadResult> = None;
 
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("读取 NCBL 响应失败: {e}"))?;
-    let remote: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-        serde_json::json!({
-            "code": -1,
-            "raw": String::from_utf8_lossy(&bytes).into_owned()
-        })
-    });
+    for idx in ordered_upload_indices(preferred) {
+        let endpoint = UPLOAD_URLS[idx];
+        let resp = match client
+            .post(endpoint)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header(reqwest::header::REFERER, REFERER)
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .header(reqwest::header::ACCEPT_LANGUAGE, "zh-CN,zh;q=0.8")
+            .header(reqwest::header::COOKIE, &cookie_header)
+            .body(multipart_body.clone())
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("[ncbl] 端点 {endpoint} 不可达，尝试回退: {e}");
+                last_err = Some(format!("上传 NCBL 播放日志失败 ({endpoint}): {e}"));
+                continue;
+            }
+        };
 
-    let code = remote.get("code").and_then(|v| v.as_i64()).unwrap_or(-1);
-    let accepted = code == 200
-        && remote
-            .pointer("/data/successfiles")
-            .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().any(|item| item.as_str() == Some(file_name.as_str())))
-            .unwrap_or(false);
+        let bytes = match resp.bytes().await {
+            Ok(b) => b,
+            Err(e) => {
+                last_err = Some(format!("读取 NCBL 响应失败 ({endpoint}): {e}"));
+                continue;
+            }
+        };
 
-    Ok(UploadResult {
-        code,
-        accepted,
-        event: req.event.as_str().to_string(),
-        file_name,
-        remote,
-    })
+        let remote: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+            serde_json::json!({
+                "code": -1,
+                "raw": String::from_utf8_lossy(&bytes).into_owned()
+            })
+        });
+
+        let code = remote.get("code").and_then(|v| v.as_i64()).unwrap_or(-1);
+        let accepted = code == 200
+            && remote
+                .pointer("/data/successfiles")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().any(|item| item.as_str() == Some(file_name.as_str())))
+                .unwrap_or(false);
+
+        let result = UploadResult {
+            code,
+            accepted,
+            event: req.event.as_str().to_string(),
+            file_name: file_name.clone(),
+            endpoint: endpoint.to_string(),
+            remote,
+        };
+
+        if accepted {
+            if idx != preferred {
+                PREFERRED_UPLOAD_IDX.store(idx, Ordering::Relaxed);
+            }
+            return Ok(result);
+        }
+        last_unaccepted = Some(result);
+    }
+
+    if let Some(res) = last_unaccepted {
+        return Ok(res);
+    }
+    Err(last_err.unwrap_or_else(|| "上传 NCBL 播放日志失败：所有端点均不可用".to_string()))
 }
 
 #[cfg(test)]
@@ -773,6 +820,14 @@ mod tests {
         assert_eq!(u32::from_le_bytes(packet[4..8].try_into().unwrap()), 3);
         let header_len = u16::from_le_bytes(packet[8..10].try_into().unwrap()) as usize;
         assert_eq!(header_len, HEADER_FIXED_LEN + 4 + meta_json.len());
+    }
+
+    #[test]
+    fn ordered_upload_indices_rotates_all_endpoints() {
+        assert_eq!(ordered_upload_indices(0), vec![0, 1, 2]);
+        assert_eq!(ordered_upload_indices(1), vec![1, 2, 0]);
+        assert_eq!(ordered_upload_indices(2), vec![2, 0, 1]);
+        assert_eq!(ordered_upload_indices(99), vec![0, 1, 2]);
     }
 
     #[tokio::test]
