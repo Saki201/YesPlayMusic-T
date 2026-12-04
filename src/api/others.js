@@ -28,6 +28,18 @@ export function search(params) {
   });
 }
 
+/**
+ * 搜索建议（顶栏实时联想：单曲、歌手、专辑、歌单）
+ * @param {string} keywords
+ */
+export function searchSuggest(keywords) {
+  return request({
+    url: '/search/suggest',
+    method: 'get',
+    params: { keywords },
+  });
+}
+
 export function personalFM() {
   return request({
     url: '/personal_fm',

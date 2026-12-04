@@ -147,6 +147,14 @@ export default {
   }
 }
 
+.menu :deep(.item.danger) {
+  color: #e5484d;
+  &:hover {
+    color: #e5484d;
+    background: rgba(229, 72, 77, 0.12);
+  }
+}
+
 .menu :deep(hr) {
   margin: 4px 10px;
   background: rgba(128, 128, 128, 0.18);

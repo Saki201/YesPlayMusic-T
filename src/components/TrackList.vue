@@ -69,20 +69,50 @@
 
     <div ref="listRoot" :style="outerListStyles">
       <div :style="innerSliceStyles">
-        <TrackListItem
+        <div
           v-for="item in renderedItems"
           :key="
             itemKey === 'id'
               ? item.track.id
               : `${item.track.id}${item.realIndex}`
           "
-          :track-prop="item.track"
-          :track-no="item.realIndex + 1"
-          :highlight-playing-track="highlightPlayingTrack"
-          @click="onTrackClick($event, item.track.id || item.track.songId)"
-          @click.right="openMenu($event, item.track, item.realIndex)"
-        />
+          class="track-row-wrap"
+          :class="{
+            'is-sortable': sortable,
+            'is-dragging':
+              dragState.active && dragState.fromIndex === item.realIndex,
+            'drop-before':
+              dragState.active &&
+              dragState.overIndex === item.realIndex &&
+              dragState.overPos === 'before',
+            'drop-after':
+              dragState.active &&
+              dragState.overIndex === item.realIndex &&
+              dragState.overPos === 'after',
+          }"
+          :data-track-index="item.realIndex"
+          @pointerdown="onRowPointerDown($event, item.realIndex, item.track)"
+        >
+          <TrackListItem
+            :track-prop="item.track"
+            :track-no="item.realIndex + 1"
+            :highlight-playing-track="highlightPlayingTrack"
+            @click="onTrackClick($event, item.track.id || item.track.songId)"
+            @click.right="openMenu($event, item.track, item.realIndex)"
+          />
+        </div>
       </div>
+    </div>
+
+    <div
+      v-if="dragState.active"
+      class="track-drag-ghost"
+      :style="{
+        transform: `translate3d(${dragState.ghostX}px, ${dragState.ghostY}px, 0)`,
+      }"
+    >
+      <span class="ghost-dot"></span>
+      <span class="ghost-title">{{ dragState.title }}</span>
     </div>
   </div>
 </template>
@@ -171,7 +201,12 @@ export default {
       type: String,
       default: 'id',
     },
+    sortable: {
+      type: Boolean,
+      default: false,
+    },
   },
+  emits: ['reorder'],
   data() {
     return {
       rightClickedTrack: {
@@ -188,6 +223,21 @@ export default {
       hostClientHeight: 800,
       scrollHost: null,
       scrollRaf: 0,
+      dragState: {
+        pending: false,
+        active: false,
+        fromIndex: -1,
+        overIndex: -1,
+        overPos: 'before',
+        startX: 0,
+        startY: 0,
+        ghostX: 0,
+        ghostY: 0,
+        title: '',
+      },
+      dragAutoScrollRaf: 0,
+      dragPointerY: 0,
+      suppressClickUntil: 0,
     };
   },
   computed: {
@@ -300,6 +350,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.cleanupPointerDrag();
     if (this.scrollHost) {
       this.scrollHost.removeEventListener('scroll', this.onHostScroll);
     }
@@ -388,9 +439,130 @@ export default {
       this.rightClickedTrackIndex = -1;
     },
     onTrackClick(event, trackID) {
+      if (Date.now() < this.suppressClickUntil) return;
       // 点击歌手/专辑链接或收藏/播放等内部按钮时不触发整行单击播放
       if (event?.target?.closest?.('a, button')) return;
       this.playThisList(trackID);
+    },
+    onRowPointerDown(e, index, track) {
+      if (!this.sortable || e.button !== 0) return;
+      if (e.target?.closest?.('a, button')) return;
+      this.dragState.pending = true;
+      this.dragState.active = false;
+      this.dragState.fromIndex = index;
+      this.dragState.overIndex = index;
+      this.dragState.overPos = 'before';
+      this.dragState.startX = e.clientX;
+      this.dragState.startY = e.clientY;
+      this.dragState.ghostX = e.clientX + 14;
+      this.dragState.ghostY = e.clientY - 18;
+      this.dragState.title = track?.name || '';
+      this.dragPointerY = e.clientY;
+      window.addEventListener('pointermove', this.onPointerDragMove);
+      window.addEventListener('pointerup', this.onPointerDragEnd);
+      window.addEventListener('pointercancel', this.onPointerDragEnd);
+    },
+    onPointerDragMove(e) {
+      if (!this.dragState.pending && !this.dragState.active) return;
+      const dy = Math.abs(e.clientY - this.dragState.startY);
+      const dx = Math.abs(e.clientX - this.dragState.startX);
+      if (!this.dragState.active) {
+        if (dy < 6 && dx < 6) return;
+        this.dragState.active = true;
+        this.dragState.pending = false;
+        document.body.style.userSelect = 'none';
+        this.startDragAutoScroll();
+      }
+      this.dragState.ghostX = e.clientX + 14;
+      this.dragState.ghostY = e.clientY - 18;
+      this.dragPointerY = e.clientY;
+      this.updateDragDropTarget(e.clientY);
+    },
+    updateDragDropTarget(clientY) {
+      const root = this.$refs.listRoot;
+      if (!root) return;
+      const rows = root.querySelectorAll('.track-row-wrap[data-track-index]');
+      if (!rows.length) return;
+      let targetIdx = -1;
+      let targetPos = 'before';
+      for (const row of rows) {
+        const rect = row.getBoundingClientRect();
+        const idx = Number(row.getAttribute('data-track-index'));
+        if (clientY >= rect.top && clientY <= rect.bottom) {
+          targetIdx = idx;
+          targetPos = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          break;
+        }
+      }
+      if (targetIdx === -1) {
+        const firstRect = rows[0].getBoundingClientRect();
+        const lastRow = rows[rows.length - 1];
+        const lastRect = lastRow.getBoundingClientRect();
+        if (clientY < firstRect.top) {
+          targetIdx = Number(rows[0].getAttribute('data-track-index'));
+          targetPos = 'before';
+        } else if (clientY > lastRect.bottom) {
+          targetIdx = Number(lastRow.getAttribute('data-track-index'));
+          targetPos = 'after';
+        }
+      }
+      if (targetIdx !== -1) {
+        this.dragState.overIndex = targetIdx;
+        this.dragState.overPos = targetPos;
+      }
+    },
+    startDragAutoScroll() {
+      const step = () => {
+        if (!this.dragState.active) {
+          this.dragAutoScrollRaf = 0;
+          return;
+        }
+        const host = this.scrollHost;
+        if (host) {
+          const rect = host.getBoundingClientRect();
+          const edge = 64;
+          if (this.dragPointerY < rect.top + edge) {
+            host.scrollTop -= 10;
+            this.updateDragDropTarget(this.dragPointerY);
+          } else if (this.dragPointerY > rect.bottom - edge) {
+            host.scrollTop += 10;
+            this.updateDragDropTarget(this.dragPointerY);
+          }
+        }
+        this.dragAutoScrollRaf = requestAnimationFrame(step);
+      };
+      this.dragAutoScrollRaf = requestAnimationFrame(step);
+    },
+    onPointerDragEnd() {
+      const wasActive = this.dragState.active;
+      const from = this.dragState.fromIndex;
+      const over = this.dragState.overIndex;
+      const pos = this.dragState.overPos;
+      this.cleanupPointerDrag();
+      if (!wasActive || from < 0 || over < 0) return;
+      this.suppressClickUntil = Date.now() + 300;
+      let toIndex = pos === 'after' ? over + 1 : over;
+      if (from < toIndex) toIndex -= 1;
+      toIndex = Math.max(0, Math.min(this.validTracks.length - 1, toIndex));
+      if (toIndex !== from) {
+        this.$emit('reorder', { fromIndex: from, toIndex });
+      }
+    },
+    cleanupPointerDrag() {
+      window.removeEventListener('pointermove', this.onPointerDragMove);
+      window.removeEventListener('pointerup', this.onPointerDragEnd);
+      window.removeEventListener('pointercancel', this.onPointerDragEnd);
+      if (this.dragAutoScrollRaf) {
+        cancelAnimationFrame(this.dragAutoScrollRaf);
+        this.dragAutoScrollRaf = 0;
+      }
+      if (this.dragState.active) {
+        document.body.style.userSelect = '';
+      }
+      this.dragState.pending = false;
+      this.dragState.active = false;
+      this.dragState.fromIndex = -1;
+      this.dragState.overIndex = -1;
     },
     playThisList(trackID) {
       if (this.dbclickTrackFunc === 'default') {
@@ -583,4 +755,64 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.track-row-wrap {
+  position: relative;
+  &.is-sortable {
+    touch-action: pan-y;
+  }
+  &.is-dragging {
+    opacity: 0.35;
+  }
+  &.drop-before::before,
+  &.drop-after::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--color-primary);
+    pointer-events: none;
+    z-index: 4;
+  }
+  &.drop-before::before {
+    top: -1px;
+  }
+  &.drop-after::after {
+    bottom: -1px;
+  }
+}
+
+.track-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 3000;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--color-solid-bg, var(--color-body-bg));
+  color: var(--color-text);
+  border: 1px solid rgba(51, 94, 234, 0.35);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+  font-size: 13px;
+  font-weight: 600;
+  .ghost-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    flex-shrink: 0;
+  }
+  .ghost-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+</style>

@@ -300,6 +300,43 @@
           </div>
         </div>
 
+        <div class="item">
+          <div class="left">
+            <div class="title">切歌系统通知</div>
+            <div class="description">
+              切换歌曲时弹出带封面、歌名与歌手的系统通知（点击通知可回到窗口）
+            </div>
+          </div>
+          <div class="right">
+            <select v-model="trackChangeNotify">
+              <option value="off">关闭</option>
+              <option value="background">仅后台或窗口失焦时</option>
+              <option value="always">每次切歌都通知</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">音乐库默认标签页</div>
+            <div class="description">
+              进入音乐库时默认展示的分类，或自动记住上次离开时的页面
+            </div>
+          </div>
+          <div class="right">
+            <select v-model="libraryDefaultTab">
+              <option value="playlists">全部歌单</option>
+              <option value="albums">专辑</option>
+              <option value="artists">艺人</option>
+              <option value="mvs">MV</option>
+              <option value="cloudDisk">云盘</option>
+              <option value="playHistory">听歌排行</option>
+              <option v-if="isTauri" value="localMusic">本地音乐</option>
+              <option value="last">记住上次访问</option>
+            </select>
+          </div>
+        </div>
+
         <div v-if="isElectron" class="item">
           <div class="left">
             <div class="title">{{ $t('settings.showLibraryDefault') }}</div>
@@ -436,9 +473,29 @@
 
         <div class="item">
           <div class="left">
+            <div class="title">无缝播放（Gapless）</div>
+            <div class="description">
+              本地与已缓存曲目在曲末零间隙平滑接续下一首（适合 Live
+              与概念专辑；与交叉淡入淡出互斥）
+            </div>
+          </div>
+          <div class="right">
+            <div class="toggle">
+              <input
+                id="enable-gapless-playback"
+                v-model="enableGaplessPlayback"
+                type="checkbox"
+              />
+              <label for="enable-gapless-playback"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
             <div class="title">切歌交叉淡入淡出（Crossfade）</div>
             <div class="description">
-              曲末自动淡出并提前淡入下一首，带来无缝衔接听感
+              曲末自动淡出并提前淡入下一首（开启时自动关闭无缝播放）
             </div>
           </div>
           <div class="right">
@@ -455,9 +512,28 @@
 
         <div class="item">
           <div class="left">
-            <div class="title">预加载下一首</div>
+            <div class="title">音量均衡（响度归一化）</div>
             <div class="description">
-              当前歌曲播放稳定后提前预热下一首音源、封面与歌词，切歌零等待（关闭自动缓存时也生效）
+              自动读取网易云曲目响度参数（vd）与本地 ReplayGain
+              标签统一响度，内置防削波保护；关闭时保持直通零开销
+            </div>
+          </div>
+          <div class="right">
+            <select v-model="loudnessNormalization">
+              <option value="off">关闭</option>
+              <option value="track">按单曲均衡</option>
+              <option value="album">按专辑均衡</option>
+              <option value="smart">智能模式（专辑顺序播放保留动态）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="left">
+            <div class="title">预加载下一首与后续词图</div>
+            <div class="description">
+              当前歌曲播放稳定后预热下一首音源以及后续 4
+              首的详情、封面与歌词，连续切歌更流畅
             </div>
           </div>
           <div class="right">
@@ -524,7 +600,8 @@
           <div class="left">
             <div class="title"> 当前状态：{{ sleepTimerStatusText }} </div>
             <div class="description">
-              到期后自动暂停或退出应用，也可以在底栏时钟图标随时调整
+              结束前 20
+              秒音量平滑渐弱淡出，到期自动暂停或退出应用，也可在底栏时钟图标随时调整
             </div>
           </div>
           <div class="right">
@@ -1511,15 +1588,87 @@ export default {
         this.$store.commit('updateSettings', { key: 'showPlayerTime', value });
       },
     },
+    trackChangeNotify: {
+      get() {
+        return this.settings.trackChangeNotify || 'off';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', {
+          key: 'trackChangeNotify',
+          value,
+        });
+        if (
+          value !== 'off' &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'default'
+        ) {
+          Notification.requestPermission().catch(() => {});
+        }
+      },
+    },
+    libraryDefaultTab: {
+      get() {
+        return this.settings.libraryDefaultTab || 'playlists';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', {
+          key: 'libraryDefaultTab',
+          value,
+        });
+      },
+    },
+    enableGaplessPlayback: {
+      get() {
+        return this.settings.enableGaplessPlayback === true;
+      },
+      set(value) {
+        const enabled = Boolean(value);
+        this.$store.commit('updateSettings', {
+          key: 'enableGaplessPlayback',
+          value: enabled,
+        });
+        if (enabled && (Number(this.settings.crossfadeSeconds) || 0) > 0) {
+          this.$store.commit('updateSettings', {
+            key: 'crossfadeSeconds',
+            value: 0,
+          });
+        }
+        if (enabled && this.settings.preloadNextTrack === false) {
+          this.$store.commit('updateSettings', {
+            key: 'preloadNextTrack',
+            value: true,
+          });
+        }
+      },
+    },
     crossfadeSeconds: {
       get() {
         return Number(this.settings.crossfadeSeconds) || 0;
       },
       set(value) {
+        const sec = Number(value) || 0;
         this.$store.commit('updateSettings', {
           key: 'crossfadeSeconds',
-          value: Number(value) || 0,
+          value: sec,
         });
+        if (sec > 0 && this.settings.enableGaplessPlayback) {
+          this.$store.commit('updateSettings', {
+            key: 'enableGaplessPlayback',
+            value: false,
+          });
+        }
+      },
+    },
+    loudnessNormalization: {
+      get() {
+        return this.settings.loudnessNormalization || 'off';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', {
+          key: 'loudnessNormalization',
+          value,
+        });
+        this.player.updateLoudnessNormalization(value);
       },
     },
     preloadNextTrack: {

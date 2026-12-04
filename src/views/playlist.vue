@@ -171,6 +171,7 @@
         </button>
       </div>
       <div class="toolbar-sort">
+        <span v-if="canReorderTracks" class="reorder-hint">可拖拽排序</span>
         <span v-if="searchKeyWords" class="match-count">
           命中 {{ filteredTracks.length }} / {{ tracks.length }} 首
         </span>
@@ -193,9 +194,11 @@
       :id="playlist.id"
       :tracks="filteredTracks"
       type="playlist"
+      :sortable="canReorderTracks"
       :extra-context-menu-item="
         isUserOwnPlaylist ? ['removeTrackFromPlaylist'] : []
       "
+      @reorder="onReorderTrack"
     />
 
     <div class="load-more">
@@ -217,6 +220,41 @@
       >{{ playlist.description }}</Modal
     >
 
+    <Modal
+      :show="showEditModal"
+      :close="closeEditPlaylist"
+      :click-outside-hide="true"
+      title="编辑歌单信息"
+    >
+      <div class="edit-playlist-form">
+        <label class="form-label">歌单名称</label>
+        <input
+          v-model.trim="editForm.name"
+          type="text"
+          maxlength="40"
+          class="form-input"
+          placeholder="输入歌单名称"
+        />
+        <label class="form-label">歌单简介</label>
+        <textarea
+          v-model="editForm.description"
+          rows="4"
+          maxlength="1000"
+          class="form-textarea"
+          placeholder="输入歌单介绍（选填）"
+        ></textarea>
+      </div>
+      <template #footer>
+        <button
+          class="modal-save-btn"
+          :disabled="!editForm.name || editSaving"
+          @click="saveEditPlaylist"
+        >
+          {{ editSaving ? '保存中…' : '保存' }}
+        </button>
+      </template>
+    </Modal>
+
     <ContextMenu ref="playlistMenu">
       <!-- <div class="item">{{ $t('contextMenu.addToQueue') }}</div> -->
       <div class="item" @click="likePlaylist(true)">{{
@@ -228,13 +266,21 @@
         $t('contextMenu.searchInPlaylist')
       }}</div>
       <div
-        v-if="playlist.creator.userId === data.user.userId"
+        v-if="
+          playlist.creator &&
+          data.user &&
+          playlist.creator.userId === data.user.userId
+        "
         class="item"
         @click="editPlaylist"
         >编辑歌单信息</div
       >
       <div
-        v-if="playlist.creator.userId === data.user.userId"
+        v-if="
+          playlist.creator &&
+          data.user &&
+          playlist.creator.userId === data.user.userId
+        "
         class="item"
         @click="deletePlaylist"
         >删除歌单</div
@@ -250,6 +296,9 @@ import {
   getPlaylistDetail,
   subscribePlaylist,
   deletePlaylist,
+  updatePlaylistName,
+  updatePlaylistDesc,
+  updatePlaylistTrackOrder,
 } from '@/api/playlist';
 import { getTrackDetail } from '@/api/track';
 import { isAccountLoggedIn } from '@/utils/auth';
@@ -381,6 +430,12 @@ export default {
         trackIds: [],
       },
       showFullDescription: false,
+      showEditModal: false,
+      editSaving: false,
+      editForm: {
+        name: '',
+        description: '',
+      },
       tracks: [],
       loadingMore: false,
       hasMore: false,
@@ -412,9 +467,20 @@ export default {
       return specialPlaylist[this.playlist.id];
     },
     isUserOwnPlaylist() {
+      const uid = this.data?.user?.userId;
       return (
-        this.playlist.creator.userId === this.data.user.userId &&
-        this.playlist.id !== this.data.likedSongPlaylistID
+        Boolean(uid) &&
+        this.playlist?.creator?.userId === uid &&
+        this.playlist.id !== this.data?.likedSongPlaylistID
+      );
+    },
+    canReorderTracks() {
+      return (
+        this.isUserOwnPlaylist &&
+        !this.isLikeSongsPage &&
+        !this.searchKeyWords &&
+        this.sortKey === 'default' &&
+        this.tracks.length > 1
       );
     },
     filteredTracks() {
@@ -631,7 +697,96 @@ export default {
       }
     },
     editPlaylist() {
-      nativeAlert('此功能开发中');
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      this.editForm = {
+        name: this.playlist.name || '',
+        description: this.playlist.description || '',
+      };
+      this.showEditModal = true;
+      this.$store.commit('enableScrolling', false);
+    },
+    closeEditPlaylist() {
+      this.showEditModal = false;
+      this.$store.commit('enableScrolling', true);
+    },
+    async saveEditPlaylist() {
+      const name = String(this.editForm.name || '').trim();
+      const desc = String(this.editForm.description || '').trim();
+      if (!name || this.editSaving) return;
+      this.editSaving = true;
+      try {
+        const tasks = [];
+        if (name !== (this.playlist.name || '')) {
+          tasks.push(updatePlaylistName({ id: this.playlist.id, name }));
+        }
+        if (desc !== (this.playlist.description || '')) {
+          tasks.push(updatePlaylistDesc({ id: this.playlist.id, desc }));
+        }
+        if (tasks.length) {
+          const results = await Promise.all(tasks);
+          const failed = results.find(r => r && r.code && r.code !== 200);
+          if (failed) {
+            this.showToast(failed.message || failed.msg || '更新歌单信息失败');
+            return;
+          }
+          this.playlist.name = name;
+          this.playlist.description = desc;
+          this.$store.dispatch('fetchLikedPlaylist');
+          this.showToast('歌单信息已更新');
+        }
+        this.closeEditPlaylist();
+      } catch (err) {
+        this.showToast(
+          err?.response?.data?.msg || err?.message || '更新歌单信息失败'
+        );
+      } finally {
+        this.editSaving = false;
+      }
+    },
+    async onReorderTrack({ fromIndex, toIndex }) {
+      if (!this.canReorderTracks) return;
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      const prevTracks = this.tracks.slice();
+      const prevTrackIds = Array.isArray(this.playlist.trackIds)
+        ? this.playlist.trackIds.slice()
+        : [];
+      const nextTracks = this.tracks.slice();
+      const [moved] = nextTracks.splice(fromIndex, 1);
+      if (!moved) return;
+      nextTracks.splice(toIndex, 0, moved);
+      this.tracks = nextTracks;
+
+      // 保留尚未翻页加载的尾部 ID，避免长歌单误截断
+      const loadedIds = nextTracks.map(t => t.id);
+      const loadedSet = new Set(loadedIds);
+      const tailIds = prevTrackIds
+        .map(x => x.id)
+        .filter(id => !loadedSet.has(id));
+      const fullIds = [...loadedIds, ...tailIds];
+      this.playlist.trackIds = fullIds.map(id => ({ id }));
+
+      try {
+        const res = await updatePlaylistTrackOrder({
+          pid: this.playlist.id,
+          ids: fullIds,
+        });
+        if (res && res.code && res.code !== 200) {
+          throw new Error(res.message || res.msg || '排序保存失败');
+        }
+        this.showToast('歌单歌曲顺序已保存');
+      } catch (err) {
+        this.tracks = prevTracks;
+        this.playlist.trackIds = prevTrackIds;
+        this.showToast(
+          err?.response?.data?.msg || err?.message || '保存歌曲顺序失败'
+        );
+      }
     },
     searchInPlaylist() {
       this.displaySearchInPlaylist =
@@ -732,6 +887,15 @@ export default {
     display: flex;
     align-items: center;
     gap: 6px;
+
+    .reorder-hint {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--color-secondary-bg-for-transparent);
+      color: var(--color-text);
+      opacity: 0.72;
+    }
 
     .match-count {
       font-size: 12px;
@@ -1155,5 +1319,51 @@ export default {
   display: flex;
   justify-content: center;
   margin-top: 32px;
+}
+
+.edit-playlist-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 360px;
+
+  .form-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text);
+    opacity: 0.78;
+  }
+
+  .form-input,
+  .form-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(128, 128, 128, 0.24);
+    background: var(--color-secondary-bg);
+    color: var(--color-text);
+    font-size: 14px;
+    font-family: inherit;
+    resize: vertical;
+    &:focus {
+      outline: none;
+      border-color: var(--color-primary);
+    }
+  }
+}
+
+.modal-save-btn {
+  padding: 7px 20px;
+  border-radius: 8px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
 }
 </style>

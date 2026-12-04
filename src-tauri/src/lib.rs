@@ -65,6 +65,37 @@ fn build_browser_args(proxy: &str) -> String {
     }
 }
 
+/// 允许本地同源页面静默使用系统桌面通知（供「切歌通知」调用 Windows 原生通知中心）
+#[cfg(target_os = "windows")]
+fn enable_local_notifications(win: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+    };
+    use webview2_com::PermissionRequestedEventHandler;
+
+    let _ = win.with_webview(|wv| unsafe {
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            let mut token: i64 = 0;
+            let handler = PermissionRequestedEventHandler::create(Box::new(|_sender, args| {
+                if let Some(args) = args {
+                    let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                    if args.PermissionKind(&mut kind).is_ok()
+                        && kind == COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS
+                    {
+                        let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                    }
+                }
+                Ok(())
+            }));
+            let _ = core.add_PermissionRequested(&handler, &mut token);
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn enable_local_notifications(_win: &tauri::WebviewWindow) {}
+
 /// 调整 WebView2 内存占用目标（LOW 会在不中断音频播放的前提下主动回收 V8/Blink/Skia/GPU 缓存）
 #[cfg(target_os = "windows")]
 pub fn set_webview_memory_low(win: &tauri::WebviewWindow, low: bool) {
@@ -187,10 +218,14 @@ pub fn run() {
             if let Some(args) = &browser_args {
                 builder = builder.additional_browser_args(args);
             }
+            if let Some(portable_dir) = settings::portable_data_dir() {
+                builder = builder.data_directory(portable_dir.join("webview2"));
+            }
             // 供后续创建的 WebView（桌面歌词）复用相同参数
             app.manage(BrowserArgs(browser_args));
 
             let win = builder.build()?;
+            enable_local_notifications(&win);
 
             // 最大化状态变化时通知前端（Win32Titlebar 切换最大化/还原图标）
             // 最小化或长时间失焦时切 LOW 内存目标并修剪宿主冷页，重新聚焦时立刻恢复 NORMAL

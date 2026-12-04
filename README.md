@@ -8,12 +8,12 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ## 项目状态
 
-- **当前版本**：`v1.2.8`
+- **当前版本**：`v1.3.0`
 - **桌面端主线**：Tauri 2 + Rust（axum + `ncm-api-rs`）+ WebView2
 - **前端主线**：Vue 3.5 + Vite 6 + Vuex 4 + Vue Router 4 + Vue I18n 9
 - **包管理器**：pnpm（Node.js >= 18）
 - **目标平台**：Windows 10 / 11 x64
-- **安装包格式**：NSIS（`YesPlayMusic-T_*_x64-setup.exe`）
+- **安装包格式**：NSIS 安装包（`YesPlayMusic-T_*_x64-setup.exe`）与绿色便携版（`YesPlayMusic-T_*_x64-portable.zip`）
 
 ## 功能亮点
 
@@ -22,10 +22,11 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 - **真无损 / Hi-Res 音质链路**：接入标准 `/api/song/url/v1`（映射 `standard / higher / exhigh / lossless / hires`），接口异常或无可用链接时自动回退旧 `/song/url`
 - **最高音质优先与按单曲动态音质菜单**：默认采用「最高音质优先（自动匹配）」，底栏与歌词页严格按当前歌曲真实的 `hr / sq / h / m / l` 元数据动态展示可用音质档位（如 `无损 FLAC · 935K`），支持单曲临时切换而不破坏全局策略；胶囊实时显示实际播放档位与悬浮真实码率
 - **自动容错降级与缓存校验**：播放出现 `code 4 / code 3` 时自动清理坏缓存重拉、按 `hires → lossless → exhigh (320K)` 逐档降级并回退 UNM 解灰源；缓存写入前校验 HTTP `Content-Type` 与音频文件头魔数并保存真实 MIME，构造 `Blob` 显式携带 `type`
-- **下一首预加载**：当前曲目播放稳定后（播满 8 秒或剩余 ≤ 30 秒）静默预热下一首详情、封面、歌词与待命播放实例，切歌零等待（即使关闭「自动缓存歌曲」也生效，可在设置页随时开关）
+- **多首词图预热与无缝播放（Gapless）**：当前曲目播放稳定后静默预热下一首待命音源以及后续 4 首详情、封面与歌词，支持本地与已缓存曲目曲末零间隙无缝衔接（与 Crossfade 互斥可选）
+- **音量均衡（响度归一化）**：自动读取网易云曲目自带响度参数（`vd`）与本地音频 ReplayGain 标签，经 Web Audio `GainNode` + 防削波限幅器统一响度（支持单曲 / 专辑 / 智能模式，关闭时直通零开销）
 - **流畅进度控制**：自研轻量滑块 `VueSlider`，同步进度写入与异步 `Range` seek 宽限保护，播放态与暂停态拖动均即时跳转无回弹
 - **10 段 Web Audio 均衡器（EQ）**：支持 31Hz ~ 16kHz 十段频谱调节与多种预设，开启时通过同源 `/audio-proxy` 绕过外部 CDN CORS 限制，关闭时直通零开销
-- **更多播放增强**：全站歌曲列表与播放队列支持**单击即播**、队列原生指针拖拽排序（兼容顺序与随机模式及边缘自动滚屏）、切歌交叉淡入淡出（Crossfade）、睡眠定时器（倒计时 / 播完本首暂停或退出）、私人 FM、本地音乐扫描与播放
+- **更多播放与管理增强**：顶栏搜索框实时联想建议（防抖 + 键盘上下键导航 + 单曲即播）、全站歌曲列表与播放队列**单击即播**、队列与自建歌单原生指针拖拽排序（绕过 WebView2 OLE 拦截）、自建歌单名称/简介编辑、歌单/专辑/艺人卡片右键菜单、睡眠定时器（倒计时 / 播完本首，结束前 20 秒渐弱淡出）、后台切歌系统通知、音乐库默认页记忆、私人 FM、本地音乐增量索引持久化与外挂/内嵌 `.lrc` 歌词（兼容 UTF-8 / UTF-16 / GBK 与 `[offset:]`）
 
 ### 歌词、评论与账号
 
@@ -99,10 +100,11 @@ pnpm lint
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-构建 Windows 正式版与 NSIS 安装包：
+构建 Windows 正式版、NSIS 安装包与便携绿色版 `.zip`：
 
 ```bash
 pnpm tauri:build
+pnpm tauri:portable
 ```
 
 构建产物位置：
@@ -110,6 +112,7 @@ pnpm tauri:build
 ```text
 src-tauri/target/release/yesplaymusic-t.exe
 src-tauri/target/release/bundle/nsis/YesPlayMusic-T_*_x64-setup.exe
+src-tauri/target/release/bundle/portable/YesPlayMusic-T_*_x64-portable.zip
 ```
 
 仅启动 Web 前端开发服务器：

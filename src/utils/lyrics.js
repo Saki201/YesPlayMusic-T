@@ -188,7 +188,17 @@ function parseLyric(lrc) {
     return low;
   };
 
-  for (const line of lrc.trim().matchAll(extractLrcRegex)) {
+  const rawText = String(lrc || '').trim();
+  if (!rawText) return parsedLyrics;
+
+  // 解析 LRC 标准 [offset:±ms] 标签：正值表示歌词整体提前显示（时间戳减 offset）
+  let offsetSec = 0;
+  const offsetMatch = rawText.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/im);
+  if (offsetMatch) {
+    offsetSec = parseInt(offsetMatch[1], 10) / 1000;
+  }
+
+  for (const line of rawText.matchAll(extractLrcRegex)) {
     const { lyricTimestamps, content } = line.groups;
 
     for (const timestamp of lyricTimestamps.matchAll(extractTimestampRegex)) {
@@ -198,7 +208,10 @@ function parseLyric(lrc) {
         .toString()
         .padStart(2, '0');
       const rawTime = `[${min.padStart(2, '0')}:${sec.padStart(2, '0')}.${validCs}]`;
-      const time = Number(min) * 60 + Number(sec) + msNum / 1000;
+      const time = Math.max(
+        0,
+        Number(min) * 60 + Number(sec) + msNum / 1000 - offsetSec
+      );
 
       /** @type {ParsedLyric} */
       const parsedLyric = { rawTime, time, content: trimContent(content) };

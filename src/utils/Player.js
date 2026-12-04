@@ -23,7 +23,7 @@ import { Howl, Howler } from 'howler';
 import { markRaw } from 'vue';
 import shuffle from 'lodash/shuffle';
 import { decode as base642Buffer } from '@/utils/base64';
-import audioEngine from '@/utils/audioEngine';
+import audioEngine, { computeTrackNormalizationDb } from '@/utils/audioEngine';
 import {
   LEVEL_DISPLAY_LABELS,
   detectAudioMagic,
@@ -101,11 +101,16 @@ const excludeSaveKeys = [
   '_preloadedTrack',
   '_preloadSeq',
   '_preloadAttemptedKey',
+  '_metaPrewarmKey',
   '_seekGraceUntil',
   '_lastScrobbledKey',
   '_startedPlayKey',
+  '_lastNotifiedTrackKey',
   '_crossfadeTriggeredId',
   '_outgoingHowler',
+  '_gaplessTimer',
+  '_gaplessTriggeredKey',
+  '_sleepFadeOrigVolume',
   '_sleepTimer',
   '_lastIpcPlaying',
   '_lastIpcLiked',
@@ -189,10 +194,15 @@ export default class {
     });
     this._preloadSeq = 0;
     this._preloadAttemptedKey = '';
+    this._metaPrewarmKey = '';
     this._seekGraceUntil = 0;
     this._lastScrobbledKey = '';
     this._startedPlayKey = '';
+    this._lastNotifiedTrackKey = '';
     this._crossfadeTriggeredId = null;
+    this._gaplessTimer = null;
+    this._gaplessTriggeredKey = '';
+    this._sleepFadeOrigVolume = null;
     this._sleepTimer = {
       mode: 'off',
       action: 'pause',
@@ -426,15 +436,67 @@ export default class {
         ipcRenderer?.send('playerCurrentTrackTime', this._progress);
       }
       this._checkCrossfade();
+      this._checkGapless();
       this._maybePreloadNextTrack();
     }, 1000);
   }
+  _clearGaplessTimer() {
+    if (this._gaplessTimer) {
+      clearTimeout(this._gaplessTimer);
+      this._gaplessTimer = null;
+    }
+  }
+  _applySleepFade(remainingSec) {
+    if (!this._playing || !this._howler) return;
+    const FADE_WINDOW = 20;
+    if (remainingSec > 0 && remainingSec <= FADE_WINDOW) {
+      if (this._sleepFadeOrigVolume === null) {
+        this._sleepFadeOrigVolume = this._volume;
+      }
+      const ratio = Math.max(0.03, remainingSec / FADE_WINDOW);
+      const targetVol = this._sleepFadeOrigVolume * ratio;
+      try {
+        const curVol = this._howler.volume();
+        if (typeof curVol === 'number' && Number.isFinite(curVol)) {
+          this._howler.fade(curVol, targetVol, 900);
+        } else {
+          this._howler.volume(targetVol);
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+  _restoreSleepFadeVolume() {
+    if (this._sleepFadeOrigVolume !== null) {
+      const orig = this._sleepFadeOrigVolume;
+      this._sleepFadeOrigVolume = null;
+      try {
+        this._howler?.volume(orig);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
   _tickSleepTimer() {
     const st = this._sleepTimer;
-    if (!st || st.mode !== 'countdown') return;
+    if (!st || st.mode === 'off') return;
+    if (st.mode === 'afterTrack') {
+      const dur =
+        this._howler?.duration() || (this._currentTrack?.dt || 0) / 1000;
+      const pos = typeof this._progress === 'number' ? this._progress : 0;
+      if (dur > 25 && dur - pos > 0 && dur - pos <= 20) {
+        this._applySleepFade(dur - pos);
+      }
+      return;
+    }
+    if (st.mode !== 'countdown') return;
     const left = Math.max(0, Math.ceil((st.endAt - Date.now()) / 1000));
     st.remainingSec = left;
     store.commit('updateSleepTimer', { ...st });
+    if (left > 0 && left <= 20) {
+      this._applySleepFade(left);
+    }
     if (left <= 0) {
       const action = st.action;
       this.clearSleepTimer();
@@ -442,7 +504,21 @@ export default class {
     }
   }
   _triggerSleepAction(action) {
-    this.pause();
+    if (this._sleepFadeOrigVolume !== null) {
+      const orig = this._sleepFadeOrigVolume;
+      this._sleepFadeOrigVolume = null;
+      try {
+        this._howler?.pause();
+        this._howler?.volume(orig);
+        this._setPlaying(false);
+        setTitle(null);
+        this._pauseDiscordPresence(this._currentTrack);
+      } catch (_) {
+        this.pause();
+      }
+    } else {
+      this.pause();
+    }
     if (action === 'exit' && process.env.IS_ELECTRON) {
       store.dispatch('showToast', '睡眠定时到达，即将退出应用');
       setTimeout(() => ipcRenderer?.send('exitApp'), 600);
@@ -451,6 +527,7 @@ export default class {
     }
   }
   setSleepTimer(minutes, action = 'pause') {
+    this._restoreSleepFadeVolume();
     const mins = Math.max(1, Number(minutes) || 0);
     const endAt = Date.now() + mins * 60 * 1000;
     this._sleepTimer = {
@@ -462,6 +539,7 @@ export default class {
     store.commit('updateSleepTimer', { ...this._sleepTimer });
   }
   setSleepTimerAfterTrack(action = 'pause') {
+    this._restoreSleepFadeVolume();
     this._sleepTimer = {
       mode: 'afterTrack',
       action,
@@ -471,6 +549,7 @@ export default class {
     store.commit('updateSleepTimer', { ...this._sleepTimer });
   }
   clearSleepTimer() {
+    this._restoreSleepFadeVolume();
     this._sleepTimer = {
       mode: 'off',
       action: 'pause',
@@ -480,6 +559,7 @@ export default class {
     store.commit('updateSleepTimer', { ...this._sleepTimer });
   }
   _checkCrossfade() {
+    if (store.state.settings?.enableGaplessPlayback === true) return;
     const cf = Number(store.state.settings?.crossfadeSeconds) || 0;
     if (
       cf <= 0 ||
@@ -507,6 +587,191 @@ export default class {
       this._crossfadeToNext(cf * 1000);
     }
   }
+  _checkGapless() {
+    if (
+      store.state.settings?.enableGaplessPlayback !== true ||
+      !this._playing ||
+      !this._howler ||
+      this._isPersonalFM ||
+      this._repeatMode === 'one' ||
+      this._sleepTimer?.mode === 'afterTrack'
+    ) {
+      this._clearGaplessTimer();
+      return;
+    }
+    const dur = this._howler.duration() || 0;
+    const pos = this._howler.seek();
+    if (!dur || typeof pos !== 'number' || !Number.isFinite(pos)) return;
+    const remaining = dur - pos;
+    const trackKey = `${this.currentTrackID}:${this.current}`;
+    if (
+      remaining <= 0.04 ||
+      remaining > 1.6 ||
+      this._gaplessTriggeredKey === trackKey ||
+      this._gaplessTimer
+    ) {
+      return;
+    }
+    const [nextId] = this._getNextTrack();
+    if (nextId === undefined) return;
+    if (
+      !this._isPreloadedEntryValid(this._preloadedTrack, nextId) ||
+      this._preloadedTrack.howler.state() !== 'loaded'
+    ) {
+      return;
+    }
+    // 提前 45ms 触发零淡入切换，桥接 Chromium HTML5 Audio 起播缓冲，实现无缝衔接
+    const delayMs = Math.max(10, Math.round((remaining - 0.045) * 1000));
+    const curHowler = this._howler;
+    this._gaplessTimer = setTimeout(() => {
+      this._gaplessTimer = null;
+      if (
+        !this._playing ||
+        this._howler !== curHowler ||
+        `${this.currentTrackID}:${this.current}` !== trackKey
+      ) {
+        return;
+      }
+      this._gaplessTriggeredKey = trackKey;
+      if (!this._currentTrack?._local) {
+        this._scrobble(this._currentTrack, 0, true);
+      }
+      // 让旧实例自然走完最后 ~50ms 再卸载，消除截断爆音
+      this._outgoingHowler = curHowler;
+      setTimeout(() => {
+        try {
+          curHowler.unload();
+        } catch (_) {
+          /* ignore */
+        }
+        if (this._outgoingHowler === curHowler) {
+          this._outgoingHowler = null;
+        }
+      }, 120);
+      this._playNextTrack(false, -1);
+    }, delayMs);
+  }
+  _isWebAudioNeeded() {
+    return (
+      store.state.settings?.eqEnabled === true ||
+      (store.state.settings?.loudnessNormalization || 'off') !== 'off'
+    );
+  }
+  _computeNormGainDb(track) {
+    const mode = store.state.settings?.loudnessNormalization || 'off';
+    if (mode === 'off') return 0;
+    const isAlbumContext =
+      this._playlistSource?.type === 'album' && !this._shuffle;
+    const activeLevel =
+      this._audioSourceMeta?.level ||
+      this._currentPlayContext?.actualLevel ||
+      '';
+    return computeTrackNormalizationDb(track, mode, {
+      isAlbumContext,
+      activeLevel,
+    });
+  }
+  _ensureWebAudioAttachedForCurrent() {
+    if (!this._howler) return;
+    const eqEnabled = store.state.settings?.eqEnabled === true;
+    const eqGains = store.state.settings?.eqGains;
+    const normMode = store.state.settings?.loudnessNormalization || 'off';
+    const normGainDb = this._computeNormGainDb(this._currentTrack);
+    const node = this._howler?._sounds?.[0]?._node;
+    const src = node?.src || '';
+    const isSameOrigin =
+      src.startsWith('blob:') ||
+      src.startsWith(window.location.origin) ||
+      src.startsWith('/');
+    if (node && isSameOrigin) {
+      audioEngine.attachAudioElement(
+        node,
+        eqEnabled,
+        eqGains,
+        normMode,
+        normGainDb
+      );
+    } else if (this.currentTrack?.id) {
+      const pos = this.seek(null, false) || 0;
+      const wasPlaying = this.playing;
+      this._replaceCurrentTrackAudio(this.currentTrack, wasPlaying, false).then(
+        replaced => {
+          if (replaced) this._howler?.seek(pos);
+        }
+      );
+    }
+  }
+  updateLoudnessNormalization(mode) {
+    const wasActive = audioEngine.isActive;
+    const normGainDb = this._computeNormGainDb(this._currentTrack);
+    audioEngine.updateNormalization(mode, normGainDb);
+    const nowActive = audioEngine.isActive;
+    if (nowActive !== wasActive) {
+      this.clearPreloadedTrack();
+    }
+    if (nowActive && !wasActive && this._howler) {
+      this._ensureWebAudioAttachedForCurrent();
+    }
+  }
+  _notifyTrackChange(track) {
+    if (typeof Notification === 'undefined' || !track?.id || !track?.name) {
+      return;
+    }
+    const mode = store.state.settings?.trackChangeNotify || 'off';
+    if (mode === 'off') return;
+    if (
+      mode === 'background' &&
+      !document.hidden &&
+      typeof document.hasFocus === 'function' &&
+      document.hasFocus()
+    ) {
+      return;
+    }
+    const key = this._getScrobbleSessionKey(track.id);
+    if (this._lastNotifiedTrackKey === key) return;
+    this._lastNotifiedTrackKey = key;
+
+    const artists = (track.ar || [])
+      .map(a => a.name)
+      .filter(Boolean)
+      .join(' / ');
+    const album = track.al?.name || '';
+    const body = album && artists ? `${artists} · ${album}` : artists || album;
+    const pic = track.al?.picUrl || '';
+    const icon = pic
+      ? pic.startsWith('/')
+        ? `${window.location.origin}${pic}`
+        : `${pic.replace(/^http:/, 'https:')}?param=128y128`
+      : undefined;
+
+    const showNotice = () => {
+      try {
+        const n = new Notification(track.name, {
+          body,
+          icon,
+          silent: true,
+          tag: 'yesplaymusic-now-playing',
+        });
+        n.onclick = () => {
+          ipcRenderer?.send('restoreWindow');
+          window.focus?.();
+          n.close();
+        };
+      } catch (_) {
+        /* ignore */
+      }
+    };
+
+    if (Notification.permission === 'granted') {
+      showNotice();
+    } else if (Notification.permission === 'default') {
+      Notification.requestPermission()
+        .then(perm => {
+          if (perm === 'granted') showNotice();
+        })
+        .catch(() => {});
+    }
+  }
   _crossfadeToNext(fadeMs) {
     const outgoing = this._howler;
     if (outgoing) {
@@ -530,32 +795,14 @@ export default class {
     this._playNextTrack(false, fadeMs);
   }
   updateEqualizer(enabled, gains) {
-    const wasEnabled = audioEngine.enabled;
+    const wasActive = audioEngine.isActive;
     audioEngine.update(enabled, gains);
-    if (Boolean(enabled) !== Boolean(wasEnabled)) {
+    const nowActive = audioEngine.isActive;
+    if (nowActive !== wasActive) {
       this.clearPreloadedTrack();
     }
-    // 若从未挂载过 EQ 且新开启了 EQ，尝试直接挂载当前节点（同源/blob）或平滑重载走同源代理
-    if (enabled && !wasEnabled && this._howler) {
-      const node = this._howler?._sounds?.[0]?._node;
-      const src = node?.src || '';
-      const isSameOrigin =
-        src.startsWith('blob:') ||
-        src.startsWith(window.location.origin) ||
-        src.startsWith('/');
-      if (node && isSameOrigin) {
-        audioEngine.attachAudioElement(node, true, gains);
-      } else if (this.currentTrack?.id) {
-        const pos = this.seek(null, false) || 0;
-        const wasPlaying = this.playing;
-        this._replaceCurrentTrackAudio(
-          this.currentTrack,
-          wasPlaying,
-          false
-        ).then(replaced => {
-          if (replaced) this._howler?.seek(pos);
-        });
-      }
+    if (nowActive && !wasActive && this._howler) {
+      this._ensureWebAudioAttachedForCurrent();
     }
   }
   _getNextTrack() {
@@ -887,7 +1134,8 @@ export default class {
     }
   }
   _unloadActiveHowlers(crossfadeMs = 0) {
-    if (crossfadeMs > 0) return;
+    this._clearGaplessTimer();
+    if (crossfadeMs > 0 || crossfadeMs < 0) return;
     if (this._outgoingHowler) {
       try {
         this._outgoingHowler.unload();
@@ -983,15 +1231,19 @@ export default class {
 
     this._howler = howler;
 
-    // 挂载 10 段 Web Audio EQ
-    if (eqEnabled) {
+    // 挂载 10 段 Web Audio EQ + 响度归一化（两者皆关闭时直通零开销）
+    const normMode = store.state.settings?.loudnessNormalization || 'off';
+    const needsWebAudio = eqEnabled || normMode !== 'off';
+    if (needsWebAudio) {
       const node = howler._sounds?.[0]?._node;
       if (node) {
         node.crossOrigin = 'anonymous';
         audioEngine.attachAudioElement(
           node,
-          true,
-          store.state.settings?.eqGains
+          store.state.settings?.eqEnabled === true,
+          store.state.settings?.eqGains,
+          normMode,
+          this._computeNormGainDb(this._currentTrack)
         );
       }
     }
@@ -1047,8 +1299,8 @@ export default class {
       this._currentPlayContext.autoplay = autoplay;
     }
 
-    // 开启 10 段均衡器时，外部 HTTP(S) 音源走同源 /audio-proxy 避免 Web Audio CORS 限制
-    const eqEnabled = store.state.settings?.eqEnabled === true;
+    // 开启 10 段均衡器或音量均衡时，外部 HTTP(S) 音源走同源 /audio-proxy 避免 Web Audio CORS 限制
+    const eqEnabled = this._isWebAudioNeeded();
     const playUrl = this._getPlayUrl(source, eqEnabled);
     const howlerFormat = this._getHowlerFormat(this._currentPlayContext?.ext);
 
@@ -1452,7 +1704,7 @@ export default class {
   _isPreloadedEntryValid(entry, targetId) {
     if (!entry || entry.trackId !== targetId || entry.failed) return false;
     if (!entry.howler || entry.howler.state() === 'unloaded') return false;
-    const eqEnabled = store.state.settings?.eqEnabled === true;
+    const eqEnabled = this._isWebAudioNeeded();
     if (entry.eqEnabled !== eqEnabled) return false;
     const isLocal = entry.contextSnapshot?.sourceType === 'local';
     if (!isLocal) {
@@ -1699,6 +1951,56 @@ export default class {
       unmTried: true,
     };
   }
+  _getUpcomingTrackIDs(maxCount = 4) {
+    if (this._isPersonalFM || this._repeatMode === 'one') return [];
+    const ids = [];
+    const seen = new Set([this.currentTrackID]);
+    const pushId = id => {
+      if (id == null || seen.has(id) || ids.length >= maxCount) return;
+      seen.add(id);
+      ids.push(id);
+    };
+    for (const id of this._playNextList) {
+      pushId(id);
+    }
+    const list = this.list;
+    const total = list.length;
+    if (total > 1) {
+      let idx = this.current;
+      for (let step = 0; step < Math.min(total, maxCount + 2); step++) {
+        idx = this._reversed ? idx - 1 : idx + 1;
+        if (idx < 0 || idx >= total) {
+          if (this.repeatMode === 'on') {
+            idx = this._reversed ? total - 1 : 0;
+          } else {
+            break;
+          }
+        }
+        pushId(list[idx]);
+      }
+    }
+    return ids;
+  }
+  _prewarmUpcomingTracks() {
+    const ids = this._getUpcomingTrackIDs(4).filter(id => !isLocalTrackId(id));
+    if (!ids.length) return;
+    const key = `${this.currentTrackID}|${ids.join(',')}`;
+    if (this._metaPrewarmKey === key) return;
+    this._metaPrewarmKey = key;
+
+    // 批量预热队列后续 3–4 首的详情、封面与歌词（纯元信息，极低内存开销，连续切歌几乎零等待）
+    getTrackDetail(ids.join(','))
+      .then(data => {
+        const songs = data?.songs || [];
+        for (const t of songs) {
+          this._prewarmTrackCover(t);
+          if (t?.id) {
+            getLyric(t.id).catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+  }
   _maybePreloadNextTrack(force = false) {
     if (store.state.settings?.preloadNextTrack === false) return;
     if (!force) {
@@ -1711,12 +2013,14 @@ export default class {
       if (!reachedElapsed && !nearEnd) return;
     }
 
+    this._prewarmUpcomingTracks();
+
     const nextTrackID = this._getUpcomingTrackID();
     if (!nextTrackID || nextTrackID === this.currentTrackID) return;
     if (this._isPreloadedEntryValid(this._preloadedTrack, nextTrackID)) return;
 
     const qualityKey = String(store.state.settings?.musicQuality ?? 'auto');
-    const eqEnabled = store.state.settings?.eqEnabled === true;
+    const eqEnabled = this._isWebAudioNeeded();
     const attemptKey = `${this.currentTrackID}->${nextTrackID}|q:${qualityKey}|eq:${eqEnabled}`;
     if (!force && this._preloadAttemptedKey === attemptKey) return;
     this._preloadAttemptedKey = attemptKey;
@@ -1734,7 +2038,7 @@ export default class {
 
     const seq = ++this._preloadSeq;
     const qualityKey = String(store.state.settings?.musicQuality ?? 'auto');
-    const eqEnabled = store.state.settings?.eqEnabled === true;
+    const eqEnabled = this._isWebAudioNeeded();
 
     let track = null;
     if (isLocalTrackId(nextTrackID)) {
@@ -1850,6 +2154,8 @@ export default class {
     ) {
       this._trackQualityOverride = null;
     }
+    this._clearGaplessTimer();
+    this._gaplessTriggeredKey = '';
     this._preloadAttemptedKey = '';
 
     // 命中已预热的下一首待命实例：零等待直接接管播放（省去详情请求、URL 解析与首帧建连）
@@ -2208,6 +2514,7 @@ export default class {
   }
 
   pause() {
+    this._clearGaplessTimer();
     this._howler?.fade(this.volume, 0, PLAY_PAUSE_FADE_DURATION);
 
     this._howler?.once('fade', () => {
@@ -2220,15 +2527,21 @@ export default class {
   play(fadeInMs = 0) {
     if (this._howler?.playing()) return;
 
+    const isGapless = fadeInMs < 0;
     const fadeDuration = fadeInMs > 0 ? fadeInMs : PLAY_PAUSE_FADE_DURATION;
     this._howler?.once('play', () => {
-      this._howler?.fade(0, this.volume, fadeDuration);
+      if (isGapless) {
+        this._howler?.volume(this.volume);
+      } else {
+        this._howler?.fade(0, this.volume, fadeDuration);
+      }
 
       // 播放时确保开启player.
       // 避免因"忘记设置"导致在播放时播放器不显示的Bug
       this._enabled = true;
       this._setPlaying(true);
       this._reportStartPlay(this._currentTrack);
+      this._notifyTrackChange(this._currentTrack);
       if (this._currentTrack.name) {
         setTitle(this._currentTrack);
       }
@@ -2256,6 +2569,8 @@ export default class {
     // Tauri 桌面歌词依赖 seeked 即时校准进度（Linux mpris 同理）；
     // 判 null 而非 truthy：seek(0) 也应发送，seek(null) 为读取用法不发
     if (time !== null) {
+      this._clearGaplessTimer();
+      this._gaplessTriggeredKey = '';
       const clamped = this._seekHowler(time);
       if ((isCreateMpris || process.env.IS_TAURI) && sendMpris) {
         ipcRenderer?.send('seeked', clamped);
@@ -2360,10 +2675,11 @@ export default class {
     });
   }
   addTrackToPlayNext(trackID, playNow = false) {
-    this._playNextList.push(trackID);
     if (playNow) {
+      this._playNextList.unshift(trackID);
       this.playNextTrack();
     } else {
+      this._playNextList.push(trackID);
       this._invalidatePreloadIfNeeded();
     }
   }

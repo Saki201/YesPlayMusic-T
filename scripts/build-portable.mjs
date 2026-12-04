@@ -1,0 +1,88 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const rootDir = path.resolve(__dirname, '..');
+
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')
+);
+const version = pkg.version;
+
+const exePath = path.join(
+  rootDir,
+  'src-tauri',
+  'target',
+  'release',
+  'yesplaymusic-t.exe'
+);
+if (!fs.existsSync(exePath)) {
+  console.error(
+    `[portable] 未找到 Release 可执行文件: ${exePath}\n请先运行 pnpm tauri:build`
+  );
+  process.exit(1);
+}
+
+const outBase = path.join(
+  rootDir,
+  'src-tauri',
+  'target',
+  'release',
+  'bundle',
+  'portable'
+);
+const folderName = `YesPlayMusic-T_${version}_x64-portable`;
+const stageDir = path.join(outBase, folderName);
+const zipPath = path.join(outBase, `${folderName}.zip`);
+
+fs.rmSync(stageDir, { recursive: true, force: true });
+fs.rmSync(zipPath, { force: true });
+fs.mkdirSync(stageDir, { recursive: true });
+
+fs.copyFileSync(exePath, path.join(stageDir, 'yesplaymusic-t.exe'));
+fs.writeFileSync(
+  path.join(stageDir, 'portable.flag'),
+  `YesPlayMusic-T v${version} portable mode marker\r\n`,
+  'utf8'
+);
+
+const readmeText = [
+  `YesPlayMusic-T v${version} Windows x64 便携绿色版`,
+  '================================================',
+  '',
+  '使用说明：',
+  '1. 将整个文件夹解压到任意有写入权限的目录（避免放在 Program Files 等需管理员权限的目录）。',
+  '2. 双击 yesplaymusic-t.exe 即可直接运行，无需安装。',
+  '3. 因同目录存在 portable.flag 标记文件，所有设置（settings.json）、本地曲库索引、',
+  '   自定义背景图片与 WebView2 登录态/缓存都会自动保存在本目录的 data\\ 文件夹内，',
+  '   不会污染系统 %APPDATA% 目录。',
+  '4. 后续升级便携版时，只需覆盖替换 yesplaymusic-t.exe，保留 data\\ 与 portable.flag 即可无缝继承全部配置与登录态。',
+  '',
+].join('\r\n');
+fs.writeFileSync(
+  path.join(stageDir, 'README-便携版说明.txt'),
+  readmeText,
+  'utf8'
+);
+
+// 调用 Windows 内置 PowerShell Compress-Archive 打包 .zip
+execFileSync(
+  'powershell.exe',
+  [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    `Compress-Archive -Path '${stageDir.replace(/'/g, "''")}' -DestinationPath '${zipPath.replace(/'/g, "''")}' -CompressionLevel Optimal -Force`,
+  ],
+  { stdio: 'inherit' }
+);
+
+// 清理临时 staging 目录，保留最终 .zip
+fs.rmSync(stageDir, { recursive: true, force: true });
+
+const stat = fs.statSync(zipPath);
+const mb = (stat.size / (1024 * 1024)).toFixed(2);
+console.log(`[portable] 已生成便携版压缩包: ${zipPath} (${mb} MB)`);

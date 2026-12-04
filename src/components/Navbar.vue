@@ -58,12 +58,76 @@
                 v-model="keywords"
                 type="search"
                 :placeholder="inputFocus ? '' : $t('nav.search')"
-                @keydown.enter="doSearch"
-                @focus="inputFocus = true"
-                @blur="inputFocus = false"
+                @input="onSearchInput"
+                @keydown.down.prevent="moveSuggestCursor(1)"
+                @keydown.up.prevent="moveSuggestCursor(-1)"
+                @keydown.enter.prevent="onSearchEnter"
+                @keydown.esc="closeSuggestions"
+                @focus="onSearchFocus"
+                @blur="onSearchBlur"
               />
             </div>
           </div>
+          <transition name="suggest-fade">
+            <div
+              v-if="showSuggestPanel"
+              class="search-suggest-panel"
+              @mousedown.prevent
+            >
+              <div
+                class="suggest-search-all"
+                :class="{ highlighted: suggestActiveIdx === -1 }"
+                @mouseenter="suggestActiveIdx = -1"
+                @click="doSearch"
+              >
+                <svg-icon icon-class="search" />
+                <span class="suggest-label"
+                  >搜索「<strong>{{ keywords.trim() }}</strong
+                  >」的全部结果</span
+                >
+              </div>
+              <div
+                v-for="group in suggestGroups"
+                :key="group.key"
+                class="suggest-group"
+              >
+                <div class="suggest-group-title">{{ group.label }}</div>
+                <div
+                  v-for="item in group.items"
+                  :key="`${group.key}-${item.id}`"
+                  class="suggest-item"
+                  :class="{
+                    highlighted: suggestActiveIdx === item.flatIndex,
+                  }"
+                  @mouseenter="suggestActiveIdx = item.flatIndex"
+                  @click="selectSuggestion(item)"
+                >
+                  <img
+                    v-if="item.cover"
+                    :src="item.cover"
+                    class="suggest-thumb"
+                    :class="{ round: item.kind === 'artist' }"
+                    loading="lazy"
+                  />
+                  <div class="suggest-meta">
+                    <div class="suggest-name">{{ item.title }}</div>
+                    <div v-if="item.subtitle" class="suggest-sub">
+                      {{ item.subtitle }}
+                    </div>
+                  </div>
+                  <span v-if="item.kind === 'song'" class="suggest-badge"
+                    >播放</span
+                  >
+                </div>
+              </div>
+              <div
+                v-if="suggestLoading && suggestGroups.length === 0"
+                class="suggest-empty"
+              >
+                搜索联想中…
+              </div>
+            </div>
+          </transition>
         </div>
         <img
           class="avatar"
@@ -122,6 +186,7 @@
 <script>
 import { mapState } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
+import { searchSuggest } from '@/api/others';
 import {
   fullscreenState,
   initFullscreenSync,
@@ -156,10 +221,77 @@ export default {
       enableWin32Titlebar: false,
       enableLinuxTitlebar: false,
       isMaximized: false,
+      suggestOpen: false,
+      suggestLoading: false,
+      suggestResult: null,
+      suggestActiveIdx: -1,
+      suggestTimer: null,
+      suggestSeq: 0,
+      suggestCache: new Map(),
     };
   },
   computed: {
-    ...mapState(['settings', 'data', 'showLyrics']),
+    ...mapState(['settings', 'data', 'showLyrics', 'player']),
+    suggestGroups() {
+      const res = this.suggestResult;
+      if (!res) return [];
+      const groups = [];
+      let flatIndex = 0;
+      const pushGroup = (key, label, items) => {
+        if (!items.length) return;
+        const mapped = items.map(it => ({ ...it, flatIndex: flatIndex++ }));
+        groups.push({ key, label, items: mapped });
+      };
+      const songs = (res.songs || []).slice(0, 5).map(s => ({
+        kind: 'song',
+        id: s.id,
+        title: s.name || '',
+        subtitle: (s.artists || s.ar || []).map(a => a.name).join(' / '),
+        cover: '',
+      }));
+      const artists = (res.artists || []).slice(0, 3).map(a => ({
+        kind: 'artist',
+        id: a.id,
+        title: a.name || '',
+        subtitle: a.alias?.[0] || '',
+        cover: a.img1v1Url
+          ? `${String(a.img1v1Url).replace(/^http:/, 'https:')}?param=64y64`
+          : '',
+      }));
+      const albums = (res.albums || []).slice(0, 3).map(al => ({
+        kind: 'album',
+        id: al.id,
+        title: al.name || '',
+        subtitle: al.artist?.name || '',
+        cover: al.picUrl
+          ? `${String(al.picUrl).replace(/^http:/, 'https:')}?param=64y64`
+          : '',
+      }));
+      const playlists = (res.playlists || []).slice(0, 3).map(p => ({
+        kind: 'playlist',
+        id: p.id,
+        title: p.name || '',
+        subtitle: p.trackCount ? `${p.trackCount} 首歌曲` : '',
+        cover: p.coverImgUrl
+          ? `${String(p.coverImgUrl).replace(/^http:/, 'https:')}?param=64y64`
+          : '',
+      }));
+      pushGroup('songs', '单曲', songs);
+      pushGroup('artists', '歌手', artists);
+      pushGroup('albums', '专辑', albums);
+      pushGroup('playlists', '歌单', playlists);
+      return groups;
+    },
+    flatSuggestions() {
+      return this.suggestGroups.flatMap(g => g.items);
+    },
+    showSuggestPanel() {
+      return (
+        this.inputFocus &&
+        this.suggestOpen &&
+        Boolean(String(this.keywords || '').trim())
+      );
+    },
     isFullscreen() {
       return fullscreenState.active;
     },
@@ -206,6 +338,10 @@ export default {
   beforeUnmount() {
     window.removeEventListener('resize', this.syncMaxButtonRect);
     document.removeEventListener('fullscreenchange', this.syncMaxButtonRect);
+    if (this.suggestTimer) {
+      clearTimeout(this.suggestTimer);
+      this.suggestTimer = null;
+    }
   },
   methods: {
     syncMaxButtonRect() {
@@ -261,17 +397,126 @@ export default {
       if (where === 'back') this.$router.go(-1);
       else this.$router.go(1);
     },
-    doSearch() {
-      if (!this.keywords) return;
+    onSearchFocus() {
+      this.inputFocus = true;
+      const kw = String(this.keywords || '').trim();
+      if (kw) {
+        this.suggestOpen = true;
+        if (!this.suggestResult) {
+          this.scheduleSuggestFetch(kw);
+        }
+      }
+    },
+    onSearchBlur() {
+      this.inputFocus = false;
+      this.suggestOpen = false;
+      this.suggestActiveIdx = -1;
+    },
+    onSearchInput() {
+      const kw = String(this.keywords || '').trim();
+      this.suggestActiveIdx = -1;
+      if (!kw) {
+        this.suggestOpen = false;
+        this.suggestResult = null;
+        this.suggestLoading = false;
+        if (this.suggestTimer) {
+          clearTimeout(this.suggestTimer);
+          this.suggestTimer = null;
+        }
+        return;
+      }
+      this.inputFocus = true;
+      this.suggestOpen = true;
+      this.scheduleSuggestFetch(kw);
+    },
+    scheduleSuggestFetch(kw) {
+      if (this.suggestTimer) {
+        clearTimeout(this.suggestTimer);
+        this.suggestTimer = null;
+      }
+      if (this.suggestCache.has(kw)) {
+        this.suggestResult = this.suggestCache.get(kw);
+        this.suggestLoading = false;
+        return;
+      }
+      this.suggestLoading = true;
+      this.suggestTimer = setTimeout(() => {
+        this.suggestTimer = null;
+        const seq = ++this.suggestSeq;
+        searchSuggest(kw)
+          .then(res => {
+            if (seq !== this.suggestSeq) return;
+            const result = res?.result || null;
+            this.suggestResult = result;
+            this.suggestLoading = false;
+            if (result) {
+              if (this.suggestCache.size >= 24) {
+                const firstKey = this.suggestCache.keys().next().value;
+                this.suggestCache.delete(firstKey);
+              }
+              this.suggestCache.set(kw, result);
+            }
+          })
+          .catch(() => {
+            if (seq !== this.suggestSeq) return;
+            this.suggestLoading = false;
+          });
+      }, 220);
+    },
+    moveSuggestCursor(delta) {
+      if (!this.showSuggestPanel) return;
+      const total = this.flatSuggestions.length;
+      if (total === 0) {
+        this.suggestActiveIdx = -1;
+        return;
+      }
+      let next = this.suggestActiveIdx + delta;
+      if (next < -1) next = total - 1;
+      else if (next >= total) next = -1;
+      this.suggestActiveIdx = next;
+    },
+    closeSuggestions() {
+      this.suggestOpen = false;
+      this.suggestActiveIdx = -1;
+      this.$refs.searchInput?.blur();
+    },
+    onSearchEnter() {
       if (
-        this.$route.name === 'search' &&
-        this.$route.params.keywords === this.keywords
+        this.showSuggestPanel &&
+        this.suggestActiveIdx >= 0 &&
+        this.flatSuggestions[this.suggestActiveIdx]
       ) {
+        this.selectSuggestion(this.flatSuggestions[this.suggestActiveIdx]);
+        return;
+      }
+      this.doSearch();
+    },
+    selectSuggestion(item) {
+      if (!item) return;
+      this.suggestOpen = false;
+      this.suggestActiveIdx = -1;
+      this.$refs.searchInput?.blur();
+      if (item.kind === 'song') {
+        this.player?.addTrackToPlayNext(item.id, true);
+      } else if (item.kind === 'artist') {
+        this.$router.push(`/artist/${item.id}`);
+      } else if (item.kind === 'album') {
+        this.$router.push(`/album/${item.id}`);
+      } else if (item.kind === 'playlist') {
+        this.$router.push(`/playlist/${item.id}`);
+      }
+    },
+    doSearch() {
+      const kw = String(this.keywords || '').trim();
+      if (!kw) return;
+      this.suggestOpen = false;
+      this.suggestActiveIdx = -1;
+      if (this.$route.name === 'search' && this.$route.params.keywords === kw) {
         return;
       }
       this.$router.push({
         name: 'search',
-        params: { keywords: this.keywords },
+        params: { keywords: kw },
       });
     },
     showUserProfileMenu(e) {
@@ -453,6 +698,7 @@ nav.has-win-controls .right-part {
 }
 
 .search-box {
+  position: relative;
   display: flex;
   justify-content: flex-end;
   -webkit-app-region: no-drag;
@@ -464,6 +710,143 @@ nav.has-win-controls .right-part {
     background: var(--color-secondary-bg-for-transparent);
     border-radius: 8px;
     width: clamp(140px, 14vw, 200px);
+  }
+
+  .search-suggest-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 320px;
+    max-height: 440px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--color-drawer-bg, var(--color-body-bg));
+    border: 1px solid rgba(128, 128, 128, 0.16);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+    backdrop-filter: blur(20px) saturate(160%);
+    z-index: 300;
+    color: var(--color-text);
+    text-align: left;
+  }
+
+  .suggest-search-all {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    .svg-icon {
+      margin: 0;
+      opacity: 0.6;
+      flex-shrink: 0;
+    }
+    .suggest-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &.highlighted {
+      background: var(--color-primary-bg-for-transparent);
+      color: var(--color-primary);
+    }
+  }
+
+  .suggest-group {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(128, 128, 128, 0.1);
+  }
+
+  .suggest-group-title {
+    padding: 4px 10px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.55;
+    letter-spacing: 0.04em;
+  }
+
+  .suggest-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.12s;
+    &.highlighted {
+      background: var(--color-primary-bg-for-transparent);
+      .suggest-name {
+        color: var(--color-primary);
+      }
+      .suggest-badge {
+        opacity: 1;
+      }
+    }
+  }
+
+  .suggest-thumb {
+    width: 30px;
+    height: 30px;
+    border-radius: 5px;
+    object-fit: cover;
+    flex-shrink: 0;
+    &.round {
+      border-radius: 50%;
+    }
+  }
+
+  .suggest-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .suggest-name {
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .suggest-sub {
+    font-size: 11px;
+    opacity: 0.62;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .suggest-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--color-primary-bg-for-transparent);
+    color: var(--color-primary);
+    opacity: 0.65;
+    flex-shrink: 0;
+  }
+
+  .suggest-empty {
+    padding: 12px;
+    text-align: center;
+    font-size: 12px;
+    opacity: 0.55;
+  }
+
+  .suggest-fade-enter-active,
+  .suggest-fade-leave-active {
+    transition:
+      opacity 0.14s ease,
+      transform 0.14s ease;
+  }
+  .suggest-fade-enter-from,
+  .suggest-fade-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
   }
 
   .svg-icon {

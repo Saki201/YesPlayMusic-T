@@ -95,6 +95,9 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     if let Some(args) = &app.state::<crate::BrowserArgs>().inner().0 {
         builder = builder.additional_browser_args(args);
     }
+    if let Some(portable_dir) = crate::settings::portable_data_dir() {
+        builder = builder.data_directory(portable_dir.join("webview2"));
+    }
 
     // 首次打开默认停靠屏幕底部居中；此后位置由 window-state 插件恢复覆盖
     if let Ok(Some(monitor)) = app.primary_monitor() {

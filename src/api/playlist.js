@@ -159,6 +159,54 @@ export function deletePlaylist(id) {
 }
 
 /**
+ * 更新自建歌单名称
+ * @param {{ id: number|string, name: string }} params
+ */
+export function updatePlaylistName({ id, name }) {
+  return request({
+    url: '/playlist/name/update',
+    method: 'post',
+    params: {
+      id,
+      name,
+      timestamp: new Date().getTime(),
+    },
+  });
+}
+
+/**
+ * 更新自建歌单简介
+ * @param {{ id: number|string, desc: string }} params
+ */
+export function updatePlaylistDesc({ id, desc }) {
+  return request({
+    url: '/playlist/desc/update',
+    method: 'post',
+    params: {
+      id,
+      desc,
+      timestamp: new Date().getTime(),
+    },
+  });
+}
+
+/**
+ * 更新自建歌单歌曲顺序
+ * @param {{ pid: number|string, ids: Array<number|string> }} params
+ */
+export function updatePlaylistTrackOrder({ pid, ids }) {
+  return request({
+    url: '/song/order/update',
+    method: 'post',
+    params: {
+      pid,
+      ids: JSON.stringify(ids),
+      timestamp: new Date().getTime(),
+    },
+  });
+}
+
+/**
  * 新建歌单
  * 说明 : 调用此接口 , 传入歌单名字可新建歌单
  * - name : 歌单名

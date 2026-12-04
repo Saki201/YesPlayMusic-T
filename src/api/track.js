@@ -102,6 +102,18 @@ export function getTrackDetail(ids) {
  * @param {number} id - 音乐 id
  */
 export function getLyric(id) {
+  if (String(id || '').startsWith('local:')) {
+    if (!process.env.IS_TAURI) {
+      return Promise.resolve({ code: 200, lrc: { lyric: '' } });
+    }
+    return request({
+      baseURL: '',
+      url: '/local/lyric',
+      method: 'get',
+      params: { id },
+    }).catch(() => ({ code: 200, lrc: { lyric: '' } }));
+  }
+
   const fetchLatest = () => {
     return request({
       url: '/lyric/new',

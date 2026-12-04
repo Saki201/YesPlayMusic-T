@@ -403,6 +403,31 @@ async fn local_cover_handler(Query(q): Query<LocalIdQuery>) -> impl IntoResponse
         .into_response()
 }
 
+/// 本地音频歌词（优先外挂同目录 .lrc，回退音频内嵌歌词标签；返回与网易云一致的 JSON 结构）
+async fn local_lyric_handler(Query(q): Query<LocalIdQuery>) -> impl IntoResponse {
+    let Some(id) = q.id.filter(|s| !s.is_empty()) else {
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!({ "code": 200, "lrc": { "lyric": "" }, "tlyric": { "lyric": "" } })),
+        )
+            .into_response();
+    };
+    let lrc = tauri::async_runtime::spawn_blocking(move || crate::local_music::read_lyric(&id))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "code": 200,
+            "lrc": { "lyric": lrc },
+            "tlyric": { "lyric": "" }
+        })),
+    )
+        .into_response()
+}
+
 /// 本地自定义背景图片（来自配置目录 custom-bg.*，同源提供避免把大图塞进 localStorage / JS 堆）
 async fn local_custom_bg_handler() -> impl IntoResponse {
     let Some(app) = APP_HANDLE.get().cloned() else {
@@ -668,6 +693,7 @@ pub fn start(app: AppHandle) -> Result<(), String> {
             .route("/lastfm/callback", get(lastfm_callback_handler))
             .route("/local/audio", get(local_audio_handler))
             .route("/local/cover", get(local_cover_handler))
+            .route("/local/lyric", get(local_lyric_handler))
             .route("/local/custom-bg", get(local_custom_bg_handler))
             .route("/audio-proxy", get(audio_proxy_handler))
             .nest("/api", ncm)

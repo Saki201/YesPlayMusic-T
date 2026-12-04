@@ -5,6 +5,7 @@
       :key="item.id"
       class="item"
       :class="{ artist: type === 'artist' }"
+      @contextmenu.prevent="openCardMenu($event, item)"
     >
       <Cover
         :id="item.id"
@@ -34,18 +35,56 @@
         </div>
       </div>
     </div>
+
+    <ContextMenu ref="cardMenu">
+      <div v-if="menuItem" class="item-info">
+        <img :src="getImageUrl(menuItem)" loading="lazy" />
+        <div class="info">
+          <div class="title">{{ menuItem.name }}</div>
+          <div class="subtitle">{{ menuTypeLabel }}</div>
+        </div>
+      </div>
+      <hr />
+      <div class="item" @click="playCard">立即播放</div>
+      <div class="item" @click="enqueueCard">添加到播放队列</div>
+      <div class="item" @click="openCardDetail">打开详情页</div>
+      <hr />
+      <div v-if="canToggleLikeCard" class="item" @click="toggleLikeCard">
+        {{ isCardLiked ? '取消收藏' : '收藏到音乐库' }}
+      </div>
+      <div class="item" @click="copyCardLink">复制链接</div>
+      <div
+        v-if="isOwnCustomPlaylist"
+        class="item danger"
+        @click="deleteOwnPlaylist"
+      >
+        删除歌单
+      </div>
+    </ContextMenu>
   </div>
 </template>
 
 <script>
+import { mapActions, mapState } from 'vuex';
 import Cover from '@/components/Cover.vue';
 import ExplicitSymbol from '@/components/ExplicitSymbol.vue';
+import ContextMenu from '@/components/ContextMenu.vue';
+import {
+  deletePlaylist,
+  getPlaylistDetail,
+  subscribePlaylist,
+} from '@/api/playlist';
+import { getAlbum, likeAAlbum } from '@/api/album';
+import { followAArtist, getArtist } from '@/api/artist';
+import { isAccountLoggedIn } from '@/utils/auth';
+import locale from '@/locale';
 
 export default {
   name: 'CoverRow',
   components: {
     Cover,
     ExplicitSymbol,
+    ContextMenu,
   },
   props: {
     items: { type: Array, required: true },
@@ -57,15 +96,168 @@ export default {
     gap: { type: String, default: '44px 24px' },
     playButtonSize: { type: Number, default: 22 },
   },
+  data() {
+    return {
+      menuItem: null,
+    };
+  },
   computed: {
+    ...mapState(['player', 'data', 'liked']),
     rowStyles() {
       return {
         'grid-template-columns': `repeat(${this.columnNumber}, 1fr)`,
         gap: this.gap,
       };
     },
+    menuTypeLabel() {
+      if (this.type === 'playlist') return '歌单';
+      if (this.type === 'album') return '专辑';
+      if (this.type === 'artist') return '艺人';
+      return '';
+    },
+    isOwnCustomPlaylist() {
+      if (this.type !== 'playlist' || !this.menuItem) return false;
+      const uid = this.data?.user?.userId;
+      return (
+        Boolean(uid) &&
+        this.menuItem.creator?.userId === uid &&
+        this.menuItem.id !== this.data?.likedSongPlaylistID
+      );
+    },
+    canToggleLikeCard() {
+      if (!this.menuItem) return false;
+      if (this.type === 'playlist') {
+        const uid = this.data?.user?.userId;
+        return !uid || this.menuItem.creator?.userId !== uid;
+      }
+      return this.type === 'album' || this.type === 'artist';
+    },
+    isCardLiked() {
+      if (!this.menuItem) return false;
+      const id = this.menuItem.id;
+      if (this.type === 'playlist') {
+        return (this.liked?.playlists || []).some(p => p.id === id);
+      }
+      if (this.type === 'album') {
+        return (this.liked?.albums || []).some(a => a.id === id);
+      }
+      if (this.type === 'artist') {
+        return (this.liked?.artists || []).some(a => a.id === id);
+      }
+      return false;
+    },
   },
   methods: {
+    ...mapActions(['showToast']),
+    openCardMenu(e, item) {
+      if (!item?.id) return;
+      this.menuItem = item;
+      this.$refs.cardMenu?.openMenu(e);
+    },
+    playCard() {
+      const item = this.menuItem;
+      if (!item?.id) return;
+      if (this.type === 'playlist') {
+        this.player.playPlaylistByID(item.id);
+      } else if (this.type === 'album') {
+        this.player.playAlbumByID(item.id);
+      } else if (this.type === 'artist') {
+        this.player.playArtistByID(item.id);
+      }
+    },
+    async enqueueCard() {
+      const item = this.menuItem;
+      if (!item?.id) return;
+      try {
+        let ids = [];
+        if (this.type === 'playlist') {
+          const data = await getPlaylistDetail(item.id, true);
+          ids = (data?.playlist?.trackIds || []).slice(0, 200).map(t => t.id);
+        } else if (this.type === 'album') {
+          const data = await getAlbum(item.id);
+          ids = (data?.songs || []).map(s => s.id);
+        } else if (this.type === 'artist') {
+          const data = await getArtist(item.id);
+          ids = (data?.hotSongs || []).map(s => s.id);
+        }
+        if (!ids.length) {
+          this.showToast('未获取到可加入队列的歌曲');
+          return;
+        }
+        for (const id of ids) {
+          this.player.addTrackToPlayNext(id, false);
+        }
+        this.showToast(`已将 ${ids.length} 首歌曲加入播放队列`);
+      } catch (_) {
+        this.showToast('添加到播放队列失败');
+      }
+    },
+    openCardDetail() {
+      if (!this.menuItem?.id) return;
+      this.$router.push(this.getTitleLink(this.menuItem));
+    },
+    async toggleLikeCard() {
+      const item = this.menuItem;
+      if (!item?.id) return;
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      const nextLike = !this.isCardLiked;
+      const t = nextLike ? 1 : 2;
+      try {
+        if (this.type === 'playlist') {
+          const res = await subscribePlaylist({ id: item.id, t });
+          if (res?.code === 200) {
+            this.$store.dispatch('fetchLikedPlaylist');
+            this.showToast(nextLike ? '已收藏歌单' : '已取消收藏歌单');
+          }
+        } else if (this.type === 'album') {
+          const res = await likeAAlbum({ id: item.id, t });
+          if (res?.code === 200) {
+            this.$store.dispatch('fetchLikedAlbums');
+            this.showToast(nextLike ? '已收藏专辑' : '已取消收藏专辑');
+          }
+        } else if (this.type === 'artist') {
+          const res = await followAArtist({ id: item.id, t });
+          if (res?.code === 200) {
+            this.$store.dispatch('fetchLikedArtists');
+            this.showToast(nextLike ? '已收藏艺人' : '已取消收藏艺人');
+          }
+        }
+      } catch (_) {
+        this.showToast('操作失败，请稍后重试');
+      }
+    },
+    copyCardLink() {
+      const item = this.menuItem;
+      if (!item?.id) return;
+      const url = `https://music.163.com/#/${this.type}?id=${item.id}`;
+      navigator.clipboard
+        ?.writeText(url)
+        .then(() => this.showToast('已复制链接'))
+        .catch(() => this.showToast('复制链接失败'));
+    },
+    async deleteOwnPlaylist() {
+      const item = this.menuItem;
+      if (!item?.id || !this.isOwnCustomPlaylist) return;
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!confirm(`确定要删除歌单「${item.name}」吗？`)) return;
+      try {
+        const res = await deletePlaylist(item.id);
+        if (res?.code === 200) {
+          this.$store.dispatch('fetchLikedPlaylist');
+          this.showToast(`已删除歌单 ${item.name}`);
+        } else {
+          this.showToast(res?.message || '删除歌单失败');
+        }
+      } catch (_) {
+        this.showToast('删除歌单失败');
+      }
+    },
     getSubText(item) {
       if (this.subText === 'copywriter') return item.copywriter;
       if (this.subText === 'description') return item.description;
@@ -180,7 +372,6 @@ export default {
   opacity: 0.28;
   color: var(--color-text);
   margin-right: 4px;
-  // float: right;
   .svg-icon {
     height: 12px;
     width: 12px;

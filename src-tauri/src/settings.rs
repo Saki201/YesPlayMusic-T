@@ -8,6 +8,33 @@ use serde_json::Value;
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::Manager;
 
+/// 便携版数据目录探测：若可执行文件同级目录存在 `portable.flag` 文件或 `data` 文件夹，
+/// 则将所有配置、索引、自定义背景与 WebView2 数据目录统一落盘到 `<exe_dir>/data`，实现真绿色便携。
+pub fn portable_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe_dir = exe.parent()?;
+    let flag = exe_dir.join("portable.flag");
+    let data_dir = exe_dir.join("data");
+    if flag.is_file() || data_dir.is_dir() {
+        let _ = fs::create_dir_all(&data_dir);
+        return Some(data_dir);
+    }
+    None
+}
+
+/// 统一应用数据目录：便携模式优先返回 `<exe_dir>/data`，安装模式返回 `%APPDATA%/com.qier222.yesplaymusic-t`。
+pub fn app_data_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(dir) = portable_data_dir() {
+        return dir;
+    }
+    let dir = app
+        .path()
+        .app_config_dir()
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 pub struct Settings {
     data: Mutex<Value>,
     path: PathBuf,
@@ -15,11 +42,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn load(app: &tauri::AppHandle) -> Self {
-        let dir = app
-            .path()
-            .app_config_dir()
-            .unwrap_or_else(|_| PathBuf::from("."));
-        let _ = fs::create_dir_all(&dir);
+        let dir = app_data_dir(app);
         let path = dir.join("settings.json");
 
         let data = fs::read_to_string(&path)

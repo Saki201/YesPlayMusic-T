@@ -858,7 +858,7 @@
           var rows = String(text || '').split(/\r?\n/);
           for (var i = 0; i < rows.length; i++) {
             var raw = rows[i];
-            var offsetTag = raw.match(/^\s*\[offset:\s*(-?\d+)\s*\]/i);
+            var offsetTag = raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
             if (offsetTag) {
               offset = parseInt(offsetTag[1], 10) / 1000;
               continue;
@@ -938,7 +938,13 @@
         // 翻译对齐：同轴（yrc+ytlrc / lrc+tlyric）精确命中；跨轴回退时按最近邻（不越界抢邻句）+ 句序兜底
         function matchTranslations(result, tlyricText) {
           if (!tlyricText || !result.length) return;
-          var tLines = parseLrc(tlyricText).lines;
+          var tParsed = parseLrc(tlyricText);
+          var tLines = tParsed.lines;
+          if (tParsed.offset) {
+            for (var tk = 0; tk < tLines.length; tk++) {
+              tLines[tk].t = Math.max(0, tLines[tk].t - tParsed.offset);
+            }
+          }
           if (!tLines.length) return;
 
           var used = {};
@@ -1012,7 +1018,9 @@
               return { t: l.t, txt: l.txt, words: null };
             });
             if (main.offset) {
-              for (var k = 0; k < result.length; k++) result[k].t -= main.offset;
+              for (var k = 0; k < result.length; k++) {
+                result[k].t = Math.max(0, result[k].t - main.offset);
+              }
             }
           }
           // 同轴优先：YRC 优先配对 ytlrc，LRC 优先配对 tlyric
@@ -1052,6 +1060,15 @@
             lastWordKey = '';
             renderMode = '';
             renderOnce();
+          }
+          if (String(id || '').indexOf('local:') === 0) {
+            fetch('/local/lyric?id=' + encodeURIComponent(id))
+              .then(function (r) {
+                return r.json();
+              })
+              .then(applyData)
+              .catch(function () {});
+            return;
           }
           fetch('/api/lyric/new?id=' + id)
             .then(function (r) {

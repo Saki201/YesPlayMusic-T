@@ -153,6 +153,14 @@ pub async fn ipc_send(
         "exitApp" => {
             app.exit(0);
         }
+        "restoreWindow" => {
+            if let Some(win) = app.get_webview_window("main") {
+                crate::set_webview_memory_low(&win, false);
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }
         // Win11 Snap Layouts：上报自绘最大化按钮物理像素矩形
         "setMaxButtonRect" => {
             let x = args.first().and_then(Value::as_i64).unwrap_or(0) as i32;
@@ -439,10 +447,7 @@ pub fn log_error(app: AppHandle, message: String) {
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    let Some(dir) = app.path().app_config_dir().ok() else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::settings::app_data_dir(&app);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -481,7 +486,7 @@ fn custom_bg_mime(ext: &str) -> &'static str {
 
 /// 读取持久化在配置目录的自定义背景图片（供 /local/custom-bg 同源静态接口使用）
 pub fn read_custom_background_file(app: &AppHandle) -> Option<(Vec<u8>, &'static str)> {
-    let dir = app.path().app_config_dir().ok()?;
+    let dir = crate::settings::app_data_dir(app);
     let configured = app
         .state::<Settings>()
         .get_root("customBgFile")
@@ -543,11 +548,7 @@ pub async fn pick_custom_background(app: AppHandle) -> Result<Value, String> {
         .unwrap_or("自定义图片")
         .to_string();
 
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("获取配置目录失败: {e}"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    let dir = crate::settings::app_data_dir(&app);
 
     let dest_name = format!("custom-bg.{ext}");
     let dest_path = dir.join(&dest_name);
@@ -580,9 +581,8 @@ pub async fn pick_custom_background(app: AppHandle) -> Result<Value, String> {
 /// 清除已保存的自定义背景图片
 #[tauri::command]
 pub async fn clear_custom_background(app: AppHandle) -> Result<Value, String> {
-    if let Ok(dir) = app.path().app_config_dir() {
-        let _ = tauri::async_runtime::spawn_blocking(move || remove_existing_custom_bg(&dir)).await;
-    }
+    let dir = crate::settings::app_data_dir(&app);
+    let _ = tauri::async_runtime::spawn_blocking(move || remove_existing_custom_bg(&dir)).await;
     let settings = app.state::<Settings>();
     settings.set_root("customBgFile", Value::String(String::new()));
     settings.set_root("customBgName", Value::String(String::new()));

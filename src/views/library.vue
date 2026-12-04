@@ -316,7 +316,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(['data', 'liked', 'localMusic']),
+    ...mapState(['data', 'liked', 'localMusic', 'settings']),
     isTauri() {
       return process.env.IS_TAURI === true;
     },
@@ -375,6 +375,7 @@ export default {
     },
   },
   created() {
+    this.initDefaultTab();
     setTimeout(() => {
       if (!this.show) NProgress.start();
     }, 1000);
@@ -440,6 +441,33 @@ export default {
         true
       );
     },
+    initDefaultTab() {
+      const pref = this.settings?.libraryDefaultTab || 'playlists';
+      let target =
+        pref === 'last' ? this.settings?.libraryLastTab || 'playlists' : pref;
+      const valid = [
+        'playlists',
+        'albums',
+        'artists',
+        'mvs',
+        'cloudDisk',
+        'playHistory',
+        ...(this.isTauri ? ['localMusic'] : []),
+      ];
+      if (!valid.includes(target)) target = 'playlists';
+      if (
+        !isAccountLoggedIn() &&
+        target !== 'playlists' &&
+        target !== 'localMusic'
+      ) {
+        target = 'playlists';
+      }
+      this.currentTab = target;
+      this.visitedTabs[target] = true;
+      if (target === 'localMusic' && !this.localMusic.tracks.length) {
+        this.loadLocalMusic();
+      }
+    },
     updateCurrentTab(tab) {
       if (!isAccountLoggedIn() && tab !== 'playlists' && tab !== 'localMusic') {
         this.showToast(locale.t('toast.needToLogin'));
@@ -447,6 +475,10 @@ export default {
       }
       this.visitedTabs[tab] = true;
       this.currentTab = tab;
+      this.$store.commit('updateSettings', {
+        key: 'libraryLastTab',
+        value: tab,
+      });
       if (tab === 'localMusic' && !this.localMusic.tracks.length) {
         this.loadLocalMusic();
       }

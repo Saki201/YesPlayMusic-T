@@ -1155,7 +1155,7 @@ export default {
     },
     getLyric() {
       const reqSeq = ++this.lyricRequestSeq;
-      if (!this.currentTrack?.id || this.currentTrack._local) {
+      if (!this.currentTrack?.id) {
         this.lyric = [];
         this.tlyric = [];
         this.romalyric = [];
