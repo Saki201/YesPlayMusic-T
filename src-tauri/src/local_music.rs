@@ -480,7 +480,7 @@ pub async fn pick_local_music_dir(app: AppHandle) -> Option<String> {
     }
     #[cfg(not(desktop))]
     {
-        let existing = load_saved_dirs(&app);
+        let existing = saved_dirs(&app);
         let candidates = [
             "/storage/emulated/0/Music",
             "/storage/emulated/0/netease/cloudmusic/Music",
