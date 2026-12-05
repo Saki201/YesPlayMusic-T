@@ -11,6 +11,50 @@ export const fullscreenState = reactive({
 });
 
 let initialized = false;
+let fsInFlight = false;
+let pendingToggle = false;
+let pendingExit = false;
+
+async function drainTauriFullscreen(initialChannel) {
+  if (!ipcRenderer?.invoke) return;
+  fsInFlight = true;
+  let channel = initialChannel;
+  try {
+    while (channel) {
+      try {
+        const actual = await ipcRenderer.invoke(channel);
+        if (typeof actual === 'boolean') {
+          fullscreenState.active = actual;
+        }
+      } catch (err) {
+        console.error(`[fullscreen] ${channel} failed:`, err);
+        try {
+          const synced = await ipcRenderer.invoke('getFullscreen');
+          if (typeof synced === 'boolean') {
+            fullscreenState.active = synced;
+          }
+        } catch (_) {
+          /* ignore */
+        }
+      }
+
+      if (pendingExit) {
+        pendingExit = false;
+        pendingToggle = false;
+        channel = fullscreenState.active ? 'exitFullscreen' : null;
+      } else if (pendingToggle) {
+        pendingToggle = false;
+        channel = 'toggleFullscreen';
+      } else {
+        channel = null;
+      }
+    }
+  } finally {
+    fsInFlight = false;
+    pendingToggle = false;
+    pendingExit = false;
+  }
+}
 
 export function initFullscreenSync() {
   if (initialized || typeof document === 'undefined') return;
@@ -24,46 +68,83 @@ export function initFullscreenSync() {
 
   if (process.env.IS_TAURI && ipcRenderer) {
     ipcRenderer.on('isFullscreen', (_, value) => {
+      // 在途切换期间忽略中途异步广播，防止旧事件回写把前端状态反转
+      if (fsInFlight) return;
       fullscreenState.active = Boolean(value);
     });
+    ipcRenderer
+      .invoke?.('getFullscreen')
+      .then(actual => {
+        if (!fsInFlight && typeof actual === 'boolean') {
+          fullscreenState.active = actual;
+        }
+      })
+      .catch(() => {});
   }
 
   document.addEventListener('keydown', e => {
+    if (e.repeat) return;
     if (e.key === 'F11') {
       e.preventDefault();
       toggleFullscreen();
     } else if (
       e.key === 'Escape' &&
       process.env.IS_TAURI &&
-      fullscreenState.active
+      (fullscreenState.active || fsInFlight)
     ) {
       e.preventDefault();
-      toggleFullscreen();
+      exitFullscreen();
     }
   });
 }
 
-export function toggleFullscreen() {
+export function exitFullscreen() {
   initFullscreenSync();
-  const isFs = Boolean(
-    process.env.IS_TAURI
-      ? fullscreenState.active
-      : document.fullscreenElement || fullscreenState.active
-  );
-
-  // Tauri 桌面端直接使用单次原生窗口全屏，不再叠加延迟 120ms 的 DOM requestFullscreen()，
-  // 彻底消除二次整窗重排、WebView2 交换链重建与退出卡顿。
   if (process.env.IS_TAURI) {
-    if (isFs) {
+    if (!ipcRenderer?.invoke) {
       fullscreenState.active = false;
       ipcRenderer?.send('exitFullscreen');
-    } else {
-      fullscreenState.active = true;
-      ipcRenderer?.send('enterFullscreen');
+      return;
     }
+    if (fsInFlight) {
+      pendingExit = true;
+      pendingToggle = false;
+      return;
+    }
+    if (!fullscreenState.active) return;
+    drainTauriFullscreen('exitFullscreen');
     return;
   }
 
+  fullscreenState.active = false;
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  }
+}
+
+export function toggleFullscreen() {
+  initFullscreenSync();
+
+  // Tauri 桌面端走主线程串行权威 toggleFullscreen RPC：
+  // 后端直接读取真实 window.is_fullscreen() 取反并返回最终状态，
+  // 连续点击期间通过奇偶合并排队顺序执行，杜绝状态反转、漏点与并发竞态。
+  if (process.env.IS_TAURI) {
+    if (!ipcRenderer?.invoke) {
+      const next = !fullscreenState.active;
+      fullscreenState.active = next;
+      ipcRenderer?.send(next ? 'enterFullscreen' : 'exitFullscreen');
+      return;
+    }
+    if (fsInFlight) {
+      pendingExit = false;
+      pendingToggle = !pendingToggle;
+      return;
+    }
+    drainTauriFullscreen('toggleFullscreen');
+    return;
+  }
+
+  const isFs = Boolean(document.fullscreenElement || fullscreenState.active);
   if (isFs) {
     fullscreenState.active = false;
     if (document.fullscreenElement) {

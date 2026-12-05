@@ -12,10 +12,12 @@
       <button-icon
         class="fullscreen-button"
         :title="isFullscreen ? '退出全屏 (F11)' : '全屏 (F11)'"
-        @click="toggleFullscreen"
+        @click.stop="toggleFullscreen"
+        @dblclick.stop.prevent
       >
-        <svg-icon v-if="isFullscreen" icon-class="fullscreen-exit" />
-        <svg-icon v-else icon-class="fullscreen" />
+        <svg-icon
+          :icon-class="isFullscreen ? 'fullscreen-exit' : 'fullscreen'"
+        />
       </button-icon>
       <div class="navigation-buttons" data-tauri-drag-region>
         <button-icon @click="go('back')"
@@ -669,6 +671,7 @@ nav.has-win-controls .right-part {
   .svg-icon {
     height: 20px;
     width: 20px;
+    pointer-events: none;
   }
 }
 

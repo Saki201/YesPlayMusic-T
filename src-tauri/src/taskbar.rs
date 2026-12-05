@@ -33,13 +33,14 @@ mod win {
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::Graphics::Dwm::{
         DwmExtendFrameIntoClientArea, DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap,
-        DwmSetIconicThumbnail, DwmSetWindowAttribute, DWMWA_DISALLOW_PEEK,
+        DwmSetIconicThumbnail, DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_DISALLOW_PEEK,
         DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP, DWMWA_SYSTEMBACKDROP_TYPE,
         DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
     };
     use windows::Win32::Graphics::Gdi::{
-        CreateDIBSection, DeleteObject, ScreenToClient, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-        DIB_RGB_COLORS, HBITMAP,
+        CreateDIBSection, DeleteObject, GetMonitorInfoW, MonitorFromWindow, ScreenToClient,
+        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
@@ -163,6 +164,8 @@ mod win {
     static MAX_BTN_RECT: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
     /// 当前是否启用 Mica / Acrylic / Mica Alt 透明材质（启用时移除 WS_SYSMENU 防止 DWM 在半透明顶栏后重绘原生按钮）
     static BACKDROP_ACTIVE: AtomicBool = AtomicBool::new(false);
+    /// 当前是否处于全屏态（全屏时关闭 Win11 圆角与 DWM 外边框，避免高分屏四周出现圆角缺口或 1-2px 亮缝）
+    static FULLSCREEN_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
     /// 解码后的封面（RGBA 方图），DWM 请求缩略图时在主线程转 HBITMAP
     static COVER: Mutex<Option<RgbaImage>> = Mutex::new(None);
     /// 最近一次 DWM 请求缩略图的时间（用于判断「点的是缩略图」）
@@ -363,9 +366,10 @@ mod win {
         });
     }
 
-    /// Win11 原生窗口圆角（Win10 上 DwmSetWindowAttribute 静默返回错误，安全无副作用）
+    /// Win11 原生窗口圆角与边框切换（Win10 上 DwmSetWindowAttribute 静默返回错误，安全无副作用）
     fn apply_win11_rounded_corners(hwnd: HWND) {
         const DWMWCP_ROUND: u32 = 2;
+        const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -373,6 +377,91 @@ mod win {
                 &DWMWCP_ROUND as *const u32 as *const core::ffi::c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &DWMWA_COLOR_DEFAULT as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    /// 进入/退出全屏时同步 Win11 DWM 圆角、边框与物理显示器贴边矩形（必须在主线程调用）。
+    /// - 全屏：DWMWCP_DONOTROUND + DWMWA_COLOR_NONE + 去除非材质 1px 阴影底边 + 同步贴齐 rcMonitor，
+    ///   消除 2K/4K 高 DPI（125%/150%）下的四角圆角缺口与四周 1-2px 边缝。
+    /// - 退出全屏：恢复 Win11 圆角、默认边框与窗口阴影边距。
+    pub fn set_fullscreen_frame(win: &tauri::WebviewWindow, fullscreen: bool) {
+        FULLSCREEN_FRAME_ACTIVE.store(fullscreen, Ordering::Relaxed);
+        let Ok(raw_hwnd) = win.hwnd() else {
+            return;
+        };
+        let hwnd = HWND(raw_hwnd.0 as *mut _);
+        const DWMWCP_DONOTROUND: u32 = 1;
+        const DWMWCP_ROUND: u32 = 2;
+        const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+        const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
+
+        let corner = if fullscreen {
+            DWMWCP_DONOTROUND
+        } else {
+            DWMWCP_ROUND
+        };
+        let border = if fullscreen {
+            DWMWA_COLOR_NONE
+        } else {
+            DWMWA_COLOR_DEFAULT
+        };
+        let backdrop_active = BACKDROP_ACTIVE.load(Ordering::Relaxed);
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            if !backdrop_active {
+                let margins = if fullscreen {
+                    MARGINS {
+                        cxLeftWidth: 0,
+                        cxRightWidth: 0,
+                        cyTopHeight: 0,
+                        cyBottomHeight: 0,
+                    }
+                } else {
+                    MARGINS {
+                        cxLeftWidth: 0,
+                        cxRightWidth: 0,
+                        cyTopHeight: 0,
+                        cyBottomHeight: 1,
+                    }
+                };
+                let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+            }
+            if fullscreen {
+                let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                let mut mi = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                    let rc = mi.rcMonitor;
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        rc.left,
+                        rc.top,
+                        rc.right - rc.left,
+                        rc.bottom - rc.top,
+                        SWP_NOZORDER | SWP_FRAMECHANGED,
+                    );
+                }
+            }
         }
     }
 
@@ -402,6 +491,13 @@ mod win {
                     cxRightWidth: -1,
                     cyTopHeight: -1,
                     cyBottomHeight: -1,
+                }
+            } else if FULLSCREEN_FRAME_ACTIVE.load(Ordering::Relaxed) {
+                MARGINS {
+                    cxLeftWidth: 0,
+                    cxRightWidth: 0,
+                    cyTopHeight: 0,
+                    cyBottomHeight: 0,
                 }
             } else {
                 MARGINS {
@@ -1013,6 +1109,13 @@ pub fn set_progress_enabled(app: &AppHandle, enabled: bool) {
     win::set_progress_enabled(app, enabled);
     #[cfg(not(windows))]
     let _ = (app, enabled);
+}
+
+pub fn set_fullscreen_frame(win: &tauri::WebviewWindow, fullscreen: bool) {
+    #[cfg(windows)]
+    win::set_fullscreen_frame(win, fullscreen);
+    #[cfg(not(windows))]
+    let _ = (win, fullscreen);
 }
 
 /// 前端推送封面像素（base64 解码后的原始图片字节）

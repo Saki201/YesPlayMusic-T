@@ -4,6 +4,7 @@
     :class="{
       'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
       'no-layout-transition': !layoutTransitionEnabled,
+      'has-lyrics-bg': settings.lyricsBackground !== false,
     }"
     :data-theme="theme"
   >
@@ -507,10 +508,16 @@
         <svg-icon icon-class="arrow-down" />
       </button>
     </div>
-    <div class="close-button" style="left: 24px" @click="fullscreen">
+    <div
+      class="close-button"
+      style="left: 24px"
+      @click.stop="fullscreen"
+      @dblclick.stop.prevent
+    >
       <button>
-        <svg-icon v-if="isFullscreen" icon-class="fullscreen-exit" />
-        <svg-icon v-else icon-class="fullscreen" />
+        <svg-icon
+          :icon-class="isFullscreen ? 'fullscreen-exit' : 'fullscreen'"
+        />
       </button>
     </div>
   </div>
@@ -1476,10 +1483,7 @@ export default {
 <style lang="scss" scoped>
 .lyrics-page {
   position: fixed;
-  top: 0;
-  right: 0;
-  left: 0;
-  bottom: 0;
+  inset: -1px;
   z-index: 200;
   background: var(--color-solid-bg, var(--color-body-bg));
   display: flex;
@@ -1487,6 +1491,10 @@ export default {
   overscroll-behavior: contain;
   contain: layout style paint;
   backface-visibility: hidden;
+
+  &.has-lyrics-bg {
+    background: #14161a;
+  }
 }
 
 .lyrics-background {
@@ -1513,10 +1521,10 @@ export default {
   filter: blur(14px) contrast(var(--contrast-lyrics-background))
     brightness(var(--brightness-lyrics-background));
   position: absolute;
-  top: 0;
-  left: 0;
-  height: 25vh;
-  width: 25vw;
+  top: -12px;
+  left: -12px;
+  height: calc(25% + 24px);
+  width: calc(25% + 24px);
   transform: scale(4) translateZ(0);
   transform-origin: 0 0;
   opacity: 0;
@@ -1570,8 +1578,7 @@ export default {
 
 .gradient-background {
   position: absolute;
-  height: 100vh;
-  width: 100vw;
+  inset: -2px;
   transition: background 0.8s ease;
 }
 
@@ -2121,6 +2128,7 @@ export default {
     padding-top: 5px;
     height: 22px;
     width: 22px;
+    pointer-events: none;
   }
 
   &:hover {

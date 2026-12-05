@@ -7,6 +7,7 @@
 
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
@@ -51,38 +52,67 @@ pub(crate) fn sanitize_proxy_url(raw: &str) -> Option<String> {
     Some(format!("{}://{}:{}", parsed.scheme(), host, port))
 }
 
-/// 批量切换窗口最大化/全屏态时短暂挂起 Win32 重绘，合并两次中间尺寸跳变为单帧刷新
-#[cfg(target_os = "windows")]
-fn with_redraw_suspended<F: FnOnce()>(window: &WebviewWindow, f: F) {
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::Graphics::Gdi::{
-        RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE,
+/// 串行化主窗口全屏切换，避免快速连点时多个 Tokio 工作线程与 tao/DWM 异步窗口位姿变更交错
+static FULLSCREEN_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+/// 在 Win32 UI 主线程上串行执行全屏切换，以真实的 `window.is_fullscreen()` 为唯一权威状态源。
+/// `desired == None` 表示按真实状态取反（toggle），`Some(bool)` 表示幂等切到目标态。
+/// 不使用 `WM_SETREDRAW(0)`（该消息会临时清除 `WS_VISIBLE`，在部分 Windows 10/11 驱动下会
+/// 导致 `ShowWindow` / `set_fullscreen` 丢失状态）。
+async fn set_fullscreen_serialized(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    desired: Option<bool>,
+) -> bool {
+    let _guard = FULLSCREEN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+
+    let win = window.clone();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let dispatched = app.run_on_main_thread(move || {
+        let cur_fs = win.is_fullscreen().unwrap_or(false);
+        let target = desired.unwrap_or(!cur_fs);
+        let mut changed = false;
+        if target != cur_fs {
+            changed = true;
+            if target {
+                let maximized = win.is_maximized().unwrap_or(false);
+                WAS_MAXIMIZED.store(maximized, Ordering::Relaxed);
+                // 最大化状态下先还原再进入全屏，避免任务栏区域留黑条
+                if maximized {
+                    let _ = win.unmaximize();
+                }
+                let _ = win.set_fullscreen(true);
+                crate::taskbar::set_fullscreen_frame(&win, true);
+            } else {
+                let restore_max = WAS_MAXIMIZED.swap(false, Ordering::Relaxed);
+                let _ = win.set_fullscreen(false);
+                if restore_max {
+                    let _ = win.maximize();
+                }
+                crate::taskbar::set_fullscreen_frame(&win, false);
+                let _ = win.emit("isMaximized", serde_json::json!([restore_max]));
+            }
+        }
+        let actual_fs = win.is_fullscreen().unwrap_or(target);
+        let _ = win.emit("isFullscreen", serde_json::json!([actual_fs]));
+        let _ = tx.send((actual_fs, changed));
+    });
+
+    let (actual_fs, changed) = if dispatched.is_ok() {
+        rx.await
+            .unwrap_or_else(|_| (window.is_fullscreen().unwrap_or(false), false))
+    } else {
+        (window.is_fullscreen().unwrap_or(false), false)
     };
-    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETREDRAW};
 
-    let hwnd_opt = window.hwnd().ok().map(|h| HWND(h.0 as _));
-    if let Some(hwnd) = hwnd_opt {
-        unsafe {
-            let _ = SendMessageW(hwnd, WM_SETREDRAW, WPARAM(0), LPARAM(0));
-        }
+    // tao 在 Windows 上使用 SWP_ASYNCWINDOWPOS；留出一小段 DWM 消化窗口，避免下一次连点撞在半途
+    if changed {
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
     }
-    f();
-    if let Some(hwnd) = hwnd_opt {
-        unsafe {
-            let _ = SendMessageW(hwnd, WM_SETREDRAW, WPARAM(1), LPARAM(0));
-            let _ = RedrawWindow(
-                hwnd,
-                None,
-                None,
-                RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN,
-            );
-        }
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn with_redraw_suspended<F: FnOnce()>(_window: &WebviewWindow, f: F) {
-    f();
+    actual_fs
 }
 
 /// 处理关闭请求（标题栏关闭按钮 + Alt+F4 共用）。
@@ -151,43 +181,44 @@ pub async fn ipc_send(
             crate::trim_host_memory();
         }
         "maximizeOrUnmaximize" => {
-            let maximized = window.is_maximized().unwrap_or(false);
-            if maximized {
-                let _ = window.unmaximize();
-            } else {
-                let _ = window.maximize();
+            if window.is_fullscreen().unwrap_or(false) {
+                let actual = set_fullscreen_serialized(&app, &window, Some(false)).await;
+                return Ok(Value::Bool(actual));
             }
-            let _ = window.emit("isMaximized", serde_json::json!([!maximized]));
+            let win = window.clone();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if app
+                .run_on_main_thread(move || {
+                    let maximized = win.is_maximized().unwrap_or(false);
+                    if maximized {
+                        let _ = win.unmaximize();
+                    } else {
+                        let _ = win.maximize();
+                    }
+                    let next = win.is_maximized().unwrap_or(!maximized);
+                    let _ = win.emit("isMaximized", serde_json::json!([next]));
+                    let _ = tx.send(next);
+                })
+                .is_ok()
+            {
+                let _ = rx.await;
+            }
+        }
+        "getFullscreen" => {
+            let actual = window.is_fullscreen().unwrap_or(false);
+            return Ok(Value::Bool(actual));
+        }
+        "toggleFullscreen" => {
+            let actual = set_fullscreen_serialized(&app, &window, None).await;
+            return Ok(Value::Bool(actual));
         }
         "enterFullscreen" => {
-            // 记住进入全屏前是否最大化，退出全屏时恢复
-            let maximized = window.is_maximized().unwrap_or(false);
-            WAS_MAXIMIZED.store(maximized, Ordering::Relaxed);
-            // 最大化状态下直接 set_fullscreen 会导致任务栏区域黑条；
-            // 挂起中间重绘把 unmaximize + set_fullscreen 合并为单帧过渡，避免明显卡顿闪烁。
-            if maximized {
-                with_redraw_suspended(&window, || {
-                    let _ = window.unmaximize();
-                    let _ = window.set_fullscreen(true);
-                });
-            } else {
-                let _ = window.set_fullscreen(true);
-            }
-            let _ = window.emit("isFullscreen", serde_json::json!([true]));
+            let actual = set_fullscreen_serialized(&app, &window, Some(true)).await;
+            return Ok(Value::Bool(actual));
         }
         "exitFullscreen" => {
-            // 退出全屏后恢复之前的最大化状态，同样合并为单帧刷新
-            let restore_max = WAS_MAXIMIZED.swap(false, Ordering::Relaxed);
-            if restore_max {
-                with_redraw_suspended(&window, || {
-                    let _ = window.set_fullscreen(false);
-                    let _ = window.maximize();
-                });
-            } else {
-                let _ = window.set_fullscreen(false);
-            }
-            let _ = window.emit("isFullscreen", serde_json::json!([false]));
-            let _ = window.emit("isMaximized", serde_json::json!([restore_max]));
+            let actual = set_fullscreen_serialized(&app, &window, Some(false)).await;
+            return Ok(Value::Bool(actual));
         }
         "close" => {
             handle_close(&app);
