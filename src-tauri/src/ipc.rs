@@ -6,15 +6,23 @@
 //! Linux/macOS 专用 channel（seeked、metadata、sendLyrics 等 mpris 系）直接 no-op。
 
 use serde_json::Value;
+#[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(desktop)]
 use std::sync::OnceLock;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+#[cfg(desktop)]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+#[cfg(desktop)]
+use tauri_plugin_dialog::MessageDialogButtons;
 
 use crate::settings::Settings;
+#[cfg(desktop)]
 use crate::{osd, shortcuts, tray};
 
 /// 记录进入全屏前窗口是否处于最大化状态，退出全屏时恢复
+#[cfg(desktop)]
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
 /// 校验并规范化代理 URL（白名单协议 + 合法 host:port，拒绝空白/控制字符，
@@ -53,12 +61,14 @@ pub(crate) fn sanitize_proxy_url(raw: &str) -> Option<String> {
 }
 
 /// 串行化主窗口全屏切换，避免快速连点时多个 Tokio 工作线程与 tao/DWM 异步窗口位姿变更交错
+#[cfg(desktop)]
 static FULLSCREEN_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 /// 在 Win32 UI 主线程上串行执行全屏切换，以真实的 `window.is_fullscreen()` 为唯一权威状态源。
 /// `desired == None` 表示按真实状态取反（toggle），`Some(bool)` 表示幂等切到目标态。
 /// 不使用 `WM_SETREDRAW(0)`（该消息会临时清除 `WS_VISIBLE`，在部分 Windows 10/11 驱动下会
 /// 导致 `ShowWindow` / `set_fullscreen` 丢失状态）。
+#[cfg(desktop)]
 async fn set_fullscreen_serialized(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -122,6 +132,7 @@ async fn set_fullscreen_serialized(
 /// - exit            → 直接退出
 /// - minimizeToTray  → 隐藏窗口
 /// - 其他（未设置）  → 弹询问对话框（回车=最小化到托盘，"直接退出"按钮退出）
+#[cfg(desktop)]
 pub fn handle_close(app: &AppHandle) -> bool {
     let close_opt = app
         .state::<Settings>()
@@ -173,13 +184,18 @@ pub async fn ipc_send(
     channel: String,
     args: Vec<Value>,
 ) -> Result<Value, String> {
+    #[cfg(not(desktop))]
+    let _ = &window;
+
     match channel.as_str() {
-        // ---- 窗口控制（Win32Titlebar.vue）----
+        // ---- 窗口控制（仅桌面端生效）----
+        #[cfg(desktop)]
         "minimize" => {
             let _ = window.minimize();
             crate::set_webview_memory_low(&window, true);
             crate::trim_host_memory();
         }
+        #[cfg(desktop)]
         "maximizeOrUnmaximize" => {
             if window.is_fullscreen().unwrap_or(false) {
                 let actual = set_fullscreen_serialized(&app, &window, Some(false)).await;
@@ -205,27 +221,49 @@ pub async fn ipc_send(
             }
         }
         "getFullscreen" => {
-            let actual = window.is_fullscreen().unwrap_or(false);
-            return Ok(Value::Bool(actual));
+            #[cfg(desktop)]
+            {
+                let actual = window.is_fullscreen().unwrap_or(false);
+                return Ok(Value::Bool(actual));
+            }
+            #[cfg(not(desktop))]
+            return Ok(Value::Bool(false));
         }
         "toggleFullscreen" => {
-            let actual = set_fullscreen_serialized(&app, &window, None).await;
-            return Ok(Value::Bool(actual));
+            #[cfg(desktop)]
+            {
+                let actual = set_fullscreen_serialized(&app, &window, None).await;
+                return Ok(Value::Bool(actual));
+            }
+            #[cfg(not(desktop))]
+            return Ok(Value::Bool(false));
         }
         "enterFullscreen" => {
-            let actual = set_fullscreen_serialized(&app, &window, Some(true)).await;
-            return Ok(Value::Bool(actual));
+            #[cfg(desktop)]
+            {
+                let actual = set_fullscreen_serialized(&app, &window, Some(true)).await;
+                return Ok(Value::Bool(actual));
+            }
+            #[cfg(not(desktop))]
+            return Ok(Value::Bool(false));
         }
         "exitFullscreen" => {
-            let actual = set_fullscreen_serialized(&app, &window, Some(false)).await;
-            return Ok(Value::Bool(actual));
+            #[cfg(desktop)]
+            {
+                let actual = set_fullscreen_serialized(&app, &window, Some(false)).await;
+                return Ok(Value::Bool(actual));
+            }
+            #[cfg(not(desktop))]
+            return Ok(Value::Bool(false));
         }
+        #[cfg(desktop)]
         "close" => {
             handle_close(&app);
         }
         "exitApp" => {
             app.exit(0);
         }
+        #[cfg(desktop)]
         "restoreWindow" => {
             if let Some(win) = app.get_webview_window("main") {
                 crate::set_webview_memory_low(&win, false);
@@ -235,6 +273,7 @@ pub async fn ipc_send(
             }
         }
         // Win11 Snap Layouts：上报自绘最大化按钮物理像素矩形
+        #[cfg(desktop)]
         "setMaxButtonRect" => {
             let x = args.first().and_then(Value::as_i64).unwrap_or(0) as i32;
             let y = args.get(1).and_then(Value::as_i64).unwrap_or(0) as i32;
@@ -243,22 +282,30 @@ pub async fn ipc_send(
             crate::taskbar::set_max_button_rect(x, y, w, h);
         }
         // Win11 Mica / Acrylic / Mica Alt 背景材质 + 深浅色同步
+        #[cfg(desktop)]
         "setWindowBackdrop" => {
             let mode = args.first().and_then(Value::as_str).unwrap_or("none");
             let dark = args.get(1).and_then(Value::as_bool).unwrap_or(false);
             crate::taskbar::apply_backdrop(&app, mode, dark);
         }
         // 任务栏播放进度条开关
+        #[cfg(desktop)]
         "setTaskbarProgressEnabled" => {
             let enabled = args.first().and_then(Value::as_bool).unwrap_or(true);
             crate::taskbar::set_progress_enabled(&app, enabled);
         }
-        // 开机自启动（tauri-plugin-autostart）
+        // 开机自启动（tauri-plugin-autostart，仅桌面端）
         "getAutostart" => {
-            use tauri_plugin_autostart::ManagerExt;
-            let enabled = app.autolaunch().is_enabled().unwrap_or(false);
-            return Ok(Value::Bool(enabled));
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let enabled = app.autolaunch().is_enabled().unwrap_or(false);
+                return Ok(Value::Bool(enabled));
+            }
+            #[cfg(not(desktop))]
+            return Ok(Value::Bool(false));
         }
+        #[cfg(desktop)]
         "setAutostart" => {
             use tauri_plugin_autostart::ManagerExt;
             let enable = args.first().and_then(Value::as_bool).unwrap_or(false);
@@ -276,30 +323,35 @@ pub async fn ipc_send(
         // ---- 设置同步（store/plugins/sendSettings.js → ipcMain.js 'settings'）----
         "settings" => {
             if let Some(settings) = args.first() {
-                let enable_shortcut = settings
-                    .get("enableGlobalShortcut")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true);
-                let enable_tb_progress = settings
-                    .get("enableTaskbarProgress")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true);
                 app.state::<Settings>().update_settings(settings.clone());
-                crate::taskbar::set_progress_enabled(&app, enable_tb_progress);
-                if enable_shortcut {
-                    shortcuts::re_register(&app);
-                } else {
-                    shortcuts::unregister_all(&app);
+                #[cfg(desktop)]
+                {
+                    let enable_shortcut = settings
+                        .get("enableGlobalShortcut")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+                    let enable_tb_progress = settings
+                        .get("enableTaskbarProgress")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+                    crate::taskbar::set_progress_enabled(&app, enable_tb_progress);
+                    if enable_shortcut {
+                        shortcuts::re_register(&app);
+                    } else {
+                        shortcuts::unregister_all(&app);
+                    }
                 }
             }
         }
 
-        // ---- 托盘（Player.js / settings.vue）----
+        // ---- 托盘（仅桌面端）----
+        #[cfg(desktop)]
         "updateTrayTooltip" => {
             if let Some(title) = args.first().and_then(|v| v.as_str()) {
                 tray::set_tooltip(title);
             }
         }
+        #[cfg(desktop)]
         "updateTrayPlayState" => {
             if let Some(playing) = args.first().and_then(|v| v.as_bool()) {
                 tray::set_playing(&app, playing);
@@ -309,18 +361,18 @@ pub async fn ipc_send(
                 }
             }
         }
+        #[cfg(desktop)]
         "updateTrayLikeState" => {
             if let Some(liked) = args.first().and_then(|v| v.as_bool()) {
                 tray::set_liked(&app, liked);
             }
         }
+        #[cfg(desktop)]
         "updateTrayIcon" => {
             tray::update_icon(&app);
         }
 
         // ---- 代理（settings.vue）----
-        // API 请求的代理由前端 request.js 以 proxy 参数逐请求携带（ncm-api-rs 支持）；
-        // 这里持久化代理配置，供下次启动时注入 WebView2 启动参数（媒体/图片流量）。
         "setProxy" => {
             if let Some(config) = args.first() {
                 let protocol = config.get("protocol").and_then(|v| v.as_str()).unwrap_or("");
@@ -347,15 +399,16 @@ pub async fn ipc_send(
                 .set_root("proxy", Value::String(String::new()));
         }
 
-        // ---- 全局快捷键（settings.vue）----
+        // ---- 全局快捷键（仅桌面端）----
+        #[cfg(desktop)]
         "switchGlobalShortcutStatusTemporary" => {
             match args.first().and_then(|v| v.as_str()) {
                 Some("disable") => shortcuts::unregister_all(&app),
                 _ => shortcuts::re_register(&app),
             }
         }
+        #[cfg(desktop)]
         "updateShortcut" => {
-            // payload: { id, type: 'shortcut' | 'globalShortcut', shortcut }
             if let Some(payload) = args.first() {
                 let id = payload.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let kind = payload.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -369,18 +422,21 @@ pub async fn ipc_send(
                 }
             }
         }
+        #[cfg(desktop)]
         "restoreDefaultShortcuts" => {
             app.state::<Settings>()
                 .set_setting("shortcuts", shortcuts::default_shortcuts_json());
             shortcuts::re_register(&app);
         }
 
-        // ---- Discord RPC ----
+        // ---- Discord RPC（仅桌面端）----
+        #[cfg(desktop)]
         "playDiscordPresence" => {
             if let Some(track) = args.first().cloned() {
                 tauri::async_runtime::spawn_blocking(move || crate::discord::play(&track));
             }
         }
+        #[cfg(desktop)]
         "pauseDiscordPresence" => {
             if let Some(track) = args.first().cloned() {
                 tauri::async_runtime::spawn_blocking(move || crate::discord::pause(&track));
@@ -388,7 +444,6 @@ pub async fn ipc_send(
         }
 
         // ---- 外部链接（对照 background.js new-window → shell.openExternal）----
-        // 仅允许 http/https，拒绝 file://、ms-msdt: 等危险协议
         "openExternal" => {
             if let Some(url) = args.first().and_then(|v| v.as_str()) {
                 if let Ok(parsed) = url::Url::parse(url) {
@@ -403,8 +458,8 @@ pub async fn ipc_send(
             }
         }
 
-        // ---- 桌面歌词（osd.rs / public/osd-lyrics.html）----
-        // Player.js 拖动进度条时发送当前秒数，转发给歌词窗口即时校准
+        // ---- 桌面歌词（仅桌面端）----
+        #[cfg(desktop)]
         "seeked" => {
             if let Some(sec) = args.first().and_then(|v| v.as_f64()) {
                 if app.get_webview_window("lyrics").is_some() {
@@ -412,34 +467,35 @@ pub async fn ipc_send(
                 }
             }
         }
-        // 以下由歌词窗口页面调用
+        #[cfg(desktop)]
         "osdLock" => {
             let locked = args.first().and_then(|v| v.as_bool()).unwrap_or(true);
             osd::set_locked(&app, locked);
         }
+        #[cfg(desktop)]
         "osdClose" => {
-            // 页面关闭按钮 = 关闭窗口并持久化 enabled=false（与托盘开关同一逻辑）。
-            // 加窗口存在性判断，防连点竞态下 toggle 反向重开
             if app.get_webview_window("lyrics").is_some() {
                 osd::toggle(&app);
             }
         }
-        // 主界面播放条 / 托盘共用：切换桌面歌词开关
+        #[cfg(desktop)]
         "osdToggle" => {
             osd::toggle(&app);
         }
-        // 主界面查询桌面歌词是否开启（用于按钮高亮）
         "osdIsOpen" => {
+            #[cfg(desktop)]
             return Ok(Value::Bool(osd::is_open(&app)));
+            #[cfg(not(desktop))]
+            return Ok(Value::Bool(false));
         }
+        #[cfg(desktop)]
         "osdFontSize" => {
             if let Some(px) = args.first().and_then(|v| v.as_f64()) {
                 osd::set_font_size(&app, px);
             }
         }
+        #[cfg(desktop)]
         "osdHeight" => {
-            // 页面按字号计算最小所需高度：默认仅在当前高度不足时增高，避免覆盖用户手动拖拉后的窗口高度；
-            // 仅当用户主动调字号/切单双行（force=true）时才按新高度收缩/贴合。
             if let Some(h) = args.first().and_then(|v| v.as_f64()) {
                 let force = args.get(1).and_then(|v| v.as_bool()).unwrap_or(false);
                 if let Some(win) = app.get_webview_window("lyrics") {
@@ -453,6 +509,7 @@ pub async fn ipc_send(
                 }
             }
         }
+        #[cfg(desktop)]
         "osdStartResize" => {
             #[cfg(target_os = "windows")]
             if let Some(ht) = args
@@ -487,17 +544,18 @@ pub async fn ipc_send(
                 }
             }
         }
+        #[cfg(desktop)]
         "osdGetConfig" => {
             return Ok(osd::config(&app));
         }
-        // 桌面歌词外观：颜色模式 / 自定义色 / 逐字开关
+        #[cfg(desktop)]
         "osdUpdateConfig" => {
             if let Some(patch) = args.first() {
                 osd::update_config(&app, patch);
             }
         }
 
-        // ---- Linux mpris / macOS 专用，Windows 版 no-op ----
+        // ---- Linux mpris / macOS / 移动端未启用桌面通道 no-op ----
         "player" | "metadata" | "sendLyrics" | "playerCurrentTrackTime"
         | "switchRepeatMode" | "switchShuffle" => {}
 
@@ -666,13 +724,18 @@ pub async fn clear_custom_background(app: AppHandle) -> Result<Value, String> {
 /// 桌面歌词窗口开着时顺带以 osd-state 事件转发（页面据此插值进度、检测切歌）
 #[tauri::command]
 pub async fn update_player_state(app: AppHandle, state: Value) {
-    if app.get_webview_window("lyrics").is_some() {
-        let _ = app.emit_to("lyrics", "osd-state", &state);
+    #[cfg(desktop)]
+    {
+        if app.get_webview_window("lyrics").is_some() {
+            let _ = app.emit_to("lyrics", "osd-state", &state);
+        }
+        // 任务栏缩略图 + 进度条：播放按钮图标 + 封面 + 标题 + 进度
+        crate::taskbar::update_track(&app, &state);
+        // Windows 原生 SMTC 媒体卡片与系统多媒体按键
+        crate::smtc::update(&state);
     }
-    // 任务栏缩略图 + 进度条：播放按钮图标 + 封面 + 标题 + 进度
-    crate::taskbar::update_track(&app, &state);
-    // Windows 原生 SMTC 媒体卡片与系统多媒体按键
-    crate::smtc::update(&state);
+    #[cfg(not(desktop))]
+    let _ = &app;
     *crate::server::PLAYER_STATE.lock().unwrap() = state;
 }
 

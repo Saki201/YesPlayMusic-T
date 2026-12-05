@@ -8,7 +8,9 @@ import i18n from '@/locale';
 import { registerSvgIcons } from '@/assets/icons';
 import filters from '@/utils/filters';
 import { dailyTask } from '@/utils/common';
+import { initMobileBridge } from '@/utils/mobile';
 import '@/assets/css/global.scss';
+import '@/assets/css/mobile.scss';
 import NProgress from 'nprogress';
 import '@/assets/css/nprogress.css';
 
@@ -60,4 +62,5 @@ app.config.globalProperties.$copyText = async text => {
 app.use(store);
 app.use(router);
 app.use(i18n);
+initMobileBridge(store, router);
 app.mount('#app');

@@ -15,6 +15,9 @@ const tauriConf = JSON.parse(
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const isTauri = Boolean(process.env.TAURI_BUILD);
+  const isAndroid =
+    process.env.TAURI_ENV_PLATFORM === 'android' ||
+    Boolean(process.env.TAURI_ANDROID);
   const devPort = isTauri
     ? Number(new URL(tauriConf.build.devUrl).port)
     : Number(env.DEV_SERVER_PORT || 8080);
@@ -31,6 +34,7 @@ export default defineConfig(({ mode }) => {
     define: {
       'process.env.IS_ELECTRON': JSON.stringify(isTauri),
       'process.env.IS_TAURI': JSON.stringify(isTauri),
+      'process.env.IS_ANDROID': JSON.stringify(isAndroid),
       'process.env.NODE_ENV': JSON.stringify(
         mode === 'production' ? 'production' : 'development'
       ),
@@ -53,7 +57,7 @@ export default defineConfig(({ mode }) => {
         env.VUE_APP_LASTFM_API_SHARED_SECRET || ''
       ),
       'process.env.VUE_APP_REAL_IP': JSON.stringify(env.VUE_APP_REAL_IP || ''),
-      'process.platform': JSON.stringify('win32'),
+      'process.platform': JSON.stringify(isAndroid ? 'android' : 'win32'),
       __VUE_OPTIONS_API__: true,
       __VUE_PROD_DEVTOOLS__: false,
       __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,

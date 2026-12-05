@@ -1,6 +1,7 @@
 import { isAccountLoggedIn } from './auth';
 import { refreshCookie } from '@/api/auth';
 import { refreshBackdropMask } from '@/utils/backdropMask';
+import { isAndroidEnv, syncAndroidStatusBar } from '@/utils/mobile';
 import dayjs from 'dayjs';
 import store from '@/store';
 
@@ -151,7 +152,8 @@ export function applyAppFontFamily(fontFamily) {
 
 export function applyBackgroundAppearance(overrides = {}) {
   const settings = store?.state?.settings || {};
-  const mode = overrides.windowBackdrop ?? settings.windowBackdrop ?? 'none';
+  const rawMode = overrides.windowBackdrop ?? settings.windowBackdrop ?? 'none';
+  const mode = isAndroidEnv() ? 'none' : rawMode;
   const customUrl = String(
     overrides.customBackgroundUrl ?? settings.customBackgroundUrl ?? ''
   ).trim();
@@ -259,6 +261,7 @@ export function changeAppearance(appearance, windowBackdrop) {
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', appearance === 'dark' ? '#222' : '#fff');
+  syncAndroidStatusBar(appearance === 'dark');
   applyWindowBackdrop(
     windowBackdrop ?? store?.state?.settings?.windowBackdrop,
     appearance

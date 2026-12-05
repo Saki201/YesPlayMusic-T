@@ -13,6 +13,7 @@
  */
 
 import defaultShortcuts from '@/utils/shortcuts';
+import { isAndroidEnv, syncAndroidPlayback } from '@/utils/mobile';
 
 if (process.env.IS_TAURI) {
   const tauri = () => window.__TAURI__;
@@ -74,7 +75,9 @@ if (process.env.IS_TAURI) {
 
   window.require = mod => {
     if (mod === 'electron') return { ipcRenderer };
-    if (mod === 'os') return { platform: () => 'win32' };
+    if (mod === 'os') {
+      return { platform: () => (isAndroidEnv() ? 'android' : 'win32') };
+    }
     console.warn(`[tauriBridge] window.require('${mod}') 未实现，返回空对象`);
     return {};
   };
@@ -247,8 +250,13 @@ if (process.env.IS_TAURI) {
           },
         })
         .catch(() => {});
-      // 任务栏封面：复用页面已加载的封面图，避免 Rust 侧再下 CDN（常被墙/超时）
-      pushTaskbarCover(currentTrack);
+      if (isAndroidEnv()) {
+        // Android 端同步到原生 MediaPlaybackService（锁屏/通知栏控制、蓝牙线控与前台保活）
+        syncAndroidPlayback(currentTrack, progress, playing);
+      } else {
+        // 桌面任务栏封面：复用页面已加载的封面图，避免 Rust 侧再下 CDN
+        pushTaskbarCover(currentTrack);
+      }
     } catch (e) {
       /* 播放器未就绪时静默忽略 */
     }

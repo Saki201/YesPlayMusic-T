@@ -15,6 +15,7 @@ use lofty::probe::Probe;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use walkdir::WalkDir;
 
@@ -463,15 +464,36 @@ fn saved_dirs(app: &AppHandle) -> Vec<String> {
 
 #[tauri::command]
 pub async fn pick_local_music_dir(app: AppHandle) -> Option<String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .set_title("选择本地音乐文件夹")
-        .pick_folder(move |folder| {
-            let path = folder.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().to_string());
-            let _ = tx.send(path);
-        });
-    rx.await.ok().flatten()
+    #[cfg(desktop)]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog()
+            .file()
+            .set_title("选择本地音乐文件夹")
+            .pick_folder(move |folder| {
+                let path = folder
+                    .and_then(|f| f.into_path().ok())
+                    .map(|p| p.to_string_lossy().to_string());
+                let _ = tx.send(path);
+            });
+        rx.await.ok().flatten()
+    }
+    #[cfg(not(desktop))]
+    {
+        let existing = load_saved_dirs(&app);
+        let candidates = [
+            "/storage/emulated/0/Music",
+            "/storage/emulated/0/netease/cloudmusic/Music",
+            "/storage/emulated/0/Download",
+        ];
+        for c in candidates {
+            let p = Path::new(c);
+            if p.is_dir() && !existing.iter().any(|e| e == c) {
+                return Some(c.to_string());
+            }
+        }
+        Some("/storage/emulated/0/Music".to_string())
+    }
 }
 
 #[tauri::command]
@@ -628,16 +650,31 @@ pub async fn export_track(
     app: AppHandle,
     req: ExportTrackRequest,
 ) -> Result<Option<ExportTrackResult>, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .set_title("选择单曲导出目录（将同时保存封面与 .lrc 歌词）")
-        .pick_folder(move |folder| {
-            let path = folder.and_then(|f| f.into_path().ok());
-            let _ = tx.send(path);
-        });
-    let Some(dir) = rx.await.ok().flatten() else {
+    #[cfg(desktop)]
+    let Some(dir) = ({
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog()
+            .file()
+            .set_title("选择单曲导出目录（将同时保存封面与 .lrc 歌词）")
+            .pick_folder(move |folder| {
+                let path = folder.and_then(|f| f.into_path().ok());
+                let _ = tx.send(path);
+            });
+        rx.await.ok().flatten()
+    }) else {
         return Ok(None);
+    };
+
+    #[cfg(not(desktop))]
+    let dir = {
+        let base = app
+            .path()
+            .audio_dir()
+            .or_else(|_| app.path().download_dir())
+            .unwrap_or_else(|_| settings::app_data_dir(&app));
+        let out = base.join("YesPlayMusic-T");
+        let _ = fs::create_dir_all(&out);
+        out
     };
 
     let audio_bytes = if let Some(b64) = req.audio_base64.as_deref().filter(|s| !s.is_empty()) {

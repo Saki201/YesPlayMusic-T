@@ -97,6 +97,14 @@
     </div>
 
     <div v-if="track.playCount" class="count"> {{ track.playCount }}</div>
+    <button
+      v-if="isMobile"
+      class="mobile-more-btn"
+      aria-label="更多操作"
+      @click.stop="openMobileMenu"
+    >
+      ⋮
+    </button>
   </div>
 </template>
 
@@ -105,6 +113,7 @@ import ArtistsInLine from '@/components/ArtistsInLine.vue';
 import ExplicitSymbol from '@/components/ExplicitSymbol.vue';
 import { mapState } from 'vuex';
 import { isNil } from 'lodash';
+import { mobileState } from '@/utils/mobile';
 
 export default {
   name: 'TrackListItem',
@@ -239,9 +248,17 @@ export default {
     showTrackTime() {
       return this.type !== 'tracklist';
     },
+    isMobile() {
+      return mobileState.isMobile;
+    },
   },
 
   methods: {
+    openMobileMenu(e) {
+      if (typeof this.$parent?.openMenu === 'function') {
+        this.$parent.openMenu(e, this.trackProp, (this.trackNo || 1) - 1);
+      }
+    },
     goToAlbum(e) {
       if (!this.track?.al?.id) return;
       e?.stopPropagation?.();
@@ -541,6 +558,23 @@ button {
 @keyframes track-row-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+.mobile-more-btn {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin-left: 2px;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--color-text);
+  opacity: 0.56;
+  &:active {
+    opacity: 1;
+    background: var(--color-secondary-bg-for-transparent);
   }
 }
 </style>

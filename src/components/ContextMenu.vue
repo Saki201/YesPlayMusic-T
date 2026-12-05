@@ -2,12 +2,18 @@
   <Teleport to="body">
     <div ref="contextMenu" class="context-menu">
       <div
+        v-if="showMenu && isMobile"
+        class="menu-scrim"
+        @click="closeMenu"
+      ></div>
+      <div
         v-if="showMenu"
         ref="menu"
         class="menu"
+        :class="{ 'is-mobile-sheet': isMobile }"
         tabindex="-1"
-        :style="{ top: top, left: left }"
-        @blur="closeMenu"
+        :style="isMobile ? {} : { top: top, left: left }"
+        @blur="onMenuBlur"
         @click="closeMenu"
       >
         <slot></slot>
@@ -22,6 +28,7 @@ import {
   observeBackdropCutout,
   unobserveBackdropCutout,
 } from '@/utils/backdropMask';
+import { mobileState } from '@/utils/mobile';
 
 let contextMenuSeq = 0;
 
@@ -37,6 +44,9 @@ export default {
   },
   computed: {
     ...mapState(['player']),
+    isMobile() {
+      return mobileState.isMobile;
+    },
   },
   beforeUnmount() {
     unobserveBackdropCutout(this.cutoutId);
@@ -64,20 +74,29 @@ export default {
       this.$store.commit('enableScrolling', true);
     },
 
+    onMenuBlur() {
+      if (this.isMobile) return;
+      this.closeMenu();
+    },
+
     openMenu(e) {
       this.showMenu = true;
       this.$nextTick(
         function () {
-          this.$refs.menu.focus();
-          this.setMenu(e.y, e.x);
-          this.$nextTick(() => {
-            if (this.showMenu && this.$refs.menu) {
-              observeBackdropCutout(this.cutoutId, this.$refs.menu, 12);
+          if (this.$refs.menu) {
+            this.$refs.menu.focus();
+            if (!this.isMobile) {
+              this.setMenu(e?.y ?? 0, e?.x ?? 0);
+              this.$nextTick(() => {
+                if (this.showMenu && this.$refs.menu) {
+                  observeBackdropCutout(this.cutoutId, this.$refs.menu, 12);
+                }
+              });
             }
-          });
+          }
         }.bind(this)
       );
-      e.preventDefault();
+      e?.preventDefault?.();
       this.$store.commit('enableScrolling', false);
     },
   },
@@ -206,6 +225,34 @@ export default {
     -webkit-line-clamp: 1;
     overflow: hidden;
     word-break: break-all;
+  }
+}
+
+.menu-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.36);
+  z-index: 999;
+}
+
+.menu.is-mobile-sheet {
+  left: 10px !important;
+  right: 10px !important;
+  top: auto !important;
+  bottom: calc(10px + var(--safe-bottom, 0px)) !important;
+  min-width: 0;
+  max-width: none;
+  width: auto;
+  max-height: 70vh;
+  overflow-y: auto;
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+
+  :deep(.item) {
+    padding: 13px 14px;
+    font-size: 15px;
+    border-radius: 10px;
   }
 }
 </style>

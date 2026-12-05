@@ -1,0 +1,300 @@
+/* ==========================================================================
+   Android / 手机竖屏移动端响应式适配层
+   仅在 html[data-mobile='true'] 或视口宽度 <= 767px 时生效，
+   对 Windows/macOS/Linux 桌面端布局零影响。
+   ========================================================================== */
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mobile-nav-height: 54px;
+  --mobile-tabbar-height: 56px;
+  --mobile-player-height: 60px;
+}
+
+html[data-mobile='true'] {
+  min-width: 0 !important;
+  -webkit-tap-highlight-color: transparent;
+
+  body {
+    overscroll-behavior-y: contain;
+  }
+
+  /* 隐藏桌面端浮层自定义滚动条 */
+  .scrollbar-wrapper,
+  #scrollbar {
+    display: none !important;
+  }
+
+  /* 主内容滚动容器：顶部避让安全区 + 精简顶栏，底部避让迷你播控条 + TabBar */
+  #app > main.main-stage {
+    top: 0 !important;
+    bottom: 0 !important;
+  }
+
+  #app > main .tab-scroller {
+    padding: calc(var(--mobile-nav-height) + var(--safe-top) + 10px) 16px
+      calc(var(--mobile-tabbar-height) + var(--safe-bottom) + 24px) 16px !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #app.has-player > main .tab-scroller {
+    padding-bottom: calc(
+      var(--mobile-tabbar-height) + var(--mobile-player-height) +
+        var(--safe-bottom) + 26px
+    ) !important;
+  }
+
+  /* 首页双列卡片改为单列，标题字号收敛 */
+  .home {
+    .index-row {
+      margin-top: 28px !important;
+    }
+    .index-row .title {
+      font-size: 20px !important;
+      margin-bottom: 14px !important;
+    }
+    .for-you-row {
+      grid-template-columns: 1fr !important;
+      gap: 14px !important;
+      margin-bottom: 32px !important;
+    }
+  }
+
+  /* 发现页分类按钮横向紧凑换行 */
+  .explore-page {
+    h1 {
+      font-size: 28px !important;
+      margin-top: 8px !important;
+    }
+    .buttons {
+      gap: 8px;
+      .button {
+        padding: 6px 12px !important;
+        font-size: 14px !important;
+        margin: 0 !important;
+      }
+    }
+  }
+
+  /* 音乐库页 */
+  .library {
+    h1 {
+      font-size: 26px !important;
+      margin-top: 8px !important;
+      .avatar {
+        height: 34px !important;
+      }
+    }
+    .section-one {
+      flex-direction: column !important;
+      gap: 16px !important;
+      margin-top: 16px !important;
+      .liked-songs {
+        flex: none !important;
+        width: 100% !important;
+        box-sizing: border-box;
+      }
+      .songs {
+        margin-left: 0 !important;
+        flex: none !important;
+        width: 100% !important;
+      }
+    }
+    .section-two {
+      margin-top: 32px !important;
+      .tabs-row {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .tabs {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        max-width: 100%;
+        scrollbar-width: none;
+        &::-webkit-scrollbar {
+          display: none;
+        }
+        .tab {
+          white-space: nowrap;
+          font-size: 14px !important;
+          padding: 6px 10px !important;
+        }
+      }
+    }
+  }
+
+  /* 歌单 / 专辑 / 艺人详情头：竖向居中排版 */
+  .playlist .playlist-info,
+  .album-page .playlist-info,
+  .artist-page .artist-info {
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    margin-bottom: 24px !important;
+    gap: 14px !important;
+
+    .cover,
+    img.cover {
+      width: min(56vw, 220px) !important;
+      height: min(56vw, 220px) !important;
+      margin: 0 auto !important;
+      img,
+      .cover-container,
+      .shadow {
+        width: 100% !important;
+        height: 100% !important;
+      }
+    }
+    .info {
+      margin-left: 0 !important;
+      width: 100%;
+      align-items: center !important;
+    }
+    .title,
+    .name {
+      font-size: 24px !important;
+      line-height: 1.25 !important;
+    }
+    .buttons {
+      justify-content: center !important;
+      flex-wrap: wrap !important;
+      gap: 10px !important;
+      margin-top: 16px !important;
+      button {
+        margin-right: 0 !important;
+      }
+    }
+  }
+
+  .playlist .search-box {
+    position: static !important;
+    margin: 12px auto 0 !important;
+    justify-content: center !important;
+    .container {
+      width: 100% !important;
+      max-width: 320px;
+    }
+  }
+
+  /* 搜索结果页 */
+  .search-page {
+    .row {
+      flex-direction: column !important;
+      gap: 20px !important;
+    }
+    .section-title {
+      font-size: 20px !important;
+    }
+  }
+
+  /* 歌曲列表项：手机端隐藏专辑列，增大触控命中区与可读性 */
+  .track-list .track,
+  .track {
+    padding: 8px 6px !important;
+    .album {
+      display: none !important;
+    }
+    .title-and-artist .title {
+      font-size: 15px !important;
+      padding-right: 8px !important;
+    }
+    .title-and-artist .artist {
+      font-size: 12px !important;
+    }
+    .actions {
+      width: 34px !important;
+    }
+    .time {
+      font-size: 12px !important;
+      width: 40px !important;
+    }
+  }
+
+  /* 设置页：顶部横向胶囊切换 + 竖排控件 */
+  .settings-page {
+    flex-direction: column !important;
+    gap: 14px !important;
+    margin-top: 4px !important;
+
+    .settings-sidebar {
+      position: static !important;
+      width: 100% !important;
+      .sidebar-title {
+        font-size: 24px !important;
+        margin-bottom: 10px !important;
+      }
+      .sidebar-nav {
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        gap: 6px;
+        padding-bottom: 4px;
+        scrollbar-width: none;
+        &::-webkit-scrollbar {
+          display: none;
+        }
+      }
+      .nav-item {
+        width: auto !important;
+        white-space: nowrap;
+        font-size: 13px !important;
+        padding: 7px 12px !important;
+      }
+    }
+
+    .container {
+      max-width: 100% !important;
+      h3 {
+        margin-top: 24px !important;
+        font-size: 18px !important;
+      }
+      .item {
+        flex-wrap: wrap;
+        gap: 10px !important;
+        margin: 16px 0 !important;
+        .left {
+          min-width: 180px;
+          flex: 1;
+        }
+        .right {
+          max-width: 100%;
+        }
+      }
+      select,
+      input.text-input {
+        min-width: 148px !important;
+        max-width: 100% !important;
+      }
+      .eq-sliders {
+        overflow-x: auto;
+        padding-bottom: 6px;
+      }
+    }
+  }
+
+  /* 登录页适配窄屏 */
+  .login .login-container {
+    width: 100% !important;
+    max-width: 360px !important;
+    padding: 0 8px;
+    box-sizing: border-box;
+  }
+
+  /* 弹窗宽度适配手机屏 */
+  .modal {
+    width: calc(100vw - 28px) !important;
+    min-width: 0 !important;
+    max-height: calc(100vh - 96px - var(--safe-top) - var(--safe-bottom)) !important;
+  }
+
+  /* Toast 上移避让 TabBar 与迷你播控条 */
+  .toast {
+    bottom: calc(
+      var(--mobile-tabbar-height) + var(--mobile-player-height) +
+        var(--safe-bottom) + 18px
+    ) !important;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+}

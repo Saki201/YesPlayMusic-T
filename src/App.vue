@@ -18,7 +18,7 @@
       ></div>
       <div class="app-bg-veil"></div>
     </div>
-    <Scrollbar v-show="!showLyrics" ref="scrollbar" />
+    <Scrollbar v-show="!showLyrics && !isMobile" ref="scrollbar" />
     <Navbar v-show="showNavbar" ref="navbar" />
     <main
       ref="main"
@@ -74,6 +74,7 @@
     <transition name="slide-up">
       <Player v-if="enablePlayer" v-show="showPlayer" ref="player" />
     </transition>
+    <MobileTabBar :show="showNavbar && !showLyrics" />
     <PlayQueueDrawer v-if="enablePlayer" />
     <Toast />
     <ModalAddTrackToPlaylist v-if="isAccountLoggedIn" />
@@ -89,12 +90,14 @@ import ModalAddTrackToPlaylist from './components/ModalAddTrackToPlaylist.vue';
 import ModalNewPlaylist from './components/ModalNewPlaylist.vue';
 import Scrollbar from './components/Scrollbar.vue';
 import Navbar from './components/Navbar.vue';
+import MobileTabBar from './components/MobileTabBar.vue';
 import Player from './components/Player.vue';
 import PlayQueueDrawer from './components/PlayQueueDrawer.vue';
 import Toast from './components/Toast.vue';
 import { ipcRenderer } from './electron/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import { setBackdropMaskHost } from '@/utils/backdropMask';
+import { mobileState } from '@/utils/mobile';
 import Lyrics from './views/lyrics.vue';
 import HomeView from './views/home.vue';
 import ExploreView from './views/explore.vue';
@@ -105,6 +108,7 @@ export default {
   name: 'App',
   components: {
     Navbar,
+    MobileTabBar,
     Player,
     PlayQueueDrawer,
     Toast,
@@ -165,6 +169,9 @@ export default {
     },
     showNavbar() {
       return this.$route.name !== 'lastfmCallback';
+    },
+    isMobile() {
+      return mobileState.isMobile;
     },
     hasCustomBackground() {
       return Boolean(String(this.settings?.customBackgroundUrl || '').trim());

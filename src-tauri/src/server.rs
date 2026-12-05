@@ -263,9 +263,12 @@ async fn lastfm_callback_handler(Query(q): Query<LastfmQuery>) -> impl IntoRespo
         if let Some(win) = app.get_webview_window("main") {
             crate::set_webview_memory_low(&win, false);
             let _ = win.emit("lastfm-callback", serde_json::json!([token]));
-            let _ = win.show();
-            let _ = win.unminimize();
-            let _ = win.set_focus();
+            #[cfg(desktop)]
+            {
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
         }
     }
     (

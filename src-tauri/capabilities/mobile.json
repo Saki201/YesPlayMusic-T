@@ -1,0 +1,21 @@
+{
+  "identifier": "mobile",
+  "description": "Android / iOS 移动主窗口能力：允许内置本地服务 127.0.0.1:27232 页面调用 Tauri IPC",
+  "platforms": ["android", "iOS"],
+  "local": true,
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:27232",
+      "http://127.0.0.1:27232/*",
+      "http://localhost:20201",
+      "http://localhost:20201/*"
+    ]
+  },
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "core:webview:default"
+  ]
+}

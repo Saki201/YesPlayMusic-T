@@ -77,6 +77,7 @@ import {
 import { getAlbum, likeAAlbum } from '@/api/album';
 import { followAArtist, getArtist } from '@/api/artist';
 import { isAccountLoggedIn } from '@/utils/auth';
+import { mobileState } from '@/utils/mobile';
 import locale from '@/locale';
 
 export default {
@@ -104,6 +105,13 @@ export default {
   computed: {
     ...mapState(['player', 'data', 'liked']),
     rowStyles() {
+      if (mobileState.isMobile) {
+        const cols = this.columnNumber >= 6 ? 3 : 2;
+        return {
+          'grid-template-columns': `repeat(${cols}, minmax(0, 1fr))`,
+          gap: '18px 14px',
+        };
+      }
       return {
         'grid-template-columns': `repeat(${this.columnNumber}, 1fr)`,
         gap: this.gap,

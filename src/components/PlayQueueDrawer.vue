@@ -920,4 +920,42 @@ export default {
     transform: translateX(100%);
   }
 }
+
+html[data-mobile='true'] {
+  .queue-overlay {
+    inset: 0;
+    z-index: 260;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .queue-drawer {
+    width: 100%;
+    max-width: 100vw;
+    height: 74vh;
+    padding-top: 0;
+    padding-bottom: var(--safe-bottom, 0px);
+    border-left: none;
+    border-top: 1px solid var(--color-popup-border, rgba(128, 128, 128, 0.16));
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.22);
+  }
+
+  .drawer-header {
+    padding: 14px 16px 10px;
+  }
+
+  .queue-item {
+    padding: 8px 8px;
+    .remove-btn,
+    .drag-grip {
+      opacity: 0.62;
+    }
+  }
+
+  .queue-fade-enter-from .queue-drawer,
+  .queue-fade-leave-to .queue-drawer {
+    transform: translateY(100%);
+  }
+}
 </style>

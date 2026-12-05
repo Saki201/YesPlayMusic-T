@@ -1,7 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口与桌面歌词窗口能力：本地与远程（127.0.0.1:27232 / 开发服务器）页面均可使用 IPC。除歌词窗口拖拽（start-dragging）外，窗口操作均经 Rust 侧 ipc_send 命令完成",
+  "description": "桌面主窗口与桌面歌词窗口能力：本地与远程（127.0.0.1:27232 / 开发服务器）页面均可使用 IPC。除歌词窗口拖拽（start-dragging）外，窗口操作均经 Rust 侧 ipc_send 命令完成",
+  "platforms": ["linux", "macOS", "windows"],
   "local": true,
   "remote": {
     "urls": [

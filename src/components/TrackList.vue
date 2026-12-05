@@ -445,7 +445,7 @@ export default {
       this.playThisList(trackID);
     },
     onRowPointerDown(e, index, track) {
-      if (!this.sortable || e.button !== 0) return;
+      if (!this.sortable || e.button !== 0 || e.pointerType === 'touch') return;
       if (e.target?.closest?.('a, button')) return;
       this.dragState.pending = true;
       this.dragState.active = false;

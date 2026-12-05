@@ -3,7 +3,7 @@
     <nav
       :class="{
         'has-custom-titlebar': enableLinuxTitlebar,
-        'has-win-controls': enableWin32Titlebar,
+        'has-win-controls': showWin32Controls,
       }"
       data-tauri-drag-region
       @dblclick="onNavDblClick"
@@ -20,10 +20,10 @@
         />
       </button-icon>
       <div class="navigation-buttons" data-tauri-drag-region>
-        <button-icon @click="go('back')"
+        <button-icon class="nav-back-btn" @click="go('back')"
           ><svg-icon icon-class="arrow-left"
         /></button-icon>
-        <button-icon @click="go('forward')"
+        <button-icon class="nav-forward-btn" @click="go('forward')"
           ><svg-icon icon-class="arrow-right"
         /></button-icon>
       </div>
@@ -143,7 +143,7 @@
           @click="showUserProfileMenu"
         />
         <!-- Win11 融合标题栏控制按钮：释放原 32px 顶栏高度，并上报最大化按钮矩形支持 Snap Layouts -->
-        <div v-if="enableWin32Titlebar" class="win-controls">
+        <div v-if="showWin32Controls" class="win-controls">
           <div
             class="win-btn minimize codicon codicon-chrome-minimize"
             title="最小化"
@@ -203,6 +203,7 @@ import {
   initFullscreenSync,
   toggleFullscreen as toggleAppFullscreen,
 } from '@/utils/fullscreen';
+import { mobileState, isAndroidEnv } from '@/utils/mobile';
 
 // import icons for win32 title bar
 // icons by https://github.com/microsoft/vscode-codicons
@@ -307,6 +308,12 @@ export default {
     isFullscreen() {
       return fullscreenState.active;
     },
+    isMobile() {
+      return mobileState.isMobile;
+    },
+    showWin32Controls() {
+      return this.enableWin32Titlebar && !this.isMobile && !isAndroidEnv();
+    },
     isLooseLoggedIn() {
       void this.data?.loginMode;
       return isLooseLoggedIn();
@@ -327,7 +334,7 @@ export default {
   },
   created() {
     initFullscreenSync();
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' && !isAndroidEnv()) {
       this.enableWin32Titlebar = true;
       ipcRenderer?.on('isMaximized', (_, value) => {
         this.isMaximized = value;
@@ -968,6 +975,80 @@ nav.has-win-controls .right-part {
 @media (max-width: 1336px) {
   .right-part {
     padding-right: 5vw;
+  }
+}
+
+html[data-mobile='true'] {
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: calc(var(--mobile-navbar-height, 54px) + var(--safe-top, 0px));
+    padding: var(--safe-top, 0px) 12px 0 8px;
+    box-sizing: border-box;
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-app-region: no-drag;
+  }
+
+  .fullscreen-button,
+  .navigation-links,
+  .nav-forward-btn,
+  .win-controls {
+    display: none !important;
+  }
+
+  .navigation-buttons {
+    padding-left: 0;
+    flex-shrink: 0;
+    .svg-icon {
+      height: 22px;
+      width: 22px;
+    }
+  }
+
+  .right-part {
+    flex: 1;
+    min-width: 0;
+    padding-right: 0;
+    gap: 8px;
+
+    .avatar {
+      height: 32px;
+      width: 32px;
+      margin-left: 2px;
+      flex-shrink: 0;
+    }
+  }
+
+  .search-box {
+    flex: 1;
+    min-width: 0;
+    justify-content: stretch;
+
+    .container {
+      width: 100%;
+      height: 36px;
+      border-radius: 10px;
+    }
+
+    .input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    input {
+      font-size: 14px;
+      width: 100%;
+    }
+
+    .search-suggest-panel {
+      position: fixed;
+      top: calc(var(--mobile-navbar-height, 54px) + var(--safe-top, 0px) + 6px);
+      left: 12px;
+      right: 12px;
+      width: auto;
+      max-height: 62vh;
+    }
   }
 }
 </style>

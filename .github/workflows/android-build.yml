@@ -1,0 +1,175 @@
+name: 构建 Android APK
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.24.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 准备 Rust 与 Android aarch64 编译目标
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android-aarch64
+
+      - name: 配置 Android SDK / NDK 与 Build-Tools
+        run: |
+          ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$ANDROID_HOME/ndk" ] || [ -z "$(ls -A "$ANDROID_HOME/ndk" 2>/dev/null)" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          fi
+          NDK_VER="$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -n 1)"
+          NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
+          BUILD_TOOLS_VER="$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VER" >> "$GITHUB_PATH"
+          echo "SDK=$ANDROID_HOME | NDK=$NDK_HOME | BuildTools=$BUILD_TOOLS_VER"
+
+      - name: 安装前端依赖
+        run: pnpm tauri:install
+
+      - name: 构建 Android 版前端静态资源
+        run: pnpm tauri:android:web-build
+
+      - name: 初始化 Android 工程、应用图标与原生媒体保活服务
+        run: |
+          pnpm tauri android init --ci
+          pnpm tauri icon public/img/icons/1024x1024.png
+          node scripts/patch-android-project.mjs
+
+      - name: 编译 Android arm64-v8a Release APK
+        env:
+          TAURI_ANDROID: '1'
+        run: pnpm tauri android build --apk --target aarch64
+
+      - name: 对齐并签名可安装 APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          RAW_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          if [ -z "$RAW_APK" ]; then
+            echo "未找到编译输出的 APK 文件"
+            exit 1
+          fi
+          echo "发现原始 APK: $RAW_APK"
+
+          mkdir -p android-dist
+          ALIGNED_APK="android-dist/aligned.apk"
+          FINAL_APK="android-dist/YesPlayMusic-T_${APP_VERSION}_android-arm64.apk"
+
+          zipalign -p -f -v 4 "$RAW_APK" "$ALIGNED_APK" >/dev/null
+
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "使用仓库配置的正式 Keystore 签名"
+            echo "$KEYSTORE_B64" | base64 --decode > android-dist/release.jks
+            SIGN_PASS="$KEYSTORE_PASS"
+            SIGN_KEY_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
+            SIGN_ALIAS="$KEY_ALIAS"
+            KS_FILE="android-dist/release.jks"
+          else
+            echo "未配置自定义 Keystore Secret，生成标准自签名证书（v1+v2+v3 可直接安装）"
+            KS_FILE="android-dist/selfsigned.jks"
+            SIGN_PASS="yesplaymusic-t-android"
+            SIGN_KEY_PASS="$SIGN_PASS"
+            SIGN_ALIAS="ypmt"
+            keytool -genkeypair -v \
+              -keystore "$KS_FILE" \
+              -storepass "$SIGN_PASS" \
+              -keypass "$SIGN_KEY_PASS" \
+              -alias "$SIGN_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=YesPlayMusic-T, OU=Mobile, O=YesPlayMusic-T, L=Shanghai, S=Shanghai, C=CN"
+          fi
+
+          apksigner sign \
+            --ks "$KS_FILE" \
+            --ks-pass "pass:$SIGN_PASS" \
+            --ks-key-alias "$SIGN_ALIAS" \
+            --key-pass "pass:$SIGN_KEY_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$FINAL_APK" \
+            "$ALIGNED_APK"
+
+          apksigner verify --print-certs "$FINAL_APK"
+          rm -f "$ALIGNED_APK" "$KS_FILE" "${FINAL_APK}.idsig"
+          ls -lh "$FINAL_APK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YesPlayMusic-T-android-arm64-apk
+          path: android-dist/*.apk
+          if-no-files-found: error
+
+  publish-android:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-android
+    runs-on: ubuntu-latest
+    concurrency:
+      group: android-release-${{ github.ref }}
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YesPlayMusic-T-android-arm64-apk
+          path: apks
+
+      - name: 将 Android APK 上传到 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if assets=$(gh release view "$RELEASE_TAG" --json assets 2>/dev/null); then
+            for apk in apks/*.apk; do
+              if ! jq -e --arg name "${apk##*/}" \
+                'any(.assets[]?; .name == $name and .state == "uploaded" and .size > 0)' \
+                <<< "$assets" >/dev/null; then
+                gh release upload "$RELEASE_TAG" "$apk" --clobber
+              fi
+            done
+          else
+            gh release create "$RELEASE_TAG" apks/*.apk --verify-tag --draft --generate-notes
+          fi

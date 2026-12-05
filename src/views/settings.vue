@@ -72,7 +72,7 @@
           </div>
         </div>
 
-        <div v-if="isTauri" class="item">
+        <div v-if="isDesktopTauri" class="item">
           <div class="left">
             <div class="title">窗口背景材质（Windows 11）</div>
             <div class="description">
@@ -188,7 +188,7 @@
           </div>
         </div>
 
-        <div v-if="isElectron" class="item">
+        <div v-if="isDesktopElectron" class="item">
           <div class="left">
             <div class="title">{{ $t('settings.trayIcon.text') }}</div>
           </div>
@@ -201,7 +201,7 @@
           </div>
         </div>
 
-        <div v-if="isTauri" class="item">
+        <div v-if="isDesktopTauri" class="item">
           <div class="left">
             <div class="title">任务栏图标显示播放进度条</div>
             <div class="description">
@@ -236,7 +236,7 @@
           </div>
         </div>
 
-        <div v-if="isTauri" class="item">
+        <div v-if="isDesktopTauri" class="item">
           <div class="left">
             <div class="title">开机自启动</div>
             <div class="description">Windows 登录时自动启动 YesPlayMusic-T</div>
@@ -254,7 +254,7 @@
           </div>
         </div>
 
-        <div v-if="isElectron && !isMac" class="item">
+        <div v-if="isDesktopElectron && !isMac" class="item">
           <div class="left">
             <div class="title">{{ $t('settings.closeAppOption.text') }}</div>
           </div>
@@ -453,7 +453,7 @@
           </div>
         </div>
 
-        <div v-if="isElectron" class="item">
+        <div v-if="isDesktopElectron" class="item">
           <div class="left">
             <div class="title">{{ $t('settings.deviceSelector') }}</div>
           </div>
@@ -713,7 +713,7 @@
           </div>
         </div>
 
-        <div v-if="isTauri">
+        <div v-if="isDesktopTauri">
           <h3>桌面歌词（Windows 悬浮窗）</h3>
           <div class="item">
             <div class="left">
@@ -926,7 +926,9 @@
                 $t('settings.unm.audioSource.title')
               }}</div>
               <div class="description">
-                当前内置音源：<code>ytdl, bilibili, pyncm, kugou</code
+                当前内置音源：<code>{{
+                  isAndroid ? 'bilibili, kugou' : 'ytdl, bilibili, pyncm, kugou'
+                }}</code
                 >，留空使用默认顺序。
               </div>
             </div>
@@ -1000,7 +1002,7 @@
             </div>
           </div>
 
-          <div class="item">
+          <div v-if="!isAndroid" class="item">
             <div class="left">
               <div class="title">{{ $t('settings.unm.ytdl') }}</div>
             </div>
@@ -1102,7 +1104,7 @@
         v-show="activeSection === 'integrations'"
         class="settings-section"
       >
-        <div v-if="isElectron">
+        <div v-if="isDesktopElectron">
           <h3>快捷键</h3>
           <div class="item">
             <div class="left">
@@ -1208,7 +1210,7 @@
           </div>
         </div>
 
-        <div v-if="isElectron" class="item">
+        <div v-if="isDesktopElectron" class="item">
           <div class="left">
             <div class="title">
               {{ $t('settings.enableDiscordRichPresence') }}
@@ -1297,7 +1299,12 @@
               </div>
             </div>
             <div class="right osd-btn-group">
-              <button @click="addLocalMusicDir">添加文件夹</button>
+              <button v-if="isAndroid" @click="requestAudioPermission">
+                授权音频权限
+              </button>
+              <button @click="addLocalMusicDir">
+                {{ isAndroid ? '添加手机音乐目录' : '添加文件夹' }}
+              </button>
               <button
                 v-if="localMusic.dirs.length"
                 :disabled="localMusic.loading"
@@ -1344,6 +1351,7 @@ import {
 } from '@/utils/common';
 import { countDBSize, clearDB } from '@/utils/db';
 import { EQ_BANDS, EQ_PRESETS } from '@/utils/audioEngine';
+import { isAndroidEnv, requestAndroidAudioPermission } from '@/utils/mobile';
 import pkg from '../../package.json';
 
 const electron =
@@ -1424,17 +1432,29 @@ export default {
       return [
         { id: 'general', label: '常规与外观' },
         { id: 'playback', label: '播放与音效' },
-        { id: 'lyrics', label: '歌词与桌面歌词' },
+        { id: 'lyrics', label: this.isAndroid ? '歌词' : '歌词与桌面歌词' },
         { id: 'network', label: '解灰与网络' },
-        { id: 'integrations', label: '快捷键与集成' },
+        {
+          id: 'integrations',
+          label: this.isAndroid ? '第三方集成' : '快捷键与集成',
+        },
         { id: 'storage', label: '缓存与本地音乐' },
       ];
+    },
+    isAndroid() {
+      return isAndroidEnv();
     },
     isElectron() {
       return process.env.IS_ELECTRON;
     },
+    isDesktopElectron() {
+      return Boolean(this.isElectron) && !this.isAndroid;
+    },
     isTauri() {
       return process.env.IS_TAURI === true;
+    },
+    isDesktopTauri() {
+      return this.isTauri && !this.isAndroid;
     },
     isMac() {
       return /macintosh|mac os x/i.test(navigator.userAgent);
@@ -2048,12 +2068,18 @@ export default {
       this.customFontMode = Boolean(savedFont && !isPreset);
       this.customFontInput = savedFont.replace(/^['"]|['"]$/g, '');
       this.countDBSize();
-      if (process.env.IS_ELECTRON) this.getAllOutputDevices();
+      if (this.isDesktopElectron) this.getAllOutputDevices();
       if (this.isTauri) {
-        this.loadAutostart();
-        this.loadOsdState();
+        if (!this.isAndroid) {
+          this.loadAutostart();
+          this.loadOsdState();
+        }
         this.loadLocalMusicInfo();
       }
+    },
+    requestAudioPermission() {
+      requestAndroidAudioPermission();
+      this.showToast('已发起 Android 音频权限申请');
     },
     loadAutostart() {
       ipcRenderer

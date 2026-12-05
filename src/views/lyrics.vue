@@ -1,11 +1,14 @@
 <template>
   <div
     class="lyrics-page"
-    :class="{
-      'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
-      'no-layout-transition': !layoutTransitionEnabled,
-      'has-lyrics-bg': settings.lyricsBackground !== false,
-    }"
+    :class="[
+      {
+        'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
+        'no-layout-transition': !layoutTransitionEnabled,
+        'has-lyrics-bg': settings.lyricsBackground !== false,
+      },
+      isMobile ? `mobile-tab-${mobileTab}` : '',
+    ]"
     :data-theme="theme"
   >
     <div
@@ -59,6 +62,46 @@
       :style="{ background }"
     ></div>
 
+    <header v-if="isMobile" class="mobile-lyrics-header">
+      <button
+        class="mobile-header-btn"
+        aria-label="收起播放页"
+        @click="toggleLyrics"
+      >
+        <svg-icon icon-class="arrow-down" />
+      </button>
+      <div class="mobile-tab-switcher" role="tablist">
+        <button
+          role="tab"
+          :class="{ active: mobileTab === 'cover' }"
+          @click="setMobileTab('cover')"
+        >
+          封面
+        </button>
+        <button
+          role="tab"
+          :class="{ active: mobileTab === 'lyrics' }"
+          @click="setMobileTab('lyrics')"
+        >
+          歌词
+        </button>
+        <button
+          role="tab"
+          :class="{ active: mobileTab === 'comments' }"
+          @click="setMobileTab('comments')"
+        >
+          评论
+        </button>
+      </div>
+      <button
+        class="mobile-header-btn"
+        aria-label="播放队列"
+        @click="$store.commit('toggleQueueDrawer')"
+      >
+        <svg-icon icon-class="list" />
+      </button>
+    </header>
+
     <div class="left-side">
       <div>
         <div v-if="settings.showLyricsTime" class="date">
@@ -70,6 +113,7 @@
             :style="
               thumbImageUrl ? { backgroundImage: `url(${thumbImageUrl})` } : {}
             "
+            @click="isMobile && setMobileTab('lyrics')"
           >
             <img
               v-if="imageUrl"
@@ -258,6 +302,7 @@
               }}</span>
             </button-icon>
             <button-icon
+              class="desktop-comment-btn"
               :title="rightPanel === 'comments' ? '切换到歌词' : '切换到评论'"
               :class="{ active: rightPanel === 'comments' }"
               @click="toggleComments"
@@ -393,6 +438,12 @@
           </ContextMenu>
         </div>
       </transition>
+      <div
+        v-if="isMobile && rightPanel === 'lyrics' && !lyricLoading && noLyric"
+        class="mobile-no-lyric"
+      >
+        暂无歌词 · 纯音乐请欣赏
+      </div>
       <transition name="back-pill-fade">
         <button
           v-show="
@@ -502,13 +553,45 @@
           </div>
         </div>
       </transition>
+      <div
+        v-if="isMobile && mobileTab === 'lyrics'"
+        class="mobile-lyrics-footer"
+      >
+        <div class="mobile-mini-meta" @click="setMobileTab('cover')">
+          <div class="mini-title">{{ currentTrack.name }}</div>
+          <div class="mini-artist">{{ artist.name }}</div>
+        </div>
+        <div class="mobile-mini-actions">
+          <button-icon
+            v-if="
+              isShowLyricTypeSwitch &&
+              $store.state.settings.showLyricsTranslation
+            "
+            @click="switchLyricType"
+          >
+            <span class="lyric-switch-icon">{{
+              lyricType === 'translation' ? '译' : '音'
+            }}</span>
+          </button-icon>
+          <button-icon v-show="!player.isPersonalFM" @click="playPrevTrack">
+            <svg-icon icon-class="previous" />
+          </button-icon>
+          <button-icon class="mini-play-btn" @click="playOrPause">
+            <svg-icon :icon-class="player.playing ? 'pause' : 'play'" />
+          </button-icon>
+          <button-icon @click="playNextTrack">
+            <svg-icon icon-class="next" />
+          </button-icon>
+        </div>
+      </div>
     </div>
-    <div class="close-button" @click="toggleLyrics">
+    <div v-if="!isMobile" class="close-button" @click="toggleLyrics">
       <button>
         <svg-icon icon-class="arrow-down" />
       </button>
     </div>
     <div
+      v-if="!isMobile"
       class="close-button"
       style="left: 24px"
       @click.stop="fullscreen"
@@ -555,6 +638,7 @@ const Vibrant = VibrantModule.default || VibrantModule;
 import Color from 'color';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
+import { mobileState } from '@/utils/mobile';
 import locale from '@/locale';
 
 const USER_SCROLL_RESUME_MS = 4500;
@@ -593,6 +677,7 @@ export default {
       rightClickLyric: null,
       // 右侧面板：歌词 / 评论
       rightPanel: 'lyrics',
+      mobileTab: 'cover',
       comments: [],
       commentTotal: 0,
       commentPageNo: 1,
@@ -649,6 +734,9 @@ export default {
     },
     isFullscreen() {
       return fullscreenState.active;
+    },
+    isMobile() {
+      return mobileState.isMobile;
     },
     lyricWithTranslation() {
       const lyricFiltered = this.lyric.filter(({ content }) =>
@@ -793,6 +881,10 @@ export default {
     showLyrics(show) {
       this.clearUserScrollPause();
       if (show) {
+        if (this.isMobile) {
+          this.mobileTab = 'cover';
+          this.rightPanel = 'lyrics';
+        }
         this.lockLayoutTransitionDuringOpen();
         this.initDate();
         // 先轻量同步一次高亮行，把 Vibrant 取色与 33ms 轮询推迟到 260ms 展开动画完成后启动，
@@ -946,6 +1038,26 @@ export default {
       this.$store.commit('changeMusicQuality', value);
       this.player.switchQuality(null);
       this.$store.dispatch('showToast', `已切换至 ${opt?.label ?? value}`);
+    },
+    setMobileTab(tab) {
+      this.mobileTab = tab;
+      if (tab === 'comments') {
+        this.rightPanel = 'comments';
+        this.clearUserScrollPause();
+        if (!this.comments.length && !this.commentsLoading) {
+          this.loadComments();
+        }
+      } else if (tab === 'lyrics') {
+        this.rightPanel = 'lyrics';
+        this.clearUserScrollPause();
+        this.$nextTick(() => {
+          requestAnimationFrame(() => {
+            this.syncHighlightAndScroll('auto');
+          });
+        });
+      } else {
+        this.rightPanel = 'lyrics';
+      }
     },
     toggleComments() {
       this.rightPanel = this.rightPanel === 'comments' ? 'lyrics' : 'comments';
@@ -2210,6 +2322,326 @@ export default {
 @keyframes lyrics-cover-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+.mobile-lyrics-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 320;
+  height: calc(52px + var(--safe-top, 0px));
+  padding: var(--safe-top, 0px) 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+
+  .mobile-header-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--color-text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.78;
+    cursor: pointer;
+
+    .svg-icon {
+      width: 20px;
+      height: 20px;
+    }
+
+    &:active {
+      opacity: 1;
+      background: var(--color-secondary-bg-for-transparent);
+    }
+  }
+
+  .mobile-tab-switcher {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--color-secondary-bg-for-transparent);
+    gap: 2px;
+
+    button {
+      border: none;
+      background: transparent;
+      color: var(--color-text);
+      opacity: 0.65;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 999px;
+      transition:
+        background 0.16s,
+        opacity 0.16s;
+
+      &.active {
+        opacity: 1;
+        background: rgba(255, 255, 255, 0.22);
+        color: var(--color-text);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      }
+    }
+  }
+}
+
+.mobile-no-lyric {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.56;
+  color: var(--color-text);
+}
+
+.mobile-lyrics-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px calc(12px + var(--safe-bottom, 0px));
+  border-top: 1px solid rgba(128, 128, 128, 0.14);
+  background: rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(16px);
+
+  .mobile-mini-meta {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+
+    .mini-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--color-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mini-artist {
+      font-size: 12px;
+      opacity: 0.62;
+      color: var(--color-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+  }
+
+  .mobile-mini-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+
+    .svg-icon {
+      width: 18px;
+      height: 18px;
+      color: var(--color-text);
+    }
+
+    .mini-play-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--color-secondary-bg-for-transparent);
+      .svg-icon {
+        width: 20px;
+        height: 20px;
+      }
+    }
+  }
+}
+
+html[data-mobile='true'] {
+  .lyrics-page {
+    flex-direction: column;
+    inset: 0;
+  }
+
+  .lyrics-page.no-lyric .left-side {
+    transform: none !important;
+    margin-right: 0 !important;
+  }
+
+  .lyrics-page.mobile-tab-cover {
+    .left-side {
+      display: flex !important;
+      flex: 1;
+      width: 100%;
+      margin: 0;
+      padding: calc(56px + var(--safe-top, 0px)) 24px
+        calc(24px + var(--safe-bottom, 0px));
+      justify-content: center;
+      align-items: center;
+      box-sizing: border-box;
+      overflow-y: auto;
+
+      > div {
+        width: 100%;
+        max-width: 360px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
+      .date {
+        display: none;
+      }
+
+      .cover {
+        .cover-container,
+        img,
+        .shadow {
+          width: min(74vw, 310px);
+          height: min(74vw, 310px);
+        }
+      }
+
+      .controls {
+        width: 100%;
+        max-width: 100%;
+        margin-top: 24px;
+
+        .top-part {
+          align-items: center;
+          gap: 8px;
+
+          .track-info {
+            flex: 1;
+            min-width: 0;
+          }
+
+          .top-right .volume-control {
+            display: none;
+          }
+        }
+
+        .title {
+          font-size: 20px;
+        }
+
+        .subtitle {
+          font-size: 14px;
+        }
+
+        .progress-bar {
+          margin-top: 20px;
+          span {
+            font-size: 12px;
+          }
+        }
+
+        .media-controls {
+          justify-content: space-between;
+          margin-top: 20px;
+
+          .desktop-comment-btn {
+            display: none !important;
+          }
+
+          .middle {
+            padding: 0;
+            gap: 8px;
+
+            button#play {
+              width: 56px;
+              height: 56px;
+              border-radius: 50%;
+              background: var(--color-secondary-bg-for-transparent);
+              .svg-icon {
+                height: 26px;
+                width: 26px;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    .right-side {
+      display: none !important;
+    }
+  }
+
+  .lyrics-page.mobile-tab-lyrics,
+  .lyrics-page.mobile-tab-comments {
+    .left-side {
+      display: none !important;
+    }
+
+    .right-side {
+      display: flex !important;
+      flex-direction: column;
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      margin: 0;
+      padding-top: calc(52px + var(--safe-top, 0px));
+      box-sizing: border-box;
+
+      .lyrics-container {
+        padding: 0 20px;
+        max-width: 100%;
+        width: 100%;
+        flex: 1;
+        min-height: 0;
+        box-sizing: border-box;
+        font-size: 21px !important;
+
+        .line {
+          padding: 10px 12px;
+          text-align: center;
+
+          .content {
+            transform-origin: center center;
+          }
+        }
+
+        .line:first-child {
+          margin-top: 32vh;
+        }
+
+        .line:last-child {
+          margin-bottom: 32vh;
+        }
+      }
+
+      .back-to-current-btn {
+        right: 16px;
+        bottom: calc(82px + var(--safe-bottom, 0px));
+      }
+
+      .comments-container {
+        height: 100%;
+        flex: 1;
+        min-height: 0;
+        padding: 0;
+        max-width: 100%;
+        width: 100%;
+
+        .comments-head {
+          padding: 12px 16px 8px;
+          font-size: 20px;
+        }
+
+        .comment-input-bar {
+          padding: 10px 14px calc(12px + var(--safe-bottom, 0px));
+        }
+      }
+    }
   }
 }
 </style>

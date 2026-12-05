@@ -50,12 +50,16 @@
               <svg-icon icon-class="arrow-up" />
             </div>
           </div>
-          <div class="track-info" :title="audioSource">
+          <div
+            class="track-info"
+            :title="audioSource"
+            @click="handleTrackInfoClick"
+          >
             <div class="title-row">
               <div
                 :class="['name', { 'has-list': hasList() }]"
                 :title="trackFullTitle"
-                @click="hasList() && goToList()"
+                @click="handleTitleClick"
               >
                 {{ currentTrack.name
                 }}<span v-if="trackSubTitle" class="sub-title"
@@ -134,12 +138,14 @@
         <div class="container" @click.stop>
           <button-icon
             v-show="!player.isPersonalFM"
+            class="prev-btn"
             :title="$t('player.previous')"
             @click="playPrevTrack"
             ><svg-icon icon-class="previous"
           /></button-icon>
           <button-icon
             v-show="player.isPersonalFM"
+            class="fm-trash-btn"
             title="不喜欢"
             @click="moveToFMTrash"
             ><svg-icon icon-class="thumbs-down"
@@ -151,7 +157,10 @@
           >
             <svg-icon :icon-class="player.playing ? 'pause' : 'play'"
           /></button-icon>
-          <button-icon :title="$t('player.next')" @click="playNextTrack"
+          <button-icon
+            class="next-btn"
+            :title="$t('player.next')"
+            @click="playNextTrack"
             ><svg-icon icon-class="next"
           /></button-icon>
         </div>
@@ -177,6 +186,7 @@
             }}</span>
           </button>
           <button-icon
+            class="queue-btn"
             :title="$t('player.nextUp')"
             :class="{
               active: showQueueDrawer || $route.name === 'next',
@@ -186,6 +196,7 @@
             ><svg-icon icon-class="list"
           /></button-icon>
           <button-icon
+            class="repeat-btn"
             :class="{
               active: player.repeatMode !== 'off',
               disabled: player.isPersonalFM,
@@ -207,6 +218,7 @@
             />
           </button-icon>
           <button-icon
+            class="shuffle-btn"
             :class="{ active: player.shuffle, disabled: player.isPersonalFM }"
             :title="$t('player.shuffle')"
             @click="switchShuffle"
@@ -214,6 +226,7 @@
           /></button-icon>
           <button-icon
             v-if="settings.enableReversedMode"
+            class="reversed-btn"
             :class="{ active: player.reversed, disabled: player.isPersonalFM }"
             :title="$t('player.reversed')"
             @click="switchReversed"
@@ -248,6 +261,7 @@
 
           <button-icon
             v-if="isDesktopApp"
+            class="desktop-lyric-btn"
             :class="{ active: desktopLyricOn }"
             :title="desktopLyricOn ? '关闭桌面歌词' : '开启桌面歌词'"
             @click="toggleDesktopLyric"
@@ -317,6 +331,7 @@ import {
   getTrackAvailableQualities,
   isAutoQualitySetting,
 } from '@/utils/audioFormat';
+import { mobileState, isAndroidEnv } from '@/utils/mobile';
 
 export default {
   name: 'Player',
@@ -462,7 +477,13 @@ export default {
       return this.player.audioSourceBadge?.detail || '';
     },
     isDesktopApp() {
-      return process.env.IS_ELECTRON === true || process.env.IS_TAURI === true;
+      return (
+        (process.env.IS_ELECTRON === true || process.env.IS_TAURI === true) &&
+        !isAndroidEnv()
+      );
+    },
+    isMobile() {
+      return mobileState.isMobile;
     },
   },
   mounted() {
@@ -537,11 +558,28 @@ export default {
       this.$store.commit('toggleQueueDrawer');
     },
     handleCoverClick() {
+      if (this.isMobile) {
+        this.toggleLyrics();
+        return;
+      }
       if (!this.player.currentTrack?.al?.id) {
         this.toggleLyrics();
         return;
       }
       this.goToAlbum();
+    },
+    handleTrackInfoClick() {
+      if (this.isMobile) {
+        this.toggleLyrics();
+      }
+    },
+    handleTitleClick(e) {
+      if (this.isMobile) {
+        e?.stopPropagation?.();
+        this.toggleLyrics();
+        return;
+      }
+      if (this.hasList()) this.goToList();
     },
     openQualityMenu(e) {
       if (this.isLocalSource) return;
@@ -1058,6 +1096,135 @@ export default {
   }
   50% {
     opacity: 1;
+  }
+}
+
+html[data-mobile='true'] {
+  .player {
+    bottom: calc(
+      var(--mobile-tabbar-height, 58px) + var(--safe-bottom, 0px) + 6px
+    );
+    left: 10px;
+    right: 10px;
+    height: var(--mobile-player-height, 58px);
+    border-radius: 14px;
+    border: 1px solid rgba(128, 128, 128, 0.16);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+    backdrop-filter: saturate(180%) blur(24px);
+    overflow: hidden;
+  }
+
+  .progress-bar {
+    top: auto;
+    bottom: 0;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    pointer-events: none;
+    opacity: 0.85;
+    :deep(.vue-slider-dot) {
+      display: none !important;
+    }
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px 0 10px;
+    gap: 2px;
+  }
+
+  .playing {
+    flex: 1;
+    min-width: 0;
+    .blank {
+      display: none;
+    }
+    .container {
+      width: 100%;
+      .cover-wrap {
+        height: 42px;
+        width: 42px;
+        border-radius: 8px;
+        img,
+        .cover-fallback {
+          height: 42px;
+          width: 42px;
+        }
+        .cover-hover-hint {
+          display: none;
+        }
+      }
+      .track-info {
+        margin-left: 10px;
+        flex: 1;
+        min-width: 0;
+        .name {
+          font-size: 14px;
+        }
+        .artist {
+          font-size: 12px;
+        }
+        .time-display,
+        .quality-pill {
+          display: none;
+        }
+      }
+      .like-button {
+        display: none;
+      }
+    }
+  }
+
+  .middle-control-buttons {
+    flex-shrink: 0;
+    .blank {
+      display: none;
+    }
+    .container {
+      padding: 0;
+      .prev-btn,
+      .fm-trash-btn {
+        display: none !important;
+      }
+      .button-icon {
+        margin: 0 2px;
+      }
+      .play {
+        width: 38px;
+        height: 38px;
+        .svg-icon {
+          width: 20px;
+          height: 20px;
+        }
+      }
+      .next-btn .svg-icon {
+        width: 18px;
+        height: 18px;
+      }
+    }
+  }
+
+  .right-control-buttons {
+    flex-shrink: 0;
+    .blank {
+      display: none;
+    }
+    .container {
+      .sleep-pill,
+      .repeat-btn,
+      .shuffle-btn,
+      .reversed-btn,
+      .volume-control,
+      .desktop-lyric-btn,
+      .lyrics-button {
+        display: none !important;
+      }
+      .queue-btn {
+        margin: 0 2px;
+      }
+    }
   }
 }
 </style>

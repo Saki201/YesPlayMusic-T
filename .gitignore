@@ -32,6 +32,8 @@ NeteaseCloudMusicApi-master.zip
 
 # Tauri / Rust build output
 src-tauri/target/
+src-tauri/gen/android/
+/android-dist/
 
 # Local package/tool caches
 .pnpm-store/

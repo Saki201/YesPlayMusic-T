@@ -1,0 +1,201 @@
+import { reactive } from 'vue';
+
+export function isAndroidEnv() {
+  if (process.env.IS_ANDROID === true) return true;
+  if (typeof window === 'undefined') return false;
+  if (window.__YPM_ANDROID__) return true;
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+export const mobileState = reactive({
+  isAndroid: isAndroidEnv(),
+  isMobile: false,
+});
+
+let bridgeInitialized = false;
+let duckRestoreVolume = null;
+let lastAndroidSyncKey = '';
+
+function updateViewportMode() {
+  if (typeof window === 'undefined') return;
+  const android = isAndroidEnv();
+  const narrow = window.innerWidth <= 767;
+  const isMobile = android || narrow;
+  mobileState.isAndroid = android;
+  mobileState.isMobile = isMobile;
+  const root = document.documentElement;
+  if (root) {
+    root.setAttribute('data-mobile', isMobile ? 'true' : 'false');
+    root.setAttribute('data-android', android ? 'true' : 'false');
+  }
+}
+
+function resolveAndroidCoverUrl(track) {
+  const raw =
+    track?.al?.picUrl || track?.album?.picUrl || track?.al?.pic_str || '';
+  if (!raw) return '';
+  const str = String(raw);
+  if (str.startsWith('/')) {
+    return `${window.location.origin}${str}`;
+  }
+  const base = str.split('?')[0].replace(/^http:/, 'https:');
+  return `${base}?param=512y512`;
+}
+
+export function syncAndroidStatusBar(isDark) {
+  try {
+    window.__YPM_ANDROID__?.setStatusBarStyle?.(Boolean(isDark));
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+export function requestAndroidAudioPermission() {
+  try {
+    window.__YPM_ANDROID__?.requestAudioPermission?.();
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+export function syncAndroidPlayback(track, progressSec, playing) {
+  const bridge = typeof window !== 'undefined' ? window.__YPM_ANDROID__ : null;
+  if (!bridge?.updatePlayback || !track || !track.name) return;
+
+  const title = String(track.name || 'YesPlayMusic-T');
+  const artist = (track.ar || track.artists || [])
+    .map(a => a?.name)
+    .filter(Boolean)
+    .join(' / ');
+  const album = String(track.al?.name || track.album?.name || '');
+  const coverUrl = resolveAndroidCoverUrl(track);
+  const posMs = Math.max(0, Math.round((Number(progressSec) || 0) * 1000));
+  const durMs = Math.max(
+    0,
+    Math.round(Number(track.dt || track.duration || 0))
+  );
+  const isPlaying = playing === true;
+
+  // 节流：相同曲目与播放态且进度变化 < 1s 时不重复发 Intent 唤醒 Service
+  const bucket = Math.floor(posMs / 1000);
+  const key = `${track.id ?? ''}|${isPlaying ? 1 : 0}|${coverUrl}|${bucket}`;
+  if (key === lastAndroidSyncKey) return;
+  lastAndroidSyncKey = key;
+
+  try {
+    bridge.updatePlayback(
+      title,
+      artist,
+      album,
+      coverUrl,
+      isPlaying,
+      posMs,
+      durMs
+    );
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+export function initMobileBridge(store, router) {
+  if (typeof window === 'undefined') return;
+  updateViewportMode();
+  if (bridgeInitialized) return;
+  bridgeInitialized = true;
+
+  window.addEventListener('resize', updateViewportMode, { passive: true });
+  window.addEventListener('orientationchange', updateViewportMode, {
+    passive: true,
+  });
+
+  // 接收 Android MediaSession / 通知栏按钮 / 蓝牙耳机 / AudioFocus / 拔耳机指令
+  window.__YPM_ANDROID_CMD__ = (cmd, arg) => {
+    const player = store?.state?.player;
+    if (!player) return;
+    switch (cmd) {
+      case 'play':
+        if (!player.playing) player.play();
+        break;
+      case 'pause':
+        if (player.playing) player.pause();
+        break;
+      case 'toggle':
+        player.playOrPause();
+        break;
+      case 'next':
+        if (player.isPersonalFM) player.playNextFMTrack();
+        else player.playNextTrack();
+        break;
+      case 'prev':
+        player.playPrevTrack();
+        break;
+      case 'seek': {
+        const sec = Number(arg);
+        if (Number.isFinite(sec) && sec >= 0) {
+          player.seek(sec);
+        }
+        break;
+      }
+      case 'duck':
+        if (duckRestoreVolume === null) {
+          duckRestoreVolume = player.volume;
+          player.volume = Math.max(
+            0.08,
+            Number((player.volume * 0.28).toFixed(2))
+          );
+        }
+        break;
+      case 'unduck':
+        if (duckRestoreVolume !== null) {
+          player.volume = duckRestoreVolume;
+          duckRestoreVolume = null;
+        }
+        break;
+      default:
+        break;
+    }
+  };
+
+  // Android 返回手势/物理返回键：按实际视觉 z-index 从顶到底依次关闭弹层 -> 返回上一页 -> 首页退到后台保活播放
+  window.__YPM_ANDROID_BACK__ = () => {
+    const modals = store?.state?.modals;
+    if (modals?.addTrackToPlaylistModal?.show) {
+      store.commit('updateModal', {
+        modalName: 'addTrackToPlaylistModal',
+        key: 'show',
+        value: false,
+      });
+      return true;
+    }
+    if (modals?.newPlaylistModal?.show) {
+      store.commit('updateModal', {
+        modalName: 'newPlaylistModal',
+        key: 'show',
+        value: false,
+      });
+      return true;
+    }
+    if (store?.state?.showQueueDrawer) {
+      store.commit('setShowQueueDrawer', false);
+      return true;
+    }
+    if (store?.state?.showLyrics) {
+      store.commit('toggleLyrics');
+      return true;
+    }
+    const routeName = router?.currentRoute?.value?.name;
+    if (routeName && !['home', 'explore', 'library'].includes(routeName)) {
+      if (window.history.length > 1) {
+        router.back();
+      } else {
+        router.push('/');
+      }
+      return true;
+    }
+    if (routeName && routeName !== 'home') {
+      router.push('/');
+      return true;
+    }
+    return false;
+  };
+}

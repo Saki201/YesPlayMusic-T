@@ -17,7 +17,11 @@
     "tauri:build": "tauri build",
     "tauri:portable": "node scripts/build-portable.mjs",
     "tauri:web-serve": "cross-env TAURI_BUILD=1 vite",
-    "tauri:web-build": "cross-env TAURI_BUILD=1 vite build"
+    "tauri:web-build": "cross-env TAURI_BUILD=1 vite build",
+    "tauri:android:init": "tauri android init --ci && node scripts/patch-android-project.mjs",
+    "tauri:android:patch": "node scripts/patch-android-project.mjs",
+    "tauri:android:web-build": "cross-env TAURI_ANDROID=1 TAURI_BUILD=1 vite build",
+    "tauri:android:build": "cross-env TAURI_ANDROID=1 TAURI_BUILD=1 tauri android build --apk --target aarch64"
   },
   "engines": {
     "node": ">=18"
