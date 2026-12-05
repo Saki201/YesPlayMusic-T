@@ -10,23 +10,78 @@ export function isAndroidEnv() {
 export const mobileState = reactive({
   isAndroid: isAndroidEnv(),
   isMobile: false,
+  searchOpen: false,
+  safeTop: 0,
+  safeBottom: 0,
+  closeTopOverlay: null,
 });
 
 let bridgeInitialized = false;
 let duckRestoreVolume = null;
 let lastAndroidSyncKey = '';
 
+export function applySafeInsets(topDp, bottomDp) {
+  if (typeof document === 'undefined') return;
+  const top = Math.max(0, Math.min(96, Math.round(Number(topDp) || 0)));
+  const bottom = Math.max(0, Math.min(96, Math.round(Number(bottomDp) || 0)));
+  mobileState.safeTop = top;
+  mobileState.safeBottom = bottom;
+  const root = document.documentElement;
+  if (!root) return;
+  if (top > 0) {
+    root.style.setProperty('--safe-top', `${top}px`);
+  }
+  if (bottom > 0) {
+    root.style.setProperty('--safe-bottom', `${bottom}px`);
+  }
+}
+
+function hydrateAndroidSafeInsets() {
+  try {
+    const raw = window.__YPM_ANDROID__?.getSafeInsets?.();
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      applySafeInsets(parsed.top, parsed.bottom);
+    }
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+export function triggerHaptic(kind = 'light') {
+  try {
+    if (window.__YPM_ANDROID__?.haptic) {
+      window.__YPM_ANDROID__.haptic(kind);
+    }
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+export function openMobileSearch() {
+  mobileState.searchOpen = true;
+}
+
+export function closeMobileSearch() {
+  mobileState.searchOpen = false;
+}
+
 function updateViewportMode() {
   if (typeof window === 'undefined') return;
   const android = isAndroidEnv();
+  const isDesktopTauri = process.env.IS_TAURI === true && !android;
   const narrow = window.innerWidth <= 767;
-  const isMobile = android || narrow;
+  const isMobile = android || (!isDesktopTauri && narrow);
   mobileState.isAndroid = android;
   mobileState.isMobile = isMobile;
   const root = document.documentElement;
   if (root) {
     root.setAttribute('data-mobile', isMobile ? 'true' : 'false');
     root.setAttribute('data-android', android ? 'true' : 'false');
+  }
+  if (android) {
+    hydrateAndroidSafeInsets();
   }
 }
 
@@ -99,6 +154,9 @@ export function syncAndroidPlayback(track, progressSec, playing) {
 
 export function initMobileBridge(store, router) {
   if (typeof window === 'undefined') return;
+  window.__YPM_APPLY_INSETS__ = (topDp, bottomDp) => {
+    applySafeInsets(topDp, bottomDp);
+  };
   updateViewportMode();
   if (bridgeInitialized) return;
   bridgeInitialized = true;
@@ -156,8 +214,15 @@ export function initMobileBridge(store, router) {
     }
   };
 
-  // Android 返回手势/物理返回键：按实际视觉 z-index 从顶到底依次关闭弹层 -> 返回上一页 -> 首页退到后台保活播放
+  // Android 返回手势/物理返回键：按视觉层级关闭搜索/弹窗/队列/全屏播放页 -> 返回上一页 -> 首页退后台保活
   window.__YPM_ANDROID_BACK__ = () => {
+    if (typeof mobileState.closeTopOverlay === 'function') {
+      if (mobileState.closeTopOverlay() === true) return true;
+    }
+    if (mobileState.searchOpen) {
+      mobileState.searchOpen = false;
+      return true;
+    }
     const modals = store?.state?.modals;
     if (modals?.addTrackToPlaylistModal?.show) {
       store.commit('updateModal', {

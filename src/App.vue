@@ -19,7 +19,9 @@
       <div class="app-bg-veil"></div>
     </div>
     <Scrollbar v-show="!showLyrics && !isMobile" ref="scrollbar" />
-    <Navbar v-show="showNavbar" ref="navbar" />
+    <Navbar v-if="!isMobile" v-show="showNavbar" ref="navbar" />
+    <MobileTopBar v-if="isMobile" v-show="showNavbar" />
+    <MobileSearchOverlay v-if="isMobile" />
     <main
       ref="main"
       class="main-stage"
@@ -33,7 +35,8 @@
         :inert="$route.name !== 'home'"
         @scroll="handleScroll"
       >
-        <HomeView :active="$route.name === 'home'" />
+        <MobileHome v-if="isMobile" :active="$route.name === 'home'" />
+        <HomeView v-else :active="$route.name === 'home'" />
       </div>
       <div
         v-if="visitedTabs.explore"
@@ -43,7 +46,8 @@
         :inert="$route.name !== 'explore'"
         @scroll="handleScroll"
       >
-        <ExploreView :active="$route.name === 'explore'" />
+        <MobileExplore v-if="isMobile" :active="$route.name === 'explore'" />
+        <ExploreView v-else :active="$route.name === 'explore'" />
       </div>
       <div
         v-if="visitedTabs.library && isLooseLoggedIn"
@@ -53,7 +57,8 @@
         :inert="$route.name !== 'library'"
         @scroll="handleScroll"
       >
-        <LibraryView :active="$route.name === 'library'" />
+        <MobileLibrary v-if="isMobile" :active="$route.name === 'library'" />
+        <LibraryView v-else :active="$route.name === 'library'" />
       </div>
       <div
         ref="scrollerSecondary"
@@ -72,15 +77,26 @@
       </div>
     </main>
     <transition name="slide-up">
-      <Player v-if="enablePlayer" v-show="showPlayer" ref="player" />
+      <Player
+        v-if="enablePlayer && !isMobile"
+        v-show="showPlayer"
+        ref="player"
+      />
     </transition>
-    <MobileTabBar :show="showNavbar && !showLyrics" />
+    <transition name="slide-up">
+      <MobilePlayerBar
+        v-if="enablePlayer && isMobile"
+        v-show="showPlayer && !showLyrics"
+      />
+    </transition>
+    <MobileTabBar v-if="isMobile" :show="showNavbar && !showLyrics" />
     <PlayQueueDrawer v-if="enablePlayer" />
     <Toast />
     <ModalAddTrackToPlaylist v-if="isAccountLoggedIn" />
     <ModalNewPlaylist v-if="isAccountLoggedIn" />
     <transition v-if="enablePlayer" name="slide-up">
-      <Lyrics v-if="lyricsMounted" v-show="showLyrics" />
+      <MobileLyrics v-if="lyricsMounted && isMobile" v-show="showLyrics" />
+      <Lyrics v-else-if="lyricsMounted" v-show="showLyrics" />
     </transition>
   </div>
 </template>
@@ -91,6 +107,10 @@ import ModalNewPlaylist from './components/ModalNewPlaylist.vue';
 import Scrollbar from './components/Scrollbar.vue';
 import Navbar from './components/Navbar.vue';
 import MobileTabBar from './components/MobileTabBar.vue';
+import MobileTopBar from './components/mobile/MobileTopBar.vue';
+import MobileSearchOverlay from './components/mobile/MobileSearchOverlay.vue';
+import MobilePlayerBar from './components/mobile/MobilePlayerBar.vue';
+import MobileLyrics from './components/mobile/MobileLyrics.vue';
 import Player from './components/Player.vue';
 import PlayQueueDrawer from './components/PlayQueueDrawer.vue';
 import Toast from './components/Toast.vue';
@@ -102,6 +122,9 @@ import Lyrics from './views/lyrics.vue';
 import HomeView from './views/home.vue';
 import ExploreView from './views/explore.vue';
 import LibraryView from './views/library.vue';
+import MobileHome from './views/mobile/MobileHome.vue';
+import MobileExplore from './views/mobile/MobileExplore.vue';
+import MobileLibrary from './views/mobile/MobileLibrary.vue';
 import { mapState } from 'vuex';
 
 export default {
@@ -109,6 +132,10 @@ export default {
   components: {
     Navbar,
     MobileTabBar,
+    MobileTopBar,
+    MobileSearchOverlay,
+    MobilePlayerBar,
+    MobileLyrics,
     Player,
     PlayQueueDrawer,
     Toast,
@@ -119,6 +146,9 @@ export default {
     HomeView,
     ExploreView,
     LibraryView,
+    MobileHome,
+    MobileExplore,
+    MobileLibrary,
   },
   data() {
     return {

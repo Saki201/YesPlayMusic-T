@@ -126,7 +126,11 @@
           <div class="left">
             <div class="title">背景透明度（{{ backgroundOpacity }}%）</div>
             <div class="description">
-              数值越高，自定义背景图片或 Windows 11 云母/亚克力材质透出越明显
+              {{
+                isAndroid
+                  ? '数值越高，自定义背景图片在页面中的透出越明显'
+                  : '数值越高，自定义背景图片或 Windows 11 云母/亚克力材质透出越明显'
+              }}
             </div>
           </div>
           <div class="right slider-inline">
@@ -144,8 +148,11 @@
           <div class="left">
             <div class="title">背景模糊度（{{ backgroundBlur }}px）</div>
             <div class="description">
-              调节自定义背景图片的毛玻璃模糊强度（0px
-              为原图清晰；系统材质模糊度由 Windows DWM 控制）
+              {{
+                isAndroid
+                  ? '调节自定义背景图片的毛玻璃模糊强度（0px 为原图清晰）'
+                  : '调节自定义背景图片的毛玻璃模糊强度（0px 为原图清晰；系统材质模糊度由 Windows DWM 控制）'
+              }}
             </div>
           </div>
           <div class="right slider-inline">

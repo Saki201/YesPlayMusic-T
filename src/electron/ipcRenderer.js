@@ -32,9 +32,10 @@ export function ipcRenderer(vueInstance) {
   });
 
   ipcRenderer.on('search', () => {
-    // 触发数据响应
-    self.$refs.navbar.$refs.searchInput.focus();
-    self.$refs.navbar.inputFocus = true;
+    if (self.$refs.navbar?.$refs?.searchInput) {
+      self.$refs.navbar.$refs.searchInput.focus();
+      self.$refs.navbar.inputFocus = true;
+    }
   });
 
   ipcRenderer.on('play', () => {
@@ -80,11 +81,11 @@ export function ipcRenderer(vueInstance) {
   });
 
   ipcRenderer.on('routerGo', (event, where) => {
-    self.$refs.navbar.go(where);
+    self.$refs.navbar?.go?.(where);
   });
 
   ipcRenderer.on('nextUp', () => {
-    self.$refs.player.goToNextTracksPage();
+    self.$refs.player?.goToNextTracksPage?.();
   });
 
   ipcRenderer.on('rememberCloseAppOption', (event, value) => {

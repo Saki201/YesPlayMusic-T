@@ -6,16 +6,20 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import kotlin.math.ceil
 
 class MainActivity : TauriActivity() {
 
@@ -44,16 +48,41 @@ class MainActivity : TauriActivity() {
 
   private var webViewRef: WeakReference<WebView>? = null
 
+  @Volatile
+  private var safeTopDp: Int = 0
+
+  @Volatile
+  private var safeBottomDp: Int = 0
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
-    // 沉浸式边到边显示，前端通过 env(safe-area-inset-top/bottom) 留出状态栏与手势条安全区
+    // 沉浸式边到边显示，并实时读取系统状态栏/挖孔屏/手势导航条真实像素，注入前端 CSS 变量
     WindowCompat.setDecorFitsSystemWindows(window, false)
     @Suppress("DEPRECATION")
     run {
       window.statusBarColor = Color.TRANSPARENT
       window.navigationBarColor = Color.TRANSPARENT
     }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+    }
+
+    ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
+      val bars = insets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      )
+      val density = resources.displayMetrics.density.coerceAtLeast(1f)
+      val topDp = ceil(bars.top / density).toInt().coerceAtLeast(0)
+      val bottomDp = ceil(bars.bottom / density).toInt().coerceAtLeast(0)
+      if (topDp != safeTopDp || bottomDp != safeBottomDp) {
+        safeTopDp = topDp
+        safeBottomDp = bottomDp
+        pushSafeInsetsToWebView()
+      }
+      ViewCompat.onApplyWindowInsets(view, insets)
+    }
+    ViewCompat.requestApplyInsets(window.decorView)
 
     // Android 13+ 请求通知权限（用于媒体播放前台服务通知栏与锁屏控制）
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -70,7 +99,7 @@ class MainActivity : TauriActivity() {
       }
     }
 
-    // 返回手势/按键交由前端优先处理（关闭歌词/弹窗/返回上一页）；在顶层页面时退到后台保活播放
+    // 返回手势/按键交由前端优先处理（关闭搜索/弹窗/队列/全屏播放页/返回上一页）；顶层首页退后台保活
     onBackPressedDispatcher.addCallback(
       this,
       object : OnBackPressedCallback(true) {
@@ -102,7 +131,14 @@ class MainActivity : TauriActivity() {
     webView.settings.mediaPlaybackRequiresUserGesture = false
     webView.settings.domStorageEnabled = true
     webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+    webView.settings.textZoom = 100
+    webView.overScrollMode = WebView.OVER_SCROLL_NEVER
     webView.addJavascriptInterface(AndroidMediaBridge(this), "__YPM_ANDROID__")
+
+    // 首次就绪与延迟重放一次安全区，确保 SPA 挂载后一定拿到真实系统栏高度
+    webView.post { pushSafeInsetsToWebView() }
+    webView.postDelayed({ pushSafeInsetsToWebView() }, 450L)
+    webView.postDelayed({ pushSafeInsetsToWebView() }, 1500L)
   }
 
   override fun onDestroy() {
@@ -112,11 +148,39 @@ class MainActivity : TauriActivity() {
     super.onDestroy()
   }
 
+  private fun pushSafeInsetsToWebView() {
+    val wv = webViewRef?.get() ?: return
+    val top = safeTopDp
+    val bottom = safeBottomDp
+    val js = "try{window.__YPM_APPLY_INSETS__&&window.__YPM_APPLY_INSETS__($top,$bottom)}catch(e){}"
+    wv.post {
+      try {
+        wv.evaluateJavascript(js, null)
+      } catch (_: Throwable) {
+      }
+    }
+  }
+
   internal fun applyStatusBarStyle(dark: Boolean) {
     runOnUiThread {
       val controller = WindowInsetsControllerCompat(window, window.decorView)
       controller.isAppearanceLightStatusBars = !dark
       controller.isAppearanceLightNavigationBars = !dark
+    }
+  }
+
+  internal fun performHaptic(kind: String) {
+    runOnUiThread {
+      val view = webViewRef?.get() ?: window.decorView
+      val code = when (kind) {
+        "heavy" -> HapticFeedbackConstants.LONG_PRESS
+        "medium" -> HapticFeedbackConstants.VIRTUAL_KEY
+        else -> HapticFeedbackConstants.CLOCK_TICK
+      }
+      try {
+        view.performHapticFeedback(code)
+      } catch (_: Throwable) {
+      }
     }
   }
 
@@ -164,6 +228,19 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun setStatusBarStyle(dark: Boolean) {
       activity.applyStatusBarStyle(dark)
+    }
+
+    @JavascriptInterface
+    fun haptic(kind: String) {
+      activity.performHaptic(kind)
+    }
+
+    @JavascriptInterface
+    fun getSafeInsets(): String {
+      return JSONObject()
+        .put("top", activity.safeTopDp)
+        .put("bottom", activity.safeBottomDp)
+        .toString()
     }
 
     @JavascriptInterface
