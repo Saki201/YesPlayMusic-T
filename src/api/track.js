@@ -96,22 +96,54 @@ export function getTrackDetail(ids) {
   });
 }
 
+const LYRIC_MEM_CACHE_MAX = 32;
+const lyricMemCache = new Map();
+
+function rememberLyric(id, data) {
+  if (id == null || !data) return;
+  const key = String(id);
+  if (lyricMemCache.has(key)) {
+    lyricMemCache.delete(key);
+  } else if (lyricMemCache.size >= LYRIC_MEM_CACHE_MAX) {
+    const firstKey = lyricMemCache.keys().next().value;
+    lyricMemCache.delete(firstKey);
+  }
+  lyricMemCache.set(key, data);
+}
+
+/** 同步读取内存歌词缓存，供全屏歌词首次挂载第 0 帧即确定有词/无词布局，杜绝横向跳动 */
+export function peekLyricCache(id) {
+  if (id == null) return null;
+  return lyricMemCache.get(String(id)) ?? null;
+}
+
 /**
  * 获取歌词
  * 说明 : 调用此接口 , 传入音乐 id 可获得对应音乐的歌词 ( 不需要登录 )
- * @param {number} id - 音乐 id
+ * @param {number|string} id - 音乐 id
  */
 export function getLyric(id) {
   if (String(id || '').startsWith('local:')) {
     if (!process.env.IS_TAURI) {
-      return Promise.resolve({ code: 200, lrc: { lyric: '' } });
+      const empty = { code: 200, lrc: { lyric: '' } };
+      rememberLyric(id, empty);
+      return Promise.resolve(empty);
     }
     return request({
       baseURL: '',
       url: '/local/lyric',
       method: 'get',
       params: { id },
-    }).catch(() => ({ code: 200, lrc: { lyric: '' } }));
+    })
+      .then(res => {
+        rememberLyric(id, res);
+        return res;
+      })
+      .catch(() => {
+        const empty = { code: 200, lrc: { lyric: '' } };
+        rememberLyric(id, empty);
+        return empty;
+      });
   }
 
   const fetchLatest = () => {
@@ -127,6 +159,7 @@ export function getLyric(id) {
           result?.yrc?.lyric || result?.lrc?.lyric || result?.tlyric?.lyric;
         if (hasLyric) {
           cacheLyric(id, result);
+          rememberLyric(id, result);
           return result;
         }
         return request({
@@ -135,6 +168,7 @@ export function getLyric(id) {
           params: { id },
         }).then(fallback => {
           cacheLyric(id, fallback);
+          rememberLyric(id, fallback);
           return fallback;
         });
       })
@@ -145,6 +179,7 @@ export function getLyric(id) {
           params: { id },
         }).then(fallback => {
           cacheLyric(id, fallback);
+          rememberLyric(id, fallback);
           return fallback;
         })
       );
@@ -154,7 +189,11 @@ export function getLyric(id) {
   latestPromise.catch(() => {});
 
   return getLyricFromCache(id).then(result => {
-    return result ?? latestPromise;
+    if (result) {
+      rememberLyric(id, result);
+      return result;
+    }
+    return latestPromise;
   });
 }
 

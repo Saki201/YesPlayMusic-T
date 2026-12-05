@@ -18,11 +18,18 @@
 
 <script>
 import { mapState } from 'vuex';
+import {
+  observeBackdropCutout,
+  unobserveBackdropCutout,
+} from '@/utils/backdropMask';
+
+let contextMenuSeq = 0;
 
 export default {
   name: 'ContextMenu',
   data() {
     return {
+      cutoutId: `context-menu-${++contextMenuSeq}`,
       showMenu: false,
       top: '0px',
       left: '0px',
@@ -30,6 +37,9 @@ export default {
   },
   computed: {
     ...mapState(['player']),
+  },
+  beforeUnmount() {
+    unobserveBackdropCutout(this.cutoutId);
   },
   methods: {
     setMenu(top, left) {
@@ -47,6 +57,7 @@ export default {
 
     closeMenu() {
       this.showMenu = false;
+      unobserveBackdropCutout(this.cutoutId);
       if (this.$parent.closeMenu !== undefined) {
         this.$parent.closeMenu();
       }
@@ -59,6 +70,11 @@ export default {
         function () {
           this.$refs.menu.focus();
           this.setMenu(e.y, e.x);
+          this.$nextTick(() => {
+            if (this.showMenu && this.$refs.menu) {
+              observeBackdropCutout(this.cutoutId, this.$refs.menu, 12);
+            }
+          });
         }.bind(this)
       );
       e.preventDefault();
@@ -82,10 +98,12 @@ export default {
   min-width: 136px;
   max-width: 240px;
   list-style: none;
-  background: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 6px 12px -4px rgba(0, 0, 0, 0.08);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  backdrop-filter: blur(12px);
+  background: var(--color-popup-bg, rgba(255, 255, 255, 0.88));
+  box-shadow:
+    inset 0 1px 0 var(--color-popup-highlight, rgba(255, 255, 255, 0.5)),
+    var(--color-popup-shadow, 0 6px 12px -4px rgba(0, 0, 0, 0.08));
+  border: 1px solid var(--color-popup-border, rgba(0, 0, 0, 0.06));
+  backdrop-filter: var(--popup-backdrop-filter, blur(12px));
   border-radius: 12px;
   box-sizing: border-box;
   padding: 6px;
@@ -102,12 +120,6 @@ export default {
 }
 
 [data-theme='dark'] {
-  .menu {
-    background: rgba(36, 36, 36, 0.78);
-    backdrop-filter: blur(16px) contrast(120%) brightness(60%);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: 0 0 6px rgba(255, 255, 255, 0.08);
-  }
   .menu :deep(.item:hover) {
     color: var(--color-text);
   }

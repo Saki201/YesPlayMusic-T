@@ -51,6 +51,40 @@ pub(crate) fn sanitize_proxy_url(raw: &str) -> Option<String> {
     Some(format!("{}://{}:{}", parsed.scheme(), host, port))
 }
 
+/// 批量切换窗口最大化/全屏态时短暂挂起 Win32 重绘，合并两次中间尺寸跳变为单帧刷新
+#[cfg(target_os = "windows")]
+fn with_redraw_suspended<F: FnOnce()>(window: &WebviewWindow, f: F) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETREDRAW};
+
+    let hwnd_opt = window.hwnd().ok().map(|h| HWND(h.0 as _));
+    if let Some(hwnd) = hwnd_opt {
+        unsafe {
+            let _ = SendMessageW(hwnd, WM_SETREDRAW, WPARAM(0), LPARAM(0));
+        }
+    }
+    f();
+    if let Some(hwnd) = hwnd_opt {
+        unsafe {
+            let _ = SendMessageW(hwnd, WM_SETREDRAW, WPARAM(1), LPARAM(0));
+            let _ = RedrawWindow(
+                hwnd,
+                None,
+                None,
+                RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn with_redraw_suspended<F: FnOnce()>(_window: &WebviewWindow, f: F) {
+    f();
+}
+
 /// 处理关闭请求（标题栏关闭按钮 + Alt+F4 共用）。
 /// 返回 true 表示阻止默认关闭。
 ///
@@ -129,20 +163,28 @@ pub async fn ipc_send(
             // 记住进入全屏前是否最大化，退出全屏时恢复
             let maximized = window.is_maximized().unwrap_or(false);
             WAS_MAXIMIZED.store(maximized, Ordering::Relaxed);
-            // 最大化状态下直接 set_fullscreen 会导致任务栏区域黑条。
-            // 先取消最大化再进入全屏，确保窗口状态干净过渡。
+            // 最大化状态下直接 set_fullscreen 会导致任务栏区域黑条；
+            // 挂起中间重绘把 unmaximize + set_fullscreen 合并为单帧过渡，避免明显卡顿闪烁。
             if maximized {
-                let _ = window.unmaximize();
+                with_redraw_suspended(&window, || {
+                    let _ = window.unmaximize();
+                    let _ = window.set_fullscreen(true);
+                });
+            } else {
+                let _ = window.set_fullscreen(true);
             }
-            let _ = window.set_fullscreen(true);
             let _ = window.emit("isFullscreen", serde_json::json!([true]));
         }
         "exitFullscreen" => {
-            let _ = window.set_fullscreen(false);
-            // 退出全屏后恢复之前的最大化状态
+            // 退出全屏后恢复之前的最大化状态，同样合并为单帧刷新
             let restore_max = WAS_MAXIMIZED.swap(false, Ordering::Relaxed);
             if restore_max {
-                let _ = window.maximize();
+                with_redraw_suspended(&window, || {
+                    let _ = window.set_fullscreen(false);
+                    let _ = window.maximize();
+                });
+            } else {
+                let _ = window.set_fullscreen(false);
             }
             let _ = window.emit("isFullscreen", serde_json::json!([false]));
             let _ = window.emit("isMaximized", serde_json::json!([restore_max]));

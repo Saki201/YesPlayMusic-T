@@ -1,7 +1,15 @@
 <template>
-  <transition name="queue-fade">
-    <div v-if="showQueueDrawer" class="queue-overlay" @click.self="close">
+  <transition
+    name="queue-fade"
+    @enter="onDrawerEnter"
+    @after-enter="onDrawerAfterEnter"
+    @leave="onDrawerLeave"
+    @after-leave="onDrawerAfterLeave"
+  >
+    <div v-if="showQueueDrawer" class="queue-overlay">
+      <div class="queue-scrim" @click="close"></div>
       <aside
+        ref="drawer"
         class="queue-drawer"
         :class="{ 'is-dragging': dragging }"
         @click.stop
@@ -185,6 +193,11 @@ import { mapState } from 'vuex';
 import { getTrackDetail } from '@/api/track';
 import { isLocalTrackId } from '@/utils/Player';
 import { formatTrackTime } from '@/utils/common';
+import {
+  observeBackdropCutout,
+  refreshBackdropMask,
+  unobserveBackdropCutout,
+} from '@/utils/backdropMask';
 
 const PAGE_SIZE = 100;
 
@@ -206,6 +219,7 @@ export default {
       suppressClickUntil: 0,
       autoScrollRaf: 0,
       lastPointerY: 0,
+      maskTrackRaf: 0,
     };
   },
   computed: {
@@ -276,8 +290,46 @@ export default {
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);
     this.cleanupPointerDrag();
+    this.stopMaskTracking();
+    unobserveBackdropCutout('play-queue-drawer');
   },
   methods: {
+    startMaskTracking(durationMs = 280) {
+      this.stopMaskTracking();
+      const endAt = performance.now() + durationMs;
+      const tick = now => {
+        refreshBackdropMask(true);
+        if (now < endAt) {
+          this.maskTrackRaf = requestAnimationFrame(tick);
+        } else {
+          this.maskTrackRaf = 0;
+        }
+      };
+      this.maskTrackRaf = requestAnimationFrame(tick);
+    },
+    stopMaskTracking() {
+      if (this.maskTrackRaf) {
+        cancelAnimationFrame(this.maskTrackRaf);
+        this.maskTrackRaf = 0;
+      }
+    },
+    onDrawerEnter() {
+      if (this.$refs.drawer) {
+        observeBackdropCutout('play-queue-drawer', this.$refs.drawer, 0);
+        this.startMaskTracking(280);
+      }
+    },
+    onDrawerAfterEnter() {
+      this.stopMaskTracking();
+      refreshBackdropMask(true);
+    },
+    onDrawerLeave() {
+      this.startMaskTracking(280);
+    },
+    onDrawerAfterLeave() {
+      this.stopMaskTracking();
+      unobserveBackdropCutout('play-queue-drawer');
+    },
     close() {
       this.$store.commit('setShowQueueDrawer', false);
     },
@@ -584,9 +636,13 @@ export default {
   position: fixed;
   inset: 0 0 56px 0;
   z-index: 180;
-  background: rgba(0, 0, 0, 0.2);
   display: flex;
   justify-content: flex-end;
+}
+
+.queue-scrim {
+  flex: 1;
+  background: rgba(0, 0, 0, 0.16);
 }
 
 .queue-drawer {
@@ -596,8 +652,8 @@ export default {
   display: flex;
   flex-direction: column;
   background: var(--color-drawer-bg, var(--color-navbar-bg));
-  backdrop-filter: saturate(180%) blur(28px);
-  border-left: 1px solid rgba(128, 128, 128, 0.16);
+  backdrop-filter: var(--popup-backdrop-filter, saturate(180%) blur(28px));
+  border-left: 1px solid var(--color-popup-border, rgba(128, 128, 128, 0.16));
   box-shadow: -8px 0 32px rgba(0, 0, 0, 0.14);
   color: var(--color-text);
   padding-top: 64px;

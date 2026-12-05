@@ -11,27 +11,14 @@ export const fullscreenState = reactive({
 });
 
 let initialized = false;
-let pendingTimer = null;
-
-function clearPendingTimer() {
-  if (pendingTimer) {
-    clearTimeout(pendingTimer);
-    pendingTimer = null;
-  }
-}
 
 export function initFullscreenSync() {
   if (initialized || typeof document === 'undefined') return;
   initialized = true;
 
   document.addEventListener('fullscreenchange', () => {
-    const domFs = Boolean(document.fullscreenElement);
-    const wasActive = fullscreenState.active;
-    fullscreenState.active = domFs;
-    // 用户按 Esc 退出 DOM 全屏时，同步退出 Tauri 原生窗口全屏，避免卡在无边框全屏态
-    if (!domFs && wasActive && process.env.IS_TAURI && ipcRenderer) {
-      clearPendingTimer();
-      ipcRenderer.send('exitFullscreen');
+    if (!process.env.IS_TAURI) {
+      fullscreenState.active = Boolean(document.fullscreenElement);
     }
   });
 
@@ -45,34 +32,34 @@ export function initFullscreenSync() {
     if (e.key === 'F11') {
       e.preventDefault();
       toggleFullscreen();
+    } else if (
+      e.key === 'Escape' &&
+      process.env.IS_TAURI &&
+      fullscreenState.active
+    ) {
+      e.preventDefault();
+      toggleFullscreen();
     }
   });
 }
 
 export function toggleFullscreen() {
   initFullscreenSync();
-  clearPendingTimer();
-  const isFs = Boolean(document.fullscreenElement || fullscreenState.active);
+  const isFs = Boolean(
+    process.env.IS_TAURI
+      ? fullscreenState.active
+      : document.fullscreenElement || fullscreenState.active
+  );
 
+  // Tauri 桌面端直接使用单次原生窗口全屏，不再叠加延迟 120ms 的 DOM requestFullscreen()，
+  // 彻底消除二次整窗重排、WebView2 交换链重建与退出卡顿。
   if (process.env.IS_TAURI) {
     if (isFs) {
       fullscreenState.active = false;
-      if (document.fullscreenElement) {
-        document.exitFullscreen?.().catch(() => {});
-        pendingTimer = setTimeout(() => {
-          pendingTimer = null;
-          ipcRenderer?.send('exitFullscreen');
-        }, 80);
-      } else {
-        ipcRenderer?.send('exitFullscreen');
-      }
+      ipcRenderer?.send('exitFullscreen');
     } else {
       fullscreenState.active = true;
       ipcRenderer?.send('enterFullscreen');
-      pendingTimer = setTimeout(() => {
-        pendingTimer = null;
-        document.documentElement.requestFullscreen?.().catch(() => {});
-      }, 120);
     }
     return;
   }

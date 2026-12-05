@@ -56,6 +56,15 @@ window
 const PLAYER_SKIP_SAVE_KEYS = new Set([
   '_howler',
   '_outgoingHowler',
+  '_pendingHowler',
+  '_pendingBlobUrl',
+  '_pendingContext',
+  '_loadWatchdog',
+  '_loading',
+  '_pendingTrackId',
+  '_loadingStage',
+  '_switchSeq',
+  '_consecutiveFailures',
   '_playing',
   '_progress',
   '_personalFMLoading',
@@ -105,7 +114,13 @@ if (typeof window !== 'undefined') {
 const proxiedPlayer = new Proxy(rawPlayer, {
   set(target, prop, val, receiver) {
     const ok = Reflect.set(target, prop, val, receiver);
-    if (prop === '_howler' || prop === '_outgoingHowler') return ok;
+    if (
+      prop === '_howler' ||
+      prop === '_outgoingHowler' ||
+      prop === '_pendingHowler'
+    ) {
+      return ok;
+    }
     if (!PLAYER_SKIP_SAVE_KEYS.has(prop)) {
       if (!playerSaveTimer) {
         playerSaveTimer = setTimeout(flushPlayerSave, 1000);

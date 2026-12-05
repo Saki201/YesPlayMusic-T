@@ -41,10 +41,10 @@ fn audio_proxy_client() -> &'static reqwest::Client {
     AUDIO_PROXY_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent(AUDIO_PROXY_UA)
-            .pool_max_idle_per_host(2)
+            .pool_max_idle_per_host(4)
             .pool_idle_timeout(std::time::Duration::from_secs(15))
-            .connect_timeout(std::time::Duration::from_secs(15))
-            .read_timeout(std::time::Duration::from_secs(60))
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(20))
             .build()
             .expect("audio proxy reqwest client build")
     })

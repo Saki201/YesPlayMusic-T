@@ -94,6 +94,7 @@ import PlayQueueDrawer from './components/PlayQueueDrawer.vue';
 import Toast from './components/Toast.vue';
 import { ipcRenderer } from './electron/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
+import { setBackdropMaskHost } from '@/utils/backdropMask';
 import Lyrics from './views/lyrics.vue';
 import HomeView from './views/home.vue';
 import ExploreView from './views/explore.vue';
@@ -204,7 +205,11 @@ export default {
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.fetchData();
   },
+  mounted() {
+    setBackdropMaskHost(this.$refs.main);
+  },
   beforeUnmount() {
+    setBackdropMaskHost(null);
     window.removeEventListener('keydown', this.handleKeydown);
     document.removeEventListener(
       'visibilitychange',
@@ -357,11 +362,11 @@ main.main-stage.scroll-locked .tab-scroller {
 
 .slide-up-enter-active,
 .slide-up-leave-active {
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 .slide-up-enter-from,
 .slide-up-leave-to {
-  transform: translateY(100%);
+  transform: translate3d(0, 100%, 0);
 }
 </style>

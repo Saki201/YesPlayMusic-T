@@ -188,6 +188,8 @@ fn sanitize_ytdl_exe(raw: &str) -> Option<String> {
 
 const MAX_BILI_AUDIO_BYTES: usize = 100 * 1024 * 1024;
 const BILI_FETCH_TIMEOUT_SECS: u64 = 30;
+const UNM_SEARCH_TIMEOUT_SECS: u64 = 12;
+const UNM_RETRIEVE_TIMEOUT_SECS: u64 = 10;
 
 /// bilivideo 音频需带 Referer 拉取后转 base64（对照 getBiliVideoFile）
 async fn fetch_bili_base64(url: &str, proxy_uri: Option<&str>) -> Result<String, String> {
@@ -249,18 +251,36 @@ pub async fn unblock_music(
         .map(std::borrow::Cow::Owned)
         .collect();
 
-    let matched = match executor.search(&source_refs, &song, &ctx).await {
-        Ok(info) => info,
-        Err(e) => {
+    let matched = match tokio::time::timeout(
+        std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
+        executor.search(&source_refs, &song, &ctx),
+    )
+    .await
+    {
+        Ok(Ok(info)) => info,
+        Ok(Err(e)) => {
             eprintln!("[unm] 搜索失败: {e}");
+            return Value::Null;
+        }
+        Err(_) => {
+            eprintln!("[unm] 搜索超时 ({UNM_SEARCH_TIMEOUT_SECS}s)");
             return Value::Null;
         }
     };
 
-    let mut retrieved = match executor.retrieve(&matched, &ctx).await {
-        Ok(r) => r,
-        Err(e) => {
+    let mut retrieved = match tokio::time::timeout(
+        std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
+        executor.retrieve(&matched, &ctx),
+    )
+    .await
+    {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => {
             eprintln!("[unm] 取回音源失败: {e}");
+            return Value::Null;
+        }
+        Err(_) => {
+            eprintln!("[unm] 取回音源超时 ({UNM_RETRIEVE_TIMEOUT_SECS}s)");
             return Value::Null;
         }
     };

@@ -23,22 +23,16 @@ export default {
   transform: translate(-50%, -50%);
   font-size: 14px;
   color: var(--color-text);
-  background: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 6px 12px -4px rgba(0, 0, 0, 0.08);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  backdrop-filter: blur(12px);
+  background: var(--color-popup-bg, rgba(255, 255, 255, 0.88));
+  box-shadow:
+    inset 0 1px 0 var(--color-popup-highlight, rgba(255, 255, 255, 0.45)),
+    var(--color-popup-shadow, 0 6px 12px -4px rgba(0, 0, 0, 0.08));
+  border: 1px solid var(--color-popup-border, rgba(0, 0, 0, 0.06));
+  backdrop-filter: var(--popup-backdrop-filter, blur(12px));
   border-radius: 8px;
   box-sizing: border-box;
   padding: 6px 12px;
   z-index: 1010;
-}
-
-[data-theme='dark'] {
-  .toast {
-    background: rgba(46, 46, 46, 0.68);
-    backdrop-filter: blur(16px) contrast(120%);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-  }
 }
 
 .fade-enter-active,

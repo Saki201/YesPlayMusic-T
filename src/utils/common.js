@@ -1,5 +1,6 @@
 import { isAccountLoggedIn } from './auth';
 import { refreshCookie } from '@/api/auth';
+import { refreshBackdropMask } from '@/utils/backdropMask';
 import dayjs from 'dayjs';
 import store from '@/store';
 
@@ -177,27 +178,54 @@ export function applyBackgroundAppearance(overrides = {}) {
   root.style.setProperty('--custom-bg-blur', `${blurPx}px`);
 
   if (hasCustomBg) {
-    // 自定义壁纸：单层遮罩控制文字对比度，顶栏/底栏仅叠轻薄层次，消除双重叠白
+    // 自定义壁纸：单层遮罩控制文字对比度，顶栏/底栏仅叠轻薄层次，浮层/预选框/抽屉同步壁纸通透度与模糊度
     const veilAlpha = (1 - t).toFixed(3);
     const barAlpha = Math.max(0.06, (1 - t) * 0.24).toFixed(3);
     const surfaceAlpha = Math.max(0.28, (1 - t) * 0.72).toFixed(3);
+    const popupAlpha = Math.max(
+      0.38,
+      Math.min(0.86, (1 - t) * 0.76 + 0.14)
+    ).toFixed(3);
+    const drawerAlpha = Math.max(
+      0.44,
+      Math.min(0.88, (1 - t) * 0.78 + 0.16)
+    ).toFixed(3);
+    const popupBlur = Math.max(18, Math.min(40, blurPx + 18));
     root.style.setProperty('--bg-veil-alpha', veilAlpha);
     root.style.setProperty('--bg-bar-alpha', barAlpha);
     root.style.setProperty('--bg-surface-alpha', surfaceAlpha);
+    root.style.setProperty('--bg-popup-alpha', popupAlpha);
+    root.style.setProperty('--bg-drawer-alpha', drawerAlpha);
+    root.style.setProperty('--bg-popup-blur', `${popupBlur}px`);
   } else if (hasSystemBackdrop) {
     // Win11 Mica / Mica Alt / Acrylic：DWM 自身已带浅/深色调，大幅减轻前端遮罩与顶/底栏叠加，
-    // 让三种材质在顶栏、内容区与底栏呈现明显差异并支持滑块微调通透度
+    // 浮层预选框、右键菜单与抽屉按透明度滑块同步透出系统材质
     const veilAlpha = ((1 - t) * 0.26).toFixed(3);
     const barAlpha = ((1 - t) * 0.08).toFixed(3);
     const surfaceAlpha = Math.max(0.24, (1 - t) * 0.56).toFixed(3);
+    const popupAlpha = Math.max(
+      0.24,
+      Math.min(0.68, (1 - t) * 0.58 + 0.14)
+    ).toFixed(3);
+    const drawerAlpha = Math.max(
+      0.28,
+      Math.min(0.74, (1 - t) * 0.62 + 0.16)
+    ).toFixed(3);
     root.style.setProperty('--bg-veil-alpha', veilAlpha);
     root.style.setProperty('--bg-bar-alpha', barAlpha);
     root.style.setProperty('--bg-surface-alpha', surfaceAlpha);
+    root.style.setProperty('--bg-popup-alpha', popupAlpha);
+    root.style.setProperty('--bg-drawer-alpha', drawerAlpha);
+    root.style.setProperty('--bg-popup-blur', '24px');
   } else {
     root.style.setProperty('--bg-veil-alpha', '1');
     root.style.setProperty('--bg-bar-alpha', '0.96');
     root.style.setProperty('--bg-surface-alpha', '1');
+    root.style.setProperty('--bg-popup-alpha', '0.94');
+    root.style.setProperty('--bg-drawer-alpha', '0.92');
+    root.style.setProperty('--bg-popup-blur', '20px');
   }
+  refreshBackdropMask(true);
 }
 
 export function applyWindowBackdrop(backdrop, appearance) {
@@ -331,4 +359,18 @@ export function formatTrackTime(value) {
   let min = ~~(value / 60);
   let sec = (~~(value % 60)).toString().padStart(2, '0');
   return `${min}:${sec}`;
+}
+
+export function getTrackSubTitle(track, preferAlias = false) {
+  if (!track) return '';
+  const name = String(track.name || '').trim();
+  const tns = track.tns || track.transNames;
+  const alia = track.alia || track.alias;
+  const rawTn =
+    Array.isArray(tns) && tns.length > 0 ? String(tns[0] || '').trim() : '';
+  const rawAlia =
+    Array.isArray(alia) && alia.length > 0 ? String(alia[0] || '').trim() : '';
+  const tn = rawTn && rawTn !== name ? rawTn : '';
+  const al = rawAlia && rawAlia !== name ? rawAlia : '';
+  return preferAlias ? al || tn : tn || al;
 }

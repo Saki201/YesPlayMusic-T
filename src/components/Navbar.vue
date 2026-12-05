@@ -68,9 +68,14 @@
               />
             </div>
           </div>
-          <transition name="suggest-fade">
+          <transition
+            name="suggest-fade"
+            @enter="onSuggestEnter"
+            @before-leave="onSuggestBeforeLeave"
+          >
             <div
               v-if="showSuggestPanel"
+              ref="suggestPanel"
               class="search-suggest-panel"
               @mousedown.prevent
             >
@@ -188,6 +193,10 @@ import { mapState } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
 import { searchSuggest } from '@/api/others';
 import {
+  observeBackdropCutout,
+  unobserveBackdropCutout,
+} from '@/utils/backdropMask';
+import {
   fullscreenState,
   initFullscreenSync,
   toggleFullscreen as toggleAppFullscreen,
@@ -228,6 +237,7 @@ export default {
       suggestTimer: null,
       suggestSeq: 0,
       suggestCache: new Map(),
+      maxRectRaf: 0,
     };
   },
   computed: {
@@ -331,19 +341,39 @@ export default {
   mounted() {
     if (this.enableWin32Titlebar) {
       this.$nextTick(() => this.syncMaxButtonRect());
-      window.addEventListener('resize', this.syncMaxButtonRect);
-      document.addEventListener('fullscreenchange', this.syncMaxButtonRect);
+      window.addEventListener('resize', this.scheduleSyncMaxButtonRect, {
+        passive: true,
+      });
+      document.addEventListener(
+        'fullscreenchange',
+        this.scheduleSyncMaxButtonRect
+      );
     }
   },
   beforeUnmount() {
-    window.removeEventListener('resize', this.syncMaxButtonRect);
-    document.removeEventListener('fullscreenchange', this.syncMaxButtonRect);
+    window.removeEventListener('resize', this.scheduleSyncMaxButtonRect);
+    document.removeEventListener(
+      'fullscreenchange',
+      this.scheduleSyncMaxButtonRect
+    );
+    if (this.maxRectRaf) {
+      cancelAnimationFrame(this.maxRectRaf);
+      this.maxRectRaf = 0;
+    }
     if (this.suggestTimer) {
       clearTimeout(this.suggestTimer);
       this.suggestTimer = null;
     }
+    unobserveBackdropCutout('search-suggest');
   },
   methods: {
+    scheduleSyncMaxButtonRect() {
+      if (this.maxRectRaf) return;
+      this.maxRectRaf = requestAnimationFrame(() => {
+        this.maxRectRaf = 0;
+        this.syncMaxButtonRect();
+      });
+    },
     syncMaxButtonRect() {
       if (!this.enableWin32Titlebar || !ipcRenderer) return;
       const btn = this.$refs.maxBtn;
@@ -479,6 +509,12 @@ export default {
       this.suggestOpen = false;
       this.suggestActiveIdx = -1;
       this.$refs.searchInput?.blur();
+    },
+    onSuggestEnter(el) {
+      observeBackdropCutout('search-suggest', el, 12);
+    },
+    onSuggestBeforeLeave() {
+      unobserveBackdropCutout('search-suggest');
     },
     onSearchEnter() {
       if (
@@ -721,13 +757,27 @@ nav.has-win-controls .right-part {
     overflow-y: auto;
     padding: 6px;
     border-radius: 12px;
-    background: var(--color-drawer-bg, var(--color-body-bg));
-    border: 1px solid rgba(128, 128, 128, 0.16);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
-    backdrop-filter: blur(20px) saturate(160%);
+    background: var(--color-popup-bg, var(--color-drawer-bg));
+    border: 1px solid var(--color-popup-border, rgba(128, 128, 128, 0.16));
+    box-shadow:
+      inset 0 1px 0 var(--color-popup-highlight, rgba(255, 255, 255, 0.45)),
+      var(--color-popup-shadow, 0 12px 32px rgba(0, 0, 0, 0.18));
+    backdrop-filter: var(--popup-backdrop-filter, blur(20px) saturate(165%));
     z-index: 300;
     color: var(--color-text);
     text-align: left;
+
+    &::-webkit-scrollbar {
+      width: 5px;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+      border: none;
+    }
+    &::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.3);
+    }
   }
 
   .suggest-search-all {
@@ -839,14 +889,11 @@ nav.has-win-controls .right-part {
 
   .suggest-fade-enter-active,
   .suggest-fade-leave-active {
-    transition:
-      opacity 0.14s ease,
-      transform 0.14s ease;
+    transition: opacity 0.12s ease;
   }
   .suggest-fade-enter-from,
   .suggest-fade-leave-to {
     opacity: 0;
-    transform: translateY(-4px);
   }
 
   .svg-icon {

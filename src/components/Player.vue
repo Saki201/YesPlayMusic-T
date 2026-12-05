@@ -26,10 +26,27 @@
     <div class="controls">
       <div class="playing">
         <div class="container" @click.stop>
-          <div class="cover-wrap" @click="handleCoverClick">
-            <img v-if="coverSrc" :src="coverSrc" loading="lazy" />
+          <div
+            class="cover-wrap"
+            :class="{ 'is-loading': player.loading }"
+            :title="
+              player.loading
+                ? player.loadingStage || '正在加载音源…'
+                : undefined
+            "
+            @click="handleCoverClick"
+          >
+            <img
+              v-if="coverSrc"
+              :key="coverSrc"
+              :src="coverSrc"
+              loading="eager"
+            />
             <div v-else class="cover-fallback">♪</div>
-            <div class="cover-hover-hint" title="查看专辑 / 歌词">
+            <div v-if="player.loading" class="cover-loading-overlay">
+              <span class="cover-spinner"></span>
+            </div>
+            <div v-else class="cover-hover-hint" title="查看专辑 / 歌词">
               <svg-icon icon-class="arrow-up" />
             </div>
           </div>
@@ -37,9 +54,13 @@
             <div class="title-row">
               <div
                 :class="['name', { 'has-list': hasList() }]"
+                :title="trackFullTitle"
                 @click="hasList() && goToList()"
               >
-                {{ currentTrack.name }}
+                {{ currentTrack.name
+                }}<span v-if="trackSubTitle" class="sub-title"
+                  >({{ trackSubTitle }})</span
+                >
               </div>
               <button
                 v-if="qualityBadgeLabel"
@@ -54,6 +75,13 @@
               >
                 {{ qualityBadgeLabel }}
               </button>
+              <span
+                v-if="player.loading"
+                class="loading-pill"
+                :title="player.loadingStage || '正在加载音源…'"
+              >
+                {{ loadingPillLabel }}
+              </span>
             </div>
             <div class="sub-row">
               <div class="artist">
@@ -284,7 +312,7 @@ import ButtonIcon from '@/components/ButtonIcon.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import VueSlider from '@/components/VueSlider.vue';
 import { goToListSource, hasListSource } from '@/utils/playList';
-import { formatTrackTime } from '@/utils/common';
+import { formatTrackTime, getTrackSubTitle } from '@/utils/common';
 import {
   getTrackAvailableQualities,
   isAutoQualitySetting,
@@ -315,6 +343,16 @@ export default {
     ]),
     currentTrack() {
       return this.player.currentTrack;
+    },
+    trackSubTitle() {
+      return getTrackSubTitle(
+        this.currentTrack,
+        Boolean(this.settings?.subTitleDefault)
+      );
+    },
+    trackFullTitle() {
+      const name = this.currentTrack?.name || '';
+      return this.trackSubTitle ? `${name} (${this.trackSubTitle})` : name;
     },
     coverSrc() {
       const pic = this.currentTrack?.al?.picUrl || '';
@@ -363,6 +401,14 @@ export default {
     },
     isHiResSource() {
       return ['FLAC', 'Hi-Res'].includes(this.qualityBadgeLabel);
+    },
+    loadingPillLabel() {
+      const s = this.player.loadingStage || '';
+      if (s.includes('解灰')) return '解灰中';
+      if (s.includes('缓冲')) return '缓冲中';
+      if (s.includes('降级')) return '降级中';
+      if (s.includes('音质')) return '切音质';
+      return '加载中';
     },
     qualityBadgeTooltip() {
       const meta = this.player.audioSourceBadge;
@@ -752,6 +798,24 @@ export default {
       opacity: 0.6;
       font-size: 18px;
     }
+    .cover-loading-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.48);
+      backdrop-filter: blur(2px);
+      z-index: 2;
+    }
+    .cover-spinner {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.28);
+      border-top-color: #fff;
+      animation: player-cover-spin 0.72s linear infinite;
+    }
     .cover-hover-hint {
       position: absolute;
       inset: 0;
@@ -784,6 +848,7 @@ export default {
       align-items: center;
       gap: 6px;
       margin-bottom: 2px;
+      min-width: 0;
     }
     .quality-pill {
       flex-shrink: 0;
@@ -815,6 +880,17 @@ export default {
         cursor: default;
       }
     }
+    .loading-pill {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 3px 6px;
+      border-radius: 5px;
+      background: rgba(51, 94, 234, 0.16);
+      color: var(--color-primary);
+      animation: player-loading-pulse 1.2s ease-in-out infinite;
+    }
     .sub-row {
       display: flex;
       align-items: center;
@@ -834,16 +910,20 @@ export default {
       }
     }
     .name {
+      min-width: 0;
       font-weight: 600;
       font-size: 15px;
       line-height: 1.25;
       opacity: 0.88;
       color: var(--color-text);
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 1;
+      white-space: nowrap;
       overflow: hidden;
-      word-break: break-all;
+      text-overflow: ellipsis;
+      .sub-title {
+        font-weight: 500;
+        opacity: 0.64;
+        margin-left: 4px;
+      }
     }
     .has-list {
       cursor: pointer;
@@ -963,6 +1043,21 @@ export default {
   }
   &:active {
     transform: unset;
+  }
+}
+@keyframes player-cover-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes player-loading-pulse {
+  0%,
+  100% {
+    opacity: 0.62;
+  }
+  50% {
+    opacity: 1;
   }
 }
 </style>

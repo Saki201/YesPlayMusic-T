@@ -1,6 +1,6 @@
 <template>
   <div v-show="show" class="shade" @click="clickOutside">
-    <div class="modal" :style="modalStyles" @click.stop>
+    <div ref="modal" class="modal" :style="modalStyles" @click.stop>
       <div class="header">
         <div class="title">{{ title }}</div>
         <button class="close" @click="close"
@@ -18,6 +18,13 @@
 </template>
 
 <script>
+import {
+  observeBackdropCutout,
+  unobserveBackdropCutout,
+} from '@/utils/backdropMask';
+
+let modalCutoutSeq = 0;
+
 export default {
   name: 'Modal',
   props: {
@@ -44,6 +51,11 @@ export default {
       default: 'calc(min(23rem, 100vw))',
     },
   },
+  data() {
+    return {
+      cutoutId: `modal-${++modalCutoutSeq}`,
+    };
+  },
   computed: {
     modalStyles() {
       return {
@@ -51,6 +63,25 @@ export default {
         minWidth: this.minWidth,
       };
     },
+  },
+  watch: {
+    show: {
+      immediate: true,
+      handler(val) {
+        if (val) {
+          this.$nextTick(() => {
+            if (this.show && this.$refs.modal) {
+              observeBackdropCutout(this.cutoutId, this.$refs.modal, 12);
+            }
+          });
+        } else {
+          unobserveBackdropCutout(this.cutoutId);
+        }
+      },
+    },
+  },
+  beforeUnmount() {
+    unobserveBackdropCutout(this.cutoutId);
   },
   methods: {
     clickOutside() {
@@ -64,7 +95,7 @@ export default {
 
 <style lang="scss" scoped>
 .shade {
-  background: rgba(255, 255, 255, 0.58);
+  background: rgba(0, 0, 0, 0.24);
   position: fixed;
   top: 0;
   bottom: 0;
@@ -77,10 +108,12 @@ export default {
 }
 
 .modal {
-  background: rgba(255, 255, 255, 0.78);
-  box-shadow: 0 12px 16px -8px rgba(0, 0, 0, 0.1);
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(12px) opacity(1);
+  background: var(--color-popup-bg, rgba(255, 255, 255, 0.78));
+  box-shadow:
+    inset 0 1px 0 var(--color-popup-highlight, rgba(255, 255, 255, 0.5)),
+    var(--color-popup-shadow, 0 12px 16px -8px rgba(0, 0, 0, 0.1));
+  border: 1px solid var(--color-popup-border, rgba(0, 0, 0, 0.08));
+  backdrop-filter: var(--popup-backdrop-filter, blur(12px));
   padding: 24px 0;
   border-radius: 12px;
   width: 50vw;
@@ -181,13 +214,8 @@ export default {
 
 [data-theme='dark'] {
   .shade {
-    background: rgba(0, 0, 0, 0.38);
+    background: rgba(0, 0, 0, 0.42);
     color: var(--color-text);
-  }
-
-  .modal {
-    background: rgba(36, 36, 36, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.08);
   }
 }
 </style>

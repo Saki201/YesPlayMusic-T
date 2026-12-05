@@ -3,14 +3,14 @@
     class="lyrics-page"
     :class="{
       'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
+      'no-layout-transition': !layoutTransitionEnabled,
     }"
     :data-theme="theme"
   >
     <div
       v-if="
-        showLyrics &&
-        (settings.lyricsBackground === 'blur' ||
-          settings.lyricsBackground === 'dynamic')
+        settings.lyricsBackground === 'blur' ||
+        settings.lyricsBackground === 'dynamic'
       "
       class="lyrics-background-stack"
     >
@@ -18,7 +18,8 @@
         class="lyrics-background"
         :class="{
           'dynamic-background': settings.lyricsBackground === 'dynamic',
-          'is-paused': !player.playing || !showLyrics,
+          'is-paused':
+            !player.playing || !showLyrics || !layoutTransitionEnabled,
           'is-visible': activeBgLayer === 'a',
         }"
       >
@@ -32,20 +33,22 @@
         />
       </div>
       <div
+        v-if="bgLayerB"
         class="lyrics-background"
         :class="{
           'dynamic-background': settings.lyricsBackground === 'dynamic',
-          'is-paused': !player.playing || !showLyrics,
+          'is-paused':
+            !player.playing || !showLyrics || !layoutTransitionEnabled,
           'is-visible': activeBgLayer === 'b',
         }"
       >
         <div
           class="top-right"
-          :style="{ backgroundImage: bgLayerB ? `url(${bgLayerB})` : 'none' }"
+          :style="{ backgroundImage: `url(${bgLayerB})` }"
         />
         <div
           class="bottom-left"
-          :style="{ backgroundImage: bgLayerB ? `url(${bgLayerB})` : 'none' }"
+          :style="{ backgroundImage: `url(${bgLayerB})` }"
         />
       </div>
     </div>
@@ -61,11 +64,36 @@
           {{ date }}
         </div>
         <div class="cover">
-          <div class="cover-container">
-            <img :src="imageUrl" loading="lazy" decoding="async" />
+          <div
+            class="cover-container"
+            :style="
+              thumbImageUrl ? { backgroundImage: `url(${thumbImageUrl})` } : {}
+            "
+          >
+            <img
+              v-if="imageUrl"
+              :key="imageUrl"
+              :src="imageUrl"
+              loading="eager"
+              decoding="async"
+            />
+            <div
+              v-if="player.loading"
+              class="lyrics-cover-loading"
+              :title="player.loadingStage || '正在加载音源…'"
+            >
+              <span class="lyrics-cover-spinner"></span>
+              <span class="lyrics-cover-loading-text">{{
+                player.loadingStage || '正在加载…'
+              }}</span>
+            </div>
             <div
               class="shadow"
-              :style="{ backgroundImage: `url(${imageUrl})` }"
+              :style="{
+                backgroundImage: thumbImageUrl
+                  ? `url(${thumbImageUrl})`
+                  : 'none',
+              }"
             ></div>
           </div>
         </div>
@@ -284,7 +312,10 @@
       </div>
     </div>
     <div class="right-side">
-      <transition name="slide-fade" @enter="onLyricsPanelEnter">
+      <transition
+        :name="layoutTransitionEnabled ? 'slide-fade' : ''"
+        @enter="onLyricsPanelEnter"
+      >
         <div
           v-show="rightPanel === 'lyrics' && (!noLyric || lyricLoading)"
           ref="lyricsContainer"
@@ -377,7 +408,7 @@
           <svg-icon icon-class="arrow-up" />
         </button>
       </transition>
-      <transition name="slide-fade">
+      <transition :name="layoutTransitionEnabled ? 'slide-fade' : ''">
         <div v-show="rightPanel === 'comments'" class="comments-container">
           <div class="comments-head">
             评论<span v-if="commentTotal">
@@ -497,7 +528,7 @@ import {
   getTrackAvailableQualities,
   isAutoQualitySetting,
 } from '@/utils/audioFormat';
-import { getLyric } from '@/api/track';
+import { getLyric, peekLyricCache } from '@/api/track';
 import {
   getMusicCommentsNew,
   getCommentFloor,
@@ -537,6 +568,9 @@ export default {
       romalyric: [],
       lyricLoading: false,
       lyricRequestSeq: 0,
+      layoutTransitionEnabled: false,
+      layoutTransitionTimer: null,
+      openWorkTimer: null,
       lyricType: 'translation', // or 'romaPronunciation'
       highlightLyricIndex: -1,
       isUserScrollingLyrics: false,
@@ -588,11 +622,15 @@ export default {
       if (pic.startsWith('/')) return pic;
       return `${pic.replace(/^http:/, 'https:')}?param=512y512`;
     },
-    bgImageUrl() {
+    thumbImageUrl() {
       const pic = this.player.currentTrack?.al?.picUrl || '';
       if (!pic) return '';
       if (pic.startsWith('/')) return pic;
-      return `${pic.replace(/^http:/, 'https:')}?param=256y256`;
+      return `${pic.replace(/^http:/, 'https:')}?param=224y224`;
+    },
+    bgImageUrl() {
+      // 复用全站已缓存的 224x224 封面，避免背景与阴影二次请求 CDN 导致滞后
+      return this.thumbImageUrl;
     },
     isShowLyricTypeSwitch() {
       return this.romalyric.length > 0 && this.tlyric.length > 0;
@@ -748,9 +786,11 @@ export default {
     showLyrics(show) {
       this.clearUserScrollPause();
       if (show) {
+        this.lockLayoutTransitionDuringOpen();
         this.initDate();
-        this.setLyricsInterval();
-        this.getCoverColor();
+        // 先轻量同步一次高亮行，把 Vibrant 取色与 33ms 轮询推迟到 260ms 展开动画完成后启动，
+        // 避免开歌词首帧主线程与 GPU 动画抢帧
+        this.schedulePostOpenWork();
         if (
           this.rightPanel === 'comments' &&
           !this.comments.length &&
@@ -759,6 +799,9 @@ export default {
           this.loadComments();
         }
       } else {
+        this.clearLayoutTransitionTimer();
+        this.clearOpenWorkTimer();
+        this.layoutTransitionEnabled = false;
         clearInterval(this.lyricsInterval);
         this.lyricsInterval = null;
         clearInterval(this.timer);
@@ -772,15 +815,19 @@ export default {
   },
   created() {
     initFullscreenSync();
+    // 优先同步读取内存缓存：在首帧渲染前确定有词/无词布局，杜绝首开时的左右横向跳动
+    this.hydrateLyricFromMemory();
     this.getLyric();
     if (this.showLyrics) {
-      this.getCoverColor();
+      this.lockLayoutTransitionDuringOpen();
       this.initDate();
-      this.setLyricsInterval();
+      this.schedulePostOpenWork();
     }
   },
   beforeUnmount: function () {
     this.clearUserScrollPause();
+    this.clearLayoutTransitionTimer();
+    this.clearOpenWorkTimer();
     this.commentRequest = null;
     if (this.timer) {
       clearInterval(this.timer);
@@ -1153,6 +1200,86 @@ export default {
           state.loading = false;
         });
     },
+    clearOpenWorkTimer() {
+      if (this.openWorkTimer) {
+        clearTimeout(this.openWorkTimer);
+        this.openWorkTimer = null;
+      }
+    },
+    schedulePostOpenWork() {
+      this.clearOpenWorkTimer();
+      // 立即更新高亮索引（纯数据无 DOM 布局回流），滚动与 Vibrant 取色等滑入完成后再执行
+      const progress = this.player.seek(null, false) ?? 0;
+      this.highlightLyricIndex = this.computeCurrentLyricIndex(progress);
+      this.openWorkTimer = setTimeout(() => {
+        this.openWorkTimer = null;
+        if (!this.showLyrics) return;
+        this.setLyricsInterval();
+        this.getCoverColor();
+      }, 280);
+    },
+    clearLayoutTransitionTimer() {
+      if (this.layoutTransitionTimer) {
+        clearTimeout(this.layoutTransitionTimer);
+        this.layoutTransitionTimer = null;
+      }
+    },
+    lockLayoutTransitionDuringOpen() {
+      this.clearLayoutTransitionTimer();
+      this.layoutTransitionEnabled = false;
+      // 等 280ms slide-up 展开动画完全结束且首次歌词状态稳定后，再允许歌词/评论切换的横向过渡
+      this.layoutTransitionTimer = setTimeout(() => {
+        this.layoutTransitionTimer = null;
+        if (this.showLyrics && !this.lyricLoading) {
+          this.layoutTransitionEnabled = true;
+        }
+      }, 360);
+    },
+    applyParsedLyricData(data) {
+      if (!data?.lrc?.lyric && !data?.yrc?.lyric) {
+        this.lyric = [];
+        this.tlyric = [];
+        this.romalyric = [];
+        return false;
+      }
+      let { lyric, tlyric, romalyric } = lyricParser(data);
+      lyric = lyric.filter(l => !/^作(词|曲)\s*(:|：)\s*无$/.exec(l.content));
+      let includeAM =
+        lyric.length <= 10 &&
+        lyric.map(l => l.content).includes('纯音乐，请欣赏');
+      if (includeAM) {
+        let reg = /^作(词|曲)\s*(:|：)\s*/;
+        let author = this.currentTrack?.ar?.[0]?.name;
+        lyric = lyric.filter(l => {
+          let regExpArr = l.content.match(reg);
+          return !regExpArr || l.content.replace(regExpArr[0], '') !== author;
+        });
+      }
+      if (lyric.length === 1 && includeAM) {
+        this.lyric = [];
+        this.tlyric = [];
+        this.romalyric = [];
+        return false;
+      }
+      this.lyric = lyric;
+      this.tlyric = tlyric;
+      this.romalyric = romalyric;
+      if (tlyric.length * romalyric.length > 0) {
+        this.lyricType = 'translation';
+      } else {
+        this.lyricType = lyric.length > 0 ? 'translation' : 'romaPronunciation';
+      }
+      return true;
+    },
+    hydrateLyricFromMemory() {
+      const id = this.currentTrack?.id;
+      if (!id) return false;
+      const cached = peekLyricCache(id);
+      if (!cached) return false;
+      this.applyParsedLyricData(cached);
+      this.lyricLoading = false;
+      return true;
+    },
     getLyric() {
       const reqSeq = ++this.lyricRequestSeq;
       if (!this.currentTrack?.id) {
@@ -1162,61 +1289,31 @@ export default {
         this.lyricLoading = false;
         return;
       }
-      this.lyricLoading = true;
+      const hydrated = this.hydrateLyricFromMemory();
+      if (!hydrated) {
+        this.lyricLoading = true;
+      }
       return getLyric(this.currentTrack.id)
         .then(data => {
           if (reqSeq !== this.lyricRequestSeq) return false;
-          if (!data?.lrc?.lyric && !data?.yrc?.lyric) {
-            this.lyric = [];
-            this.tlyric = [];
-            this.romalyric = [];
-            this.lyricLoading = false;
-            return false;
-          } else {
-            let { lyric, tlyric, romalyric } = lyricParser(data);
-            lyric = lyric.filter(
-              l => !/^作(词|曲)\s*(:|：)\s*无$/.exec(l.content)
-            );
-            let includeAM =
-              lyric.length <= 10 &&
-              lyric.map(l => l.content).includes('纯音乐，请欣赏');
-            if (includeAM) {
-              let reg = /^作(词|曲)\s*(:|：)\s*/;
-              let author = this.currentTrack?.ar[0]?.name;
-              lyric = lyric.filter(l => {
-                let regExpArr = l.content.match(reg);
-                return (
-                  !regExpArr || l.content.replace(regExpArr[0], '') !== author
-                );
-              });
-            }
-            if (lyric.length === 1 && includeAM) {
-              this.lyric = [];
-              this.tlyric = [];
-              this.romalyric = [];
-              this.lyricLoading = false;
-              return false;
-            } else {
-              this.lyric = lyric;
-              this.tlyric = tlyric;
-              this.romalyric = romalyric;
-              if (tlyric.length * romalyric.length > 0) {
-                this.lyricType = 'translation';
-              } else {
-                this.lyricType =
-                  lyric.length > 0 ? 'translation' : 'romaPronunciation';
+          const hasLyrics = this.applyParsedLyricData(data);
+          this.lyricLoading = false;
+          if (this.showLyrics && !this.layoutTransitionTimer) {
+            // 首次展开期间若因冷请求延迟结束，先在无过渡态下静默就位，下一帧再恢复交互过渡
+            requestAnimationFrame(() => {
+              if (this.showLyrics && !this.layoutTransitionTimer) {
+                this.layoutTransitionEnabled = true;
               }
-              this.lyricLoading = false;
-              if (this.showLyrics && this.rightPanel === 'lyrics') {
-                this.$nextTick(() => {
-                  requestAnimationFrame(() => {
-                    this.syncHighlightAndScroll('auto');
-                  });
-                });
-              }
-              return true;
-            }
+            });
           }
+          if (hasLyrics && this.showLyrics && this.rightPanel === 'lyrics') {
+            this.$nextTick(() => {
+              requestAnimationFrame(() => {
+                this.syncHighlightAndScroll('auto');
+              });
+            });
+          }
+          return hasLyrics;
         })
         .catch(() => {
           if (reqSeq !== this.lyricRequestSeq) return false;
@@ -1346,7 +1443,9 @@ export default {
       if (this.settings.lyricsBackground !== true) return;
       const picUrl = this.currentTrack?.al?.picUrl;
       if (!picUrl || picUrl === this.lastCoverColorUrl) return;
-      const cover = picUrl.replace(/^http:/, 'https:') + '?param=256y256';
+      const cover = picUrl.startsWith('/')
+        ? picUrl
+        : picUrl.replace(/^http:/, 'https:') + '?param=224y224';
       Vibrant.from(cover, { colorCount: 1 })
         .getPalette()
         .then(palette => {
@@ -1387,7 +1486,7 @@ export default {
   overflow: hidden;
   overscroll-behavior: contain;
   contain: layout style paint;
-  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .lyrics-background {
@@ -1408,18 +1507,20 @@ export default {
   contain: strict;
 }
 
+/* 1/4 尺寸离屏模糊 + 4x GPU 放大：等效全屏柔光，GPU 像素填充与高斯模糊开销降低约 12 倍，
+   同时移除触发全屏回读混合的 mix-blend-mode: luminosity，滑入滑出丝滑不掉帧 */
 .lyrics-background {
-  filter: blur(24px) contrast(var(--contrast-lyrics-background))
+  filter: blur(14px) contrast(var(--contrast-lyrics-background))
     brightness(var(--brightness-lyrics-background));
   position: absolute;
   top: 0;
   left: 0;
-  height: 50vh;
-  width: 50vw;
-  transform: scale(2) translateZ(0);
+  height: 25vh;
+  width: 25vw;
+  transform: scale(4) translateZ(0);
   transform-origin: 0 0;
   opacity: 0;
-  transition: opacity 0.9s ease;
+  transition: opacity 0.8s ease;
   &.is-visible {
     opacity: 1;
   }
@@ -1429,18 +1530,17 @@ export default {
   .top-right,
   .bottom-left {
     z-index: 0;
-    width: 75vmax;
-    height: 75vmax;
-    opacity: 0.6;
+    width: 38vmax;
+    height: 38vmax;
+    opacity: 0.56;
     position: absolute;
     background-size: cover;
-    will-change: transform;
   }
 
   .top-right {
     right: 0;
     top: 0;
-    mix-blend-mode: luminosity;
+    opacity: 0.46;
   }
 
   .bottom-left {
@@ -1482,7 +1582,9 @@ export default {
   margin-right: 32px;
   margin-top: 24px;
   align-items: center;
-  transition: all 0.5s;
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-right 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 
   z-index: 1;
 
@@ -1643,6 +1745,12 @@ export default {
 
   .cover-container {
     position: relative;
+    width: 54vh;
+    height: 54vh;
+    border-radius: 0.75em;
+    background-size: cover;
+    background-position: center;
+    background-color: var(--color-secondary-bg-for-transparent);
   }
 
   img {
@@ -1651,6 +1759,39 @@ export default {
     height: 54vh;
     user-select: none;
     object-fit: cover;
+    display: block;
+  }
+
+  .lyrics-cover-loading {
+    position: absolute;
+    inset: 0;
+    border-radius: 0.75em;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: rgba(0, 0, 0, 0.44);
+    backdrop-filter: blur(4px);
+    color: #fff;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .lyrics-cover-spinner {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.28);
+    border-top-color: #fff;
+    animation: lyrics-cover-spin 0.75s linear infinite;
+  }
+
+  .lyrics-cover-loading-text {
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0.92;
+    letter-spacing: 0.2px;
   }
 
   .shadow {
@@ -1658,8 +1799,8 @@ export default {
     top: 12px;
     height: 54vh;
     width: 54vh;
-    filter: blur(16px) opacity(0.6);
-    transform: scale(0.92, 0.96);
+    filter: blur(14px) opacity(0.55);
+    transform: scale(0.92, 0.96) translateZ(0);
     z-index: -1;
     background-size: cover;
     border-radius: 0.75em;
@@ -1725,7 +1866,7 @@ export default {
     .line {
       margin: 2px 0;
       padding: 12px 18px;
-      transition: 0.5s;
+      transition: background-color 0.2s ease;
       border-radius: 12px;
 
       &:hover {
@@ -1735,14 +1876,14 @@ export default {
       .content {
         transform-origin: center left;
         transform: scale(0.95);
-        transition: all 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        transition: transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
         user-select: none;
 
         span {
           opacity: 0.28;
           cursor: default;
           font-size: 1em;
-          transition: all 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+          transition: opacity 0.3s ease;
         }
 
         span.translation {
@@ -1990,9 +2131,19 @@ export default {
 
 .lyrics-page.no-lyric {
   .left-side {
-    transition: all 0.5s;
+    transition:
+      transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      margin-right 0.42s cubic-bezier(0.22, 1, 0.36, 1);
     transform: translateX(27vh);
     margin-right: 0;
+  }
+}
+
+.lyrics-page.no-layout-transition {
+  .left-side,
+  .right-side .lyrics-container,
+  .right-side .comments-container {
+    transition: none !important;
   }
 }
 
@@ -2013,12 +2164,13 @@ export default {
 
 .slide-up-enter-active,
 .slide-up-leave-active {
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
-.slide-up-enter-from, .slide-up-leave-to /* .fade-leave-active below version 2.1.8 */ {
-  transform: translateY(100%);
+.slide-up-enter-from,
+.slide-up-leave-to {
+  transform: translate3d(0, 100%, 0);
 }
 
 .slide-fade-enter-active {
@@ -2046,5 +2198,10 @@ export default {
 .back-pill-fade-leave-to {
   opacity: 0;
   transform: translateY(8px);
+}
+@keyframes lyrics-cover-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

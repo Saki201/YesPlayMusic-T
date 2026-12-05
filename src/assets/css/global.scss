@@ -50,7 +50,13 @@
   --color-secondary: #7a7a7b;
   --color-secondary-bg: #f5f5f7;
   --color-navbar-bg: rgba(255, 255, 255, 0.96);
-  --color-drawer-bg: rgba(255, 255, 255, 0.92);
+  --color-drawer-bg: rgba(255, 255, 255, var(--bg-drawer-alpha, 0.92));
+  --color-popup-bg: rgba(255, 255, 255, var(--bg-popup-alpha, 0.94));
+  --color-popup-border: rgba(0, 0, 0, 0.08);
+  --color-popup-highlight: rgba(255, 255, 255, 0.65);
+  --color-popup-shadow: 0 12px 32px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+  --popup-backdrop-filter: blur(var(--bg-popup-blur, 20px)) saturate(165%);
   --color-primary-bg-for-transparent: rgba(189, 207, 255, 0.28);
   --color-secondary-bg-for-transparent: rgba(209, 209, 214, 0.28);
   --color-track-playing-bg: rgba(51, 94, 234, 0.1);
@@ -70,7 +76,13 @@
   --color-secondary: #7a7a7b;
   --color-secondary-bg: #323232;
   --color-navbar-bg: rgba(34, 34, 34, 0.96);
-  --color-drawer-bg: rgba(30, 30, 34, 0.92);
+  --color-drawer-bg: rgba(30, 30, 34, var(--bg-drawer-alpha, 0.92));
+  --color-popup-bg: rgba(34, 34, 38, var(--bg-popup-alpha, 0.94));
+  --color-popup-border: rgba(255, 255, 255, 0.1);
+  --color-popup-highlight: rgba(255, 255, 255, 0.08);
+  --color-popup-shadow: 0 14px 36px rgba(0, 0, 0, 0.42),
+    0 2px 10px rgba(0, 0, 0, 0.24);
+  --popup-backdrop-filter: blur(var(--bg-popup-blur, 20px)) saturate(165%);
   --color-primary-bg-for-transparent: rgba(255, 255, 255, 0.12);
   --color-secondary-bg-for-transparent: rgba(255, 255, 255, 0.08);
   --color-track-playing-bg: rgba(115, 155, 255, 0.16);
@@ -94,7 +106,12 @@ html[data-custom-bg='true'] {
     --color-body-bg: rgba(255, 255, 255, var(--bg-veil-alpha, 0.23));
     --color-navbar-bg: rgba(255, 255, 255, var(--bg-bar-alpha, 0.09));
     --color-secondary-bg: rgba(245, 245, 247, var(--bg-surface-alpha, 0.45));
-    --color-drawer-bg: rgba(255, 255, 255, 0.88);
+    --color-drawer-bg: rgba(248, 249, 252, var(--bg-drawer-alpha, 0.48));
+    --color-popup-bg: rgba(248, 249, 252, var(--bg-popup-alpha, 0.44));
+    --color-popup-border: rgba(255, 255, 255, 0.5);
+    --color-popup-highlight: rgba(255, 255, 255, 0.68);
+    --color-popup-shadow: 0 14px 34px rgba(0, 0, 0, 0.14),
+      0 0 0 1px rgba(0, 0, 0, 0.06);
     --color-track-playing-bg: rgba(51, 94, 234, 0.16);
     --color-track-playing-hover-bg: rgba(51, 94, 234, 0.22);
     --color-track-playing-border: rgba(51, 94, 234, 0.22);
@@ -106,7 +123,12 @@ html[data-custom-bg='true'] {
     --color-body-bg: rgba(22, 22, 26, var(--bg-veil-alpha, 0.25));
     --color-navbar-bg: rgba(18, 18, 22, var(--bg-bar-alpha, 0.12));
     --color-secondary-bg: rgba(50, 50, 56, var(--bg-surface-alpha, 0.48));
-    --color-drawer-bg: rgba(26, 26, 30, 0.9);
+    --color-drawer-bg: rgba(28, 28, 34, var(--bg-drawer-alpha, 0.52));
+    --color-popup-bg: rgba(30, 30, 36, var(--bg-popup-alpha, 0.48));
+    --color-popup-border: rgba(255, 255, 255, 0.14);
+    --color-popup-highlight: rgba(255, 255, 255, 0.12);
+    --color-popup-shadow: 0 16px 40px rgba(0, 0, 0, 0.46),
+      0 0 0 1px rgba(0, 0, 0, 0.22);
     --color-track-playing-bg: rgba(120, 158, 255, 0.18);
     --color-track-playing-hover-bg: rgba(120, 158, 255, 0.24);
     --color-track-playing-border: rgba(150, 184, 255, 0.22);
@@ -131,6 +153,17 @@ html[data-custom-bg='true'] {
   .player {
     backdrop-filter: none !important;
     border-top: 1px solid rgba(128, 128, 128, 0.14);
+  }
+}
+
+/* Win11 系统原生材质（无自定义壁纸）由 DWM 提供真实硬件模糊，浮层配合 main 挖空直接透出系统云母/亚克力，
+   关闭浮层自身的 backdrop-filter 以消除透明画布边缘采样污迹与额外 GPU 合成开销 */
+html[data-backdrop='mica']:not([data-custom-bg='true']),
+html[data-backdrop='acrylic']:not([data-custom-bg='true']),
+html[data-backdrop='tabbed']:not([data-custom-bg='true']) {
+  body,
+  body[data-theme='dark'] {
+    --popup-backdrop-filter: none;
   }
 }
 

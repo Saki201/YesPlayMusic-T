@@ -7,28 +7,41 @@
     @mouseover="hover = true"
     @mouseleave="hover = false"
   >
-    <img
-      v-if="!isAlbum"
-      :src="imgUrl"
-      loading="lazy"
-      decoding="async"
-      :class="{ hover: focus }"
-      @click="goToAlbum($event)"
-    />
+    <div v-if="!isAlbum" class="cover-box" @click="goToAlbum($event)">
+      <img
+        :src="imgUrl"
+        loading="lazy"
+        decoding="async"
+        :class="{ hover: focus }"
+      />
+      <div v-if="isLoading" class="row-loading-overlay" title="正在加载音源…">
+        <span class="row-spinner"></span>
+      </div>
+    </div>
     <div v-if="showOrderNumber" class="no">
-      <button v-show="focus && playable && !isPlaying" @click.stop="playTrack">
-        <svg-icon
-          icon-class="play"
-          style="height: 14px; width: 14px"
-        ></svg-icon>
-      </button>
-      <span v-show="(!focus || !playable) && !isPlaying">{{ trackNo }}</span>
-      <button v-show="isPlaying">
-        <svg-icon
-          icon-class="volume"
-          style="height: 16px; width: 16px"
-        ></svg-icon>
-      </button>
+      <span
+        v-if="isLoading"
+        class="row-spinner inline"
+        title="正在加载音源…"
+      ></span>
+      <template v-else>
+        <button
+          v-show="focus && playable && !isPlaying"
+          @click.stop="playTrack"
+        >
+          <svg-icon
+            icon-class="play"
+            style="height: 14px; width: 14px"
+          ></svg-icon>
+        </button>
+        <span v-show="(!focus || !playable) && !isPlaying">{{ trackNo }}</span>
+        <button v-show="isPlaying">
+          <svg-icon
+            icon-class="volume"
+            style="height: 16px; width: 16px"
+          ></svg-icon>
+        </button>
+      </template>
     </div>
     <div class="title-and-artist">
       <div class="container">
@@ -181,12 +194,22 @@ export default {
       // currentTrack 可能尚未初始化为完整对象
       return this.$store.state.player?.currentTrack?.id === this.track?.id;
     },
+    isLoading() {
+      const p = this.$store.state.player;
+      return (
+        p?.loading === true &&
+        p?.pendingTrackId != null &&
+        String(p.pendingTrackId) === String(this.track?.id)
+      );
+    },
     trackClass() {
       let trackClass = [this.type];
       if (!this.playable && this.showUnavailableSongInGreyStyle)
         trackClass.push('disable');
       if (this.isPlaying && this.highlightPlayingTrack)
         trackClass.push('playing');
+      if (this.isLoading && !this.isPlaying && this.highlightPlayingTrack)
+        trackClass.push('loading');
       if (this.focus) trackClass.push('focus');
       return trackClass;
     },
@@ -295,13 +318,52 @@ button {
     }
   }
 
-  img {
-    border-radius: 8px;
+  .cover-box {
+    position: relative;
     height: 46px;
     width: 46px;
     margin-right: 20px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
     border: 1px solid rgba(0, 0, 0, 0.04);
     cursor: pointer;
+
+    img {
+      height: 100%;
+      width: 100%;
+      margin-right: 0;
+      border-radius: 0;
+      border: none;
+      object-fit: cover;
+      display: block;
+    }
+
+    .row-loading-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.46);
+      backdrop-filter: blur(1.5px);
+    }
+  }
+
+  .row-spinner {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-top-color: #fff;
+    animation: track-row-spin 0.72s linear infinite;
+
+    &.inline {
+      width: 14px;
+      height: 14px;
+      border-color: rgba(51, 94, 234, 0.25);
+      border-top-color: var(--color-primary);
+    }
   }
 
   img.hover {
@@ -417,12 +479,11 @@ button {
 }
 
 .track.tracklist {
-  img {
+  .cover-box {
     height: 36px;
     width: 36px;
     border-radius: 6px;
     margin-right: 14px;
-    cursor: pointer;
   }
   .title {
     font-size: 16px;
@@ -440,6 +501,12 @@ button {
   width: 80px;
   display: flex;
   justify-content: flex-end;
+}
+
+.track.loading {
+  background: var(--color-track-hover-bg, rgba(51, 94, 234, 0.08));
+  box-shadow: inset 0 0 0 1px
+    var(--color-track-playing-border, rgba(51, 94, 234, 0.16));
 }
 
 .track.playing {
@@ -468,6 +535,12 @@ button {
   .no span {
     color: var(--color-primary);
     opacity: 0.78;
+  }
+}
+
+@keyframes track-row-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 </style>
