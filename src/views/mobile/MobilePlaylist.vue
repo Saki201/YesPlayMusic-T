@@ -41,14 +41,18 @@
           {{ playlist.description }}
         </p>
 
-        <!-- 50/50 并排「播放」与「随机播放」双主按钮 -->
-        <div class="action-pair">
+        <!-- 单行黄金操作区：播放 + 随机 + 圆形无框收藏 -->
+        <div class="action-pair" :class="{ 'has-fav': canSubscribe }">
           <button
             class="pair-btn primary"
             :disabled="!tracks.length"
             @click="playAll(false)"
           >
-            <svg-icon icon-class="play" />
+            <svg viewBox="0 0 24 24" fill="currentColor" class="btn-ico">
+              <path
+                d="M7.4 5.1c0-1.15 1.24-1.88 2.24-1.29l10.8 6.28c.98.57.98 2.01 0 2.58l-10.8 6.28c-1 .59-2.24-.14-2.24-1.29V5.1z"
+              />
+            </svg>
             <span>播放全部</span>
           </button>
           <button
@@ -56,54 +60,92 @@
             :disabled="!tracks.length"
             @click="playAll(true)"
           >
-            <svg-icon icon-class="shuffle" />
-            <span>随机播放</span>
-          </button>
-        </div>
-
-        <!-- 克制次级操作栏（收藏 / 展开筛选 / 排序） -->
-        <div class="sub-actions">
-          <button
-            v-if="canSubscribe"
-            class="sub-pill"
-            :class="{ active: playlist.subscribed }"
-            @click="toggleSubscribe"
-          >
-            <svg-icon
-              :icon-class="playlist.subscribed ? 'heart-solid' : 'heart'"
-            />
-            <span>{{ playlist.subscribed ? '已收藏' : '收藏歌单' }}</span>
-          </button>
-          <button
-            class="sub-pill"
-            :class="{ active: showFilterBar }"
-            @click="toggleFilterBar"
-          >
             <svg
-              class="mini-svg"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               stroke-width="2"
               stroke-linecap="round"
+              stroke-linejoin="round"
+              class="btn-ico"
             >
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
+              <path d="M16 3h5v5" />
+              <path d="M4 20 21 3" />
+              <path d="M21 16v5h-5" />
+              <path d="M15 15 21 21" />
+              <path d="M4 4 9 9" />
             </svg>
-            <span>歌单内筛选</span>
+            <span>随机</span>
           </button>
           <button
-            class="sub-pill"
-            :class="{ active: sortMode !== 'default' }"
-            @click="openSortSheet"
+            v-if="canSubscribe"
+            class="fav-circle-btn"
+            :class="{ active: playlist.subscribed }"
+            :aria-label="playlist.subscribed ? '取消收藏歌单' : '收藏歌单'"
+            @click="toggleSubscribe"
           >
-            <span>{{ currentSortLabel }}</span>
+            <svg
+              v-if="playlist.subscribed"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              class="btn-ico"
+            >
+              <path
+                d="M12 20.6c-.34 0-.68-.12-.96-.35C7.18 17.04 3.5 13.78 3.5 9.35 3.5 6.46 5.74 4.3 8.5 4.3c1.54 0 2.98.72 3.5 1.85.52-1.13 1.96-1.85 3.5-1.85 2.76 0 5 2.16 5 5.05 0 4.43-3.68 7.69-7.54 10.9-.28.23-.62.35-.96.35z"
+              />
+            </svg>
+            <svg
+              v-else
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.95"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="btn-ico"
+            >
+              <path
+                d="M12 20.2c-.3 0-.6-.11-.85-.32C7.42 16.78 4 13.66 4 9.4 4 6.82 6 4.8 8.55 4.8c1.56 0 2.9.8 3.45 2.02.55-1.22 1.89-2.02 3.45-2.02C18 4.8 20 6.82 20 9.4c0 4.26-3.42 7.38-7.15 10.48-.25.21-.55.32-.85.32z"
+              />
+            </svg>
           </button>
         </div>
       </div>
     </header>
 
     <div class="pl-body">
+      <!-- 列表轻量工具栏（筛选与排序无框收束于列表头右侧，解放首屏留白） -->
+      <div v-if="tracks.length" class="pl-list-bar">
+        <span class="pl-list-meta">{{ displayedTracks.length }} 首曲目</span>
+        <div class="pl-list-tools">
+          <button
+            class="pl-tool-btn"
+            :class="{ active: showFilterBar }"
+            aria-label="歌单内筛选"
+            @click="toggleFilterBar"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.95"
+              stroke-linecap="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+          </button>
+          <button
+            class="pl-tool-btn text-tool"
+            :class="{ active: sortMode !== 'default' }"
+            aria-label="排序方式"
+            @click="openSortSheet"
+          >
+            <span>{{ currentSortLabel }}</span>
+          </button>
+        </div>
+      </div>
+
       <!-- 按需展开的歌单内搜索条 -->
       <div v-if="showFilterBar" class="inline-filter-bar">
         <input
@@ -131,7 +173,14 @@
         >
           <div class="row-cover">
             <img :src="trackCoverOf(track)" loading="lazy" alt="" />
-            <div v-if="isPlayingTrack(track.id)" class="playing-dot"></div>
+            <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
+              <span
+                class="m-eq-bars"
+                :class="{ paused: !player.playing }"
+                aria-hidden="true"
+                ><i></i><i></i><i></i
+              ></span>
+            </div>
           </div>
           <div class="row-info">
             <div class="row-title">
@@ -758,10 +807,10 @@ export default {
 
   .pl-title {
     margin: 18px 0 0;
-    font-size: 20.5px;
-    font-weight: 800;
+    font-size: 21px;
+    font-weight: 700;
     line-height: 1.28;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
     max-width: 100%;
   }
 
@@ -771,9 +820,9 @@ export default {
     align-items: center;
     justify-content: center;
     gap: 5px;
-    font-size: 12.5px;
-    font-weight: 600;
-    opacity: 0.56;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--m-ink-secondary);
 
     .creator-avatar {
       width: 18px;
@@ -786,9 +835,9 @@ export default {
   .pl-desc-preview {
     margin: 10px 0 0;
     max-width: 92%;
-    font-size: 12.5px;
-    line-height: 1.48;
-    opacity: 0.56;
+    font-size: 13px;
+    line-height: 1.54;
+    color: var(--m-ink-secondary);
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -798,30 +847,35 @@ export default {
 
 .action-pair {
   width: 100%;
-  margin-top: 18px;
+  margin-top: 20px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 11px;
+  gap: 10px;
+  align-items: center;
+
+  &.has-fav {
+    grid-template-columns: 1fr 1fr 44px;
+  }
 
   .pair-btn {
     height: 44px;
-    border-radius: 12px;
+    border-radius: 13px;
     border: none;
     font-size: 14.5px;
-    font-weight: 700;
+    font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 7px;
     transition: transform 0.14s ease;
 
     &:active {
       transform: scale(0.96);
     }
 
-    .svg-icon {
-      width: 15px;
-      height: 15px;
+    .btn-ico {
+      width: 16px;
+      height: 16px;
     }
 
     &.primary {
@@ -830,85 +884,122 @@ export default {
     }
 
     &.secondary {
-      background: var(--m-surface);
+      background: var(--m-surface-muted);
       color: var(--m-accent);
-      border: 0.5px solid var(--m-hairline);
     }
   }
-}
 
-.sub-actions {
-  margin-top: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
-
-  .sub-pill {
-    display: inline-flex;
+  .fav-circle-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    border: none;
+    background: var(--m-surface-muted);
+    color: var(--m-ink-secondary);
+    display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    border: 0.5px solid var(--m-hairline);
-    background: var(--m-surface);
-    color: var(--color-text);
-    font-size: 12px;
-    font-weight: 600;
-    opacity: 0.84;
+    justify-content: center;
+    padding: 0;
+    transition:
+      transform 0.14s ease,
+      color 0.14s ease,
+      background 0.14s ease;
 
-    .svg-icon,
-    .mini-svg {
-      width: 13px;
-      height: 13px;
+    .btn-ico {
+      width: 19px;
+      height: 19px;
     }
 
     &.active {
-      border-color: transparent;
       background: var(--m-accent-soft);
       color: var(--m-accent);
-      opacity: 1;
+    }
+
+    &:active {
+      transform: scale(0.92);
     }
   }
 }
 
 .pl-body {
-  padding: 2px 16px 16px;
+  padding: 0 16px 16px;
+}
+
+.pl-list-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 6px;
+
+  .pl-list-meta {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--m-ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pl-list-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .pl-tool-btn {
+    min-width: 40px;
+    height: 36px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--m-ink-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    &.active {
+      color: var(--m-accent);
+      font-weight: 600;
+    }
+  }
 }
 
 .inline-filter-bar {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 12px;
-  margin-bottom: 12px;
-  border-radius: 10px;
-  background: var(--m-surface);
-  border: 0.5px solid var(--m-hairline);
+  height: 40px;
+  padding: 0 14px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--m-surface-muted);
 
   input {
     flex: 1;
     min-width: 0;
     border: none;
     background: transparent;
-    color: var(--color-text);
+    color: var(--m-ink, var(--color-text));
     font-size: 14px;
     outline: none;
     user-select: text;
     &::placeholder {
-      color: var(--color-text);
-      opacity: 0.4;
+      color: var(--m-ink-secondary);
     }
   }
 
   .clear-x {
     border: none;
-    background: var(--m-surface-muted);
-    color: var(--color-text);
-    width: 20px;
-    height: 20px;
+    background: var(--m-surface);
+    color: var(--m-ink-secondary);
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
     font-size: 11px;
   }
@@ -919,7 +1010,7 @@ export default {
   padding: 48px 16px;
   text-align: center;
   font-size: 13.5px;
-  opacity: 0.48;
+  color: var(--m-ink-secondary);
 }
 
 .track-rows {
@@ -932,29 +1023,29 @@ export default {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 4px;
+  padding: 8px 2px;
   border-radius: 10px;
 
   &::after {
     content: '';
     position: absolute;
-    left: 60px;
-    right: 4px;
+    left: 58px;
+    right: 2px;
     bottom: 0;
     height: 0.5px;
     background: var(--m-hairline);
     pointer-events: none;
   }
 
-  &:last-child::after,
-  &.playing::after {
+  &:last-child::after {
     display: none;
   }
 
   &.playing {
-    background: var(--m-accent-soft);
+    background: transparent;
     .row-title {
       color: var(--m-accent);
+      font-weight: 600;
     }
   }
 
@@ -970,24 +1061,12 @@ export default {
     overflow: hidden;
     flex-shrink: 0;
     background: var(--m-surface-muted);
-    border: 0.5px solid var(--m-cover-rim);
 
     img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
-    }
-
-    .playing-dot {
-      position: absolute;
-      right: 4px;
-      bottom: 4px;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--m-accent);
-      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
     }
   }
 
@@ -997,37 +1076,37 @@ export default {
   }
 
   .row-title {
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 15.5px;
+    font-weight: 500;
     letter-spacing: -0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 
     .row-sub-tag {
-      font-weight: 500;
-      opacity: 0.52;
+      font-weight: 400;
+      color: var(--m-ink-secondary);
       margin-left: 4px;
     }
   }
 
   .row-sub {
     margin-top: 2px;
-    font-size: 12px;
-    opacity: 0.52;
+    font-size: 12.5px;
+    color: var(--m-ink-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .row-more-btn {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: var(--color-text);
-    opacity: 0.44;
+    color: var(--m-label-muted);
     display: flex;
     align-items: center;
     justify-content: center;

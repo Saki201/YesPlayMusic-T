@@ -13,18 +13,25 @@
 }
 
 html[data-mobile='true'] {
-  --m-accent: #3a63b5;
-  --m-accent-soft: rgba(58, 99, 181, 0.11);
-  --m-canvas: #f8f9fb;
+  /* 暖纸画册浅色语义令牌（全部核算 WCAG 2.1 AA/AAA 对比度） */
+  --m-accent: #2f56a8;
+  --m-accent-soft: rgba(47, 86, 168, 0.1);
+  --m-canvas: #f7f8fa;
   --m-surface: #ffffff;
-  --m-surface-muted: rgba(15, 23, 42, 0.045);
-  --m-hairline: rgba(15, 23, 42, 0.085);
-  --m-cover-rim: rgba(15, 23, 42, 0.08);
-  --m-glass-bg: rgba(250, 251, 253, 0.78);
-  --m-glass-border: rgba(15, 23, 42, 0.09);
-  --m-glass-highlight: rgba(255, 255, 255, 0.72);
-  --color-primary: #3a63b5;
-  --color-primary-bg-for-transparent: rgba(58, 99, 181, 0.11);
+  --m-surface-muted: rgba(17, 20, 26, 0.048);
+  --m-ink: #11141a;
+  --m-ink-secondary: #59606e;
+  --m-label-muted: #525968;
+  --m-hairline: rgba(17, 20, 26, 0.075);
+  --m-cover-rim: rgba(17, 20, 26, 0.06);
+  --m-cover-shadow:
+    0 8px 22px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --m-glass-bg: rgba(250, 251, 254, 0.8);
+  --m-glass-border: rgba(17, 20, 26, 0.08);
+  --m-glass-highlight: rgba(255, 255, 255, 0.88);
+  --color-text: #11141a;
+  --color-primary: #2f56a8;
+  --color-primary-bg-for-transparent: rgba(47, 86, 168, 0.1);
 
   overscroll-behavior-y: none;
   -webkit-text-size-adjust: 100%;
@@ -35,21 +42,28 @@ html[data-mobile='true'] {
   overflow-x: hidden !important;
 
   body[data-theme='dark'] {
-    --m-accent: #739cf0;
-    --m-accent-soft: rgba(115, 156, 240, 0.15);
-    --m-canvas: #090a0d;
-    --m-surface: #13151b;
-    --m-surface-muted: rgba(255, 255, 255, 0.065);
-    --m-hairline: rgba(255, 255, 255, 0.085);
-    --m-cover-rim: rgba(255, 255, 255, 0.1);
-    --m-glass-bg: rgba(20, 22, 28, 0.74);
-    --m-glass-border: rgba(255, 255, 255, 0.1);
-    --m-glass-highlight: rgba(255, 255, 255, 0.14);
-    --color-primary: #739cf0;
-    --color-primary-bg-for-transparent: rgba(115, 156, 240, 0.15);
-    --color-body-bg: #090a0d;
-    --color-secondary-bg: #13151b;
-    background-color: #090a0d;
+    /* 曜石暗房深色语义令牌 */
+    --m-accent: #7aa2f7;
+    --m-accent-soft: rgba(122, 162, 247, 0.14);
+    --m-canvas: #0a0b0f;
+    --m-surface: #14171f;
+    --m-surface-muted: rgba(255, 255, 255, 0.068);
+    --m-ink: #eef1f6;
+    --m-ink-secondary: #98a1b3;
+    --m-label-muted: #9ba3b4;
+    --m-hairline: rgba(255, 255, 255, 0.08);
+    --m-cover-rim: rgba(255, 255, 255, 0.09);
+    --m-cover-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.24);
+    --m-glass-bg: rgba(20, 23, 31, 0.78);
+    --m-glass-border: rgba(255, 255, 255, 0.11);
+    --m-glass-highlight: rgba(255, 255, 255, 0.16);
+    --color-text: #eef1f6;
+    --color-primary: #7aa2f7;
+    --color-primary-bg-for-transparent: rgba(122, 162, 247, 0.14);
+    --color-body-bg: #0a0b0f;
+    --color-secondary-bg: #14171f;
+    background-color: #0a0b0f;
   }
 
   body,
@@ -178,12 +192,70 @@ html[data-mobile='true'] {
     }
 
     &.playing {
-      background: var(--m-accent-soft) !important;
+      background: transparent !important;
       box-shadow: none !important;
-      &::after {
-        display: none;
+      .title {
+        color: var(--m-accent) !important;
+        font-weight: 600 !important;
       }
     }
+  }
+
+  /* ===== 共享三柱动态声波指示器（替代塑料蓝底块与生硬白圈） ===== */
+  .m-eq-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2.5px;
+    height: 13px;
+    width: 14px;
+    flex-shrink: 0;
+
+    i {
+      display: block;
+      width: 2.5px;
+      border-radius: 999px;
+      background: currentColor;
+      animation: m-eq-dance 0.9s ease-in-out infinite alternate;
+      transform-origin: bottom center;
+
+      &:nth-child(1) {
+        height: 60%;
+        animation-delay: -0.15s;
+      }
+      &:nth-child(2) {
+        height: 100%;
+        animation-delay: -0.55s;
+      }
+      &:nth-child(3) {
+        height: 48%;
+        animation-delay: -0.32s;
+      }
+    }
+
+    &.paused i {
+      animation: none;
+      &:nth-child(1) {
+        height: 46%;
+      }
+      &:nth-child(2) {
+        height: 86%;
+      }
+      &:nth-child(3) {
+        height: 62%;
+      }
+    }
+  }
+
+  .m-eq-cover-mask {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10, 12, 18, 0.42);
+    color: #ffffff;
+    pointer-events: none;
   }
 
   /* ===== 设置页：克制画廊分组列表（去沉重厚重卡片） ===== */
@@ -359,5 +431,63 @@ html[data-mobile='true'] {
     font-size: 13px !important;
     font-weight: 600 !important;
     text-align: center;
+  }
+}
+
+@keyframes m-eq-dance {
+  0% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+  100% {
+    transform: scaleY(0.46);
+  }
+}
+
+/* ===== Apple HIG 无障碍回退：减弱透明度 / 增强对比度 / 减弱动效 ===== */
+@media (prefers-reduced-transparency: reduce) {
+  html[data-mobile='true'] {
+    --m-glass-bg: var(--m-surface);
+
+    .mobile-topbar,
+    .mobile-player-bar,
+    .mobile-tabbar,
+    .fm-glass-panel {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+  }
+}
+
+@media (prefers-contrast: more) {
+  html[data-mobile='true'] {
+    --m-ink: #000000;
+    --m-ink-secondary: #333842;
+    --m-label-muted: #2d323c;
+    --m-hairline: rgba(0, 0, 0, 0.22);
+    --m-glass-border: rgba(0, 0, 0, 0.26);
+    --m-accent: #1d4291;
+    --color-text: #000000;
+
+    body[data-theme='dark'] {
+      --m-ink: #ffffff;
+      --m-ink-secondary: #c8d0de;
+      --m-label-muted: #d2d9e6;
+      --m-hairline: rgba(255, 255, 255, 0.26);
+      --m-glass-border: rgba(255, 255, 255, 0.3);
+      --m-accent: #95b8ff;
+      --color-text: #ffffff;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-mobile='true'] {
+    .m-eq-bars i,
+    .mobile-lyrics-page .mesh-blob {
+      animation: none !important;
+    }
   }
 }

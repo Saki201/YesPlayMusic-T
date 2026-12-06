@@ -57,7 +57,14 @@
         >
           <div class="row-cover">
             <img :src="trackCoverOf(track)" loading="lazy" alt="" />
-            <div v-if="isPlayingTrack(track.id)" class="playing-dot"></div>
+            <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
+              <span
+                class="m-eq-bars"
+                :class="{ paused: !player.playing }"
+                aria-hidden="true"
+                ><i></i><i></i><i></i
+              ></span>
+            </div>
           </div>
           <div class="row-info">
             <div class="row-title">
@@ -489,29 +496,29 @@ export default {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 4px;
+  padding: 8px 2px;
   border-radius: 10px;
 
   &::after {
     content: '';
     position: absolute;
-    left: 60px;
-    right: 4px;
+    left: 58px;
+    right: 2px;
     bottom: 0;
     height: 0.5px;
     background: var(--m-hairline);
     pointer-events: none;
   }
 
-  &:last-child::after,
-  &.playing::after {
+  &:last-child::after {
     display: none;
   }
 
   &.playing {
-    background: var(--m-accent-soft);
+    background: transparent;
     .row-title {
       color: var(--m-accent);
+      font-weight: 600;
     }
   }
 
@@ -527,24 +534,12 @@ export default {
     overflow: hidden;
     flex-shrink: 0;
     background: var(--m-surface-muted);
-    border: 0.5px solid var(--m-cover-rim);
 
     img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
-    }
-
-    .playing-dot {
-      position: absolute;
-      right: 4px;
-      bottom: 4px;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--m-accent);
-      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
     }
   }
 
@@ -554,16 +549,16 @@ export default {
   }
 
   .row-title {
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 15.5px;
+    font-weight: 500;
     letter-spacing: -0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 
     .row-sub-tag {
-      font-weight: 500;
-      opacity: 0.52;
+      font-weight: 400;
+      color: var(--m-ink-secondary);
       margin-left: 4px;
     }
   }
@@ -573,8 +568,8 @@ export default {
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
-    opacity: 0.56;
+    font-size: 12.5px;
+    color: var(--m-ink-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -585,20 +580,19 @@ export default {
       border-radius: 4px;
       background: var(--m-accent-soft);
       color: var(--m-accent);
-      font-size: 10px;
-      font-weight: 700;
-      opacity: 1;
+      font-size: 11px;
+      font-weight: 600;
     }
   }
 
   .row-more-btn {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: var(--color-text);
-    opacity: 0.44;
+    color: var(--m-label-muted);
     display: flex;
     align-items: center;
     justify-content: center;

@@ -46,8 +46,24 @@
     >
       <div class="grab-pill" @click="toggleLyrics"></div>
       <div class="header-row">
-        <button class="hdr-btn" aria-label="收起播放页" @click="toggleLyrics">
+        <button
+          class="hdr-btn"
+          :aria-label="viewMode === 'lyrics' ? '返回播放封面' : '收起播放页'"
+          @click="onHeaderLeftClick"
+        >
           <svg
+            v-if="viewMode === 'lyrics'"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          <svg
+            v-else
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -139,14 +155,35 @@
           :aria-label="player.isCurrentTrackLiked ? '取消喜欢' : '喜欢'"
           @click="toggleLike"
         >
-          <svg-icon
-            :icon-class="player.isCurrentTrackLiked ? 'heart-solid' : 'heart'"
-          />
+          <svg
+            v-if="player.isCurrentTrackLiked"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            class="opt-ico"
+          >
+            <path
+              d="M12 20.6c-.34 0-.68-.12-.96-.35C7.18 17.04 3.5 13.78 3.5 9.35 3.5 6.46 5.74 4.3 8.5 4.3c1.54 0 2.98.72 3.5 1.85.52-1.13 1.96-1.85 3.5-1.85 2.76 0 5 2.16 5 5.05 0 4.43-3.68 7.69-7.54 10.9-.28.23-.62.35-.96.35z"
+            />
+          </svg>
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.95"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="opt-ico"
+          >
+            <path
+              d="M12 20.2c-.3 0-.6-.11-.85-.32C7.42 16.78 4 13.66 4 9.4 4 6.82 6 4.8 8.55 4.8c1.56 0 2.9.8 3.45 2.02.55-1.22 1.89-2.02 3.45-2.02C18 4.8 20 6.82 20 9.4c0 4.26-3.42 7.38-7.15 10.48-.25.21-.55.32-.85.32z"
+            />
+          </svg>
         </button>
       </div>
 
-      <!-- 拇指友好大触控进度条 + 音质胶囊 -->
-      <div class="scrub-section">
+      <!-- 隐形呼吸进度条（静置无凸起白球，触碰拖拽平滑膨胀发光）+ 音质微标 -->
+      <div class="scrub-section" :class="{ scrubbing: isScrubbing }">
         <div
           ref="scrubTrack"
           class="scrub-hit"
@@ -162,28 +199,26 @@
               class="scrub-fill"
               :style="{ width: `${displayProgressPct}%` }"
             ></div>
-            <div
-              class="scrub-thumb"
-              :style="{ left: `${displayProgressPct}%` }"
-            ></div>
           </div>
         </div>
         <div class="time-row">
-          <span>{{ formatTrackTime(displayProgressSec) || '0:00' }}</span>
+          <span class="time-cur">{{
+            formatTrackTime(displayProgressSec) || '0:00'
+          }}</span>
           <button
             class="quality-chip"
             :class="{ hires: isHiResQuality }"
             @click="openQualityMenu"
           >
-            {{ qualityLabel }}
+            <span>{{ qualityLabel }}</span>
           </button>
-          <span>{{
+          <span class="time-dur">{{
             formatTrackTime(player.currentTrackDuration) || '0:00'
           }}</span>
         </div>
       </div>
 
-      <!-- 核心播控 5 键 -->
+      <!-- 核心播控 5 键（统一光学圆润符号语言） -->
       <div class="transport-row">
         <button
           class="t-btn secondary"
@@ -191,7 +226,53 @@
           :aria-label="playModeTitle"
           @click="cyclePlayMode"
         >
-          <svg-icon :icon-class="playModeIcon" />
+          <svg
+            v-if="playModeKind === 'shuffle'"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.95"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="opt-ico"
+          >
+            <path d="M16 3h5v5" />
+            <path d="M4 20 21 3" />
+            <path d="M21 16v5h-5" />
+            <path d="M15 15 21 21" />
+            <path d="M4 4 9 9" />
+          </svg>
+          <svg
+            v-else-if="playModeKind === 'repeat-1'"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.95"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="opt-ico"
+          >
+            <path d="m17 2 4 4-4 4" />
+            <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+            <path d="m7 22-4-4 4-4" />
+            <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+            <path d="M11 10.5 12.2 9.5v5" />
+          </svg>
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.95"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="opt-ico"
+          >
+            <path d="m17 2 4 4-4 4" />
+            <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+            <path d="m7 22-4-4 4-4" />
+            <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+          </svg>
         </button>
 
         <button
@@ -200,10 +281,30 @@
           aria-label="上一首"
           @click="handlePrev"
         >
-          <svg-icon icon-class="previous" />
+          <svg viewBox="0 0 24 24" fill="currentColor" class="opt-ico skip-ico">
+            <rect x="4" y="5.5" width="2.4" height="13" rx="1.2" />
+            <path
+              d="M19.2 6.55c0-1.12-1.22-1.82-2.18-1.24l-8.46 5.1c-.92.55-.92 1.88 0 2.43l8.46 5.1c.96.58 2.18-.12 2.18-1.24V6.55z"
+            />
+          </svg>
         </button>
         <button v-else class="t-btn" aria-label="不喜欢" @click="handleFMTrash">
-          <svg-icon icon-class="thumbs-down" />
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.95"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="opt-ico"
+          >
+            <path
+              d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10z"
+            />
+            <path
+              d="M17 2h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"
+            />
+          </svg>
         </button>
 
         <button
@@ -211,14 +312,34 @@
           :aria-label="player.playing ? '暂停' : '播放'"
           @click="handlePlayPause"
         >
-          <svg-icon
-            :class="{ 'is-play': !player.playing }"
-            :icon-class="player.playing ? 'pause' : 'play'"
-          />
+          <svg
+            v-if="player.playing"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            class="opt-ico play-glyph"
+          >
+            <rect x="5.8" y="4" width="4.6" height="16" rx="2.3" />
+            <rect x="13.6" y="4" width="4.6" height="16" rx="2.3" />
+          </svg>
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            class="opt-ico play-glyph is-play"
+          >
+            <path
+              d="M7.2 4.85c0-1.2 1.3-1.95 2.34-1.34l11.24 6.55c1.02.6 1.02 2.08 0 2.68L9.54 19.3c-1.04.6-2.34-.14-2.34-1.34V4.85z"
+            />
+          </svg>
         </button>
 
         <button class="t-btn" aria-label="下一首" @click="handleNext">
-          <svg-icon icon-class="next" />
+          <svg viewBox="0 0 24 24" fill="currentColor" class="opt-ico skip-ico">
+            <rect x="17.6" y="5.5" width="2.4" height="13" rx="1.2" />
+            <path
+              d="M4.8 6.55c0-1.12 1.22-1.82 2.18-1.24l8.46 5.1c.92.55.92 1.88 0 2.43l-8.46 5.1c-.96.58-2.18-.12-2.18-1.24V6.55z"
+            />
+          </svg>
         </button>
 
         <button
@@ -227,7 +348,28 @@
           aria-label="播放队列"
           @click="openQueue"
         >
-          <svg-icon icon-class="list" />
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.95"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="opt-ico"
+          >
+            <path d="M4 6h12" />
+            <path d="M4 11h12" />
+            <path d="M4 16h8" />
+            <path d="M17 14v5" />
+            <circle
+              cx="15.5"
+              cy="19"
+              r="1.5"
+              fill="currentColor"
+              stroke="none"
+            />
+            <path d="M17 14l3-1" />
+          </svg>
         </button>
       </div>
     </div>
@@ -237,11 +379,11 @@
       v-show="viewMode === 'lyrics'"
       class="lyrics-stage"
       @touchstart.passive="onLyricsSwipeStart"
-      @touchmove="onLyricsSwipeMove"
+      @touchmove.passive="onLyricsSwipeMove"
       @touchend="onLyricsSwipeEnd"
       @touchcancel="onLyricsSwipeCancel"
     >
-      <div class="lyrics-mini-head" @click="switchToCover">
+      <div class="lyrics-mini-head" @click="onMiniHeadTap">
         <img v-if="thumbImageUrl" :src="thumbImageUrl" class="mini-art" />
         <div v-else class="mini-art fallback">♪</div>
         <div class="mini-info">
@@ -255,13 +397,45 @@
           <div class="mini-ar">{{ artistText }}</div>
         </div>
         <button
+          v-if="isShowLyricTypeSwitch && settings.showLyricsTranslation"
+          class="mini-lang-btn"
+          :aria-label="lyricType === 'translation' ? '切换音译' : '切换翻译'"
+          @click.stop="switchLyricType"
+        >
+          <span class="mini-lang-pill">{{
+            lyricType === 'translation' ? '译' : '音'
+          }}</span>
+        </button>
+        <button
           class="mini-heart"
           :class="{ liked: player.isCurrentTrackLiked }"
+          :aria-label="player.isCurrentTrackLiked ? '取消喜欢' : '喜欢'"
           @click.stop="toggleLike"
         >
-          <svg-icon
-            :icon-class="player.isCurrentTrackLiked ? 'heart-solid' : 'heart'"
-          />
+          <svg
+            v-if="player.isCurrentTrackLiked"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            class="opt-ico"
+          >
+            <path
+              d="M12 20.6c-.34 0-.68-.12-.96-.35C7.18 17.04 3.5 13.78 3.5 9.35 3.5 6.46 5.74 4.3 8.5 4.3c1.54 0 2.98.72 3.5 1.85.52-1.13 1.96-1.85 3.5-1.85 2.76 0 5 2.16 5 5.05 0 4.43-3.68 7.69-7.54 10.9-.28.23-.62.35-.96.35z"
+            />
+          </svg>
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.95"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="opt-ico"
+          >
+            <path
+              d="M12 20.2c-.3 0-.6-.11-.85-.32C7.42 16.78 4 13.66 4 9.4 4 6.82 6 4.8 8.55 4.8c1.56 0 2.9.8 3.45 2.02.55-1.22 1.89-2.02 3.45-2.02C18 4.8 20 6.82 20 9.4c0 4.26-3.42 7.38-7.15 10.48-.25.21-.55.32-.85.32z"
+            />
+          </svg>
         </button>
       </div>
 
@@ -270,13 +444,15 @@
         class="empty-lyric"
         @click="switchToCover"
       >
-        暂无歌词 · 纯音乐请欣赏
+        暂无歌词 · 轻触返回封面
       </div>
 
       <div
         v-else
         ref="lyricsScroller"
         class="lyrics-scroller"
+        :class="{ 'is-scrolling': isUserScrollingLyrics }"
+        @click="onLyricsBlankTap"
         @touchmove.passive="onUserLyricScroll"
         @wheel.passive="onUserLyricScroll"
       >
@@ -287,7 +463,7 @@
           :key="idx"
           class="lyric-line"
           :class="{ active: highlightLyricIndex === idx }"
-          @click="seekToLyric(line.time)"
+          @click.stop="onLyricLineTap(line.time)"
         >
           <div class="main-text">
             <span
@@ -328,16 +504,7 @@
 
       <div class="lyrics-controls-bar">
         <button
-          v-if="isShowLyricTypeSwitch && settings.showLyricsTranslation"
-          class="lc-chip"
-          :aria-label="lyricType === 'translation' ? '切换音译' : '切换翻译'"
-          @click="switchLyricType"
-        >
-          {{ lyricType === 'translation' ? '译' : '音' }}
-        </button>
-        <button
-          v-else
-          class="lc-chip icon-only"
+          class="lc-chip icon-only cover-back-btn"
           aria-label="返回封面"
           @click="switchToCover"
         >
@@ -360,20 +527,53 @@
             aria-label="上一首"
             @click="handlePrev"
           >
-            <svg-icon icon-class="previous" />
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              class="opt-ico skip-ico"
+            >
+              <rect x="4" y="5.5" width="2.4" height="13" rx="1.2" />
+              <path
+                d="M19.2 6.55c0-1.12-1.22-1.82-2.18-1.24l-8.46 5.1c-.92.55-.92 1.88 0 2.43l8.46 5.1c.96.58 2.18-.12 2.18-1.24V6.55z"
+              />
+            </svg>
           </button>
           <button
             class="lc-btn play"
             :aria-label="player.playing ? '暂停' : '播放'"
             @click="handlePlayPause"
           >
-            <svg-icon
-              :class="{ 'is-play': !player.playing }"
-              :icon-class="player.playing ? 'pause' : 'play'"
-            />
+            <svg
+              v-if="player.playing"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              class="opt-ico play-glyph"
+            >
+              <rect x="5.8" y="4" width="4.6" height="16" rx="2.3" />
+              <rect x="13.6" y="4" width="4.6" height="16" rx="2.3" />
+            </svg>
+            <svg
+              v-else
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              class="opt-ico play-glyph is-play"
+            >
+              <path
+                d="M7.2 4.85c0-1.2 1.3-1.95 2.34-1.34l11.24 6.55c1.02.6 1.02 2.08 0 2.68L9.54 19.3c-1.04.6-2.34-.14-2.34-1.34V4.85z"
+              />
+            </svg>
           </button>
           <button class="lc-btn" aria-label="下一首" @click="handleNext">
-            <svg-icon icon-class="next" />
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              class="opt-ico skip-ico"
+            >
+              <rect x="17.6" y="5.5" width="2.4" height="13" rx="1.2" />
+              <path
+                d="M4.8 6.55c0-1.12 1.22-1.82 2.18-1.24l8.46 5.1c.92.55.92 1.88 0 2.43l-8.46 5.1c-.96.58-2.18-.12-2.18-1.24V6.55z"
+              />
+            </svg>
           </button>
         </div>
         <button
@@ -709,9 +909,12 @@ export default {
       stageAxis: '',
       artSwipeX: 0,
       suppressArtTapUntil: 0,
-      // 歌词页左右滑切歌手势
+      // 歌词页左右滑切歌手势与点击防误触
       lyricSwipeStartX: 0,
       lyricSwipeStartY: 0,
+      lyricTouchMoved: false,
+      suppressLyricTapUntil: 0,
+      playerBackHandler: null,
       // 评论状态
       comments: [],
       commentTotal: 0,
@@ -895,9 +1098,9 @@ export default {
       return this.trackSubTitle ? `${name} (${this.trackSubTitle})` : name;
     },
     artSwipeStyle() {
-      const glow = this.activePalette?.glow || 'rgba(0, 0, 0, 0.32)';
+      const glow = this.activePalette?.glow || 'rgba(66, 122, 224, 0.36)';
       const baseStyle = {
-        boxShadow: `0 28px 64px rgba(0, 0, 0, 0.46), 0 12px 36px ${glow}`,
+        boxShadow: `0 28px 66px rgba(0, 0, 0, 0.46), 0 14px 46px ${glow}`,
       };
       if (!this.artSwipeX) return baseStyle;
       const scale = this.player.playing ? 0.97 : 0.89;
@@ -965,18 +1168,11 @@ export default {
         }
       }
     },
-    showCommentsSheet(open) {
-      if (open) {
-        mobileState.closeTopOverlay = () => {
-          if (this.showCommentsSheet) {
-            this.showCommentsSheet = false;
-            return true;
-          }
-          return false;
-        };
-      } else if (mobileState.closeTopOverlay) {
-        mobileState.closeTopOverlay = null;
-      }
+    viewMode() {
+      this.syncPlayerBackHandler();
+    },
+    showCommentsSheet() {
+      this.syncPlayerBackHandler();
     },
     showLyrics(show) {
       this.clearUserScrollPause();
@@ -993,6 +1189,7 @@ export default {
         const isDarkTheme = document.body.getAttribute('data-theme') === 'dark';
         syncAndroidStatusBar(isDarkTheme);
       }
+      this.syncPlayerBackHandler();
     },
   },
   created() {
@@ -1001,12 +1198,17 @@ export default {
     if (this.showLyrics) {
       syncAndroidStatusBar(true);
       this.startLyricsInterval();
+      this.syncPlayerBackHandler();
     }
   },
   beforeUnmount() {
-    if (mobileState.closeTopOverlay) {
+    if (
+      this.playerBackHandler &&
+      mobileState.closeTopOverlay === this.playerBackHandler
+    ) {
       mobileState.closeTopOverlay = null;
     }
+    this.playerBackHandler = null;
     this.stopLyricsInterval();
     this.clearUserScrollPause();
     window.removeEventListener('mousemove', this.onScrubMove);
@@ -1173,6 +1375,52 @@ export default {
         `/album/${this.album.id}`
       );
     },
+    syncPlayerBackHandler() {
+      const needsInterceptor =
+        this.showLyrics &&
+        (this.showCommentsSheet || this.viewMode === 'lyrics');
+      if (needsInterceptor) {
+        if (!this.playerBackHandler) {
+          this.playerBackHandler = () => {
+            if (!this.showLyrics) return false;
+            if (this.showCommentsSheet) {
+              this.showCommentsSheet = false;
+              return true;
+            }
+            if (this.viewMode === 'lyrics') {
+              this.switchToCover();
+              return true;
+            }
+            return false;
+          };
+        }
+        mobileState.closeTopOverlay = this.playerBackHandler;
+      } else if (
+        this.playerBackHandler &&
+        mobileState.closeTopOverlay === this.playerBackHandler
+      ) {
+        mobileState.closeTopOverlay = null;
+      }
+    },
+    onHeaderLeftClick() {
+      if (this.viewMode === 'lyrics') {
+        this.switchToCover();
+        return;
+      }
+      this.toggleLyrics();
+    },
+    onMiniHeadTap() {
+      if (Date.now() < this.suppressLyricTapUntil) return;
+      this.switchToCover();
+    },
+    onLyricsBlankTap() {
+      if (Date.now() < this.suppressLyricTapUntil) return;
+      this.switchToCover();
+    },
+    onLyricLineTap(sec) {
+      if (Date.now() < this.suppressLyricTapUntil) return;
+      this.seekToLyric(sec);
+    },
     onCoverTap() {
       if (Date.now() < this.suppressArtTapUntil) return;
       this.switchToLyrics();
@@ -1319,17 +1567,35 @@ export default {
     // ===== 歌词页手势：左滑下一首 / 右滑上一首 =====
     onLyricsSwipeStart(e) {
       if (!e.touches?.length) return;
+      if (
+        e.target?.closest?.('.lyrics-mini-head, .lyrics-controls-bar, button')
+      )
+        return;
       this.lyricSwipeStartX = e.touches[0].clientX;
       this.lyricSwipeStartY = e.touches[0].clientY;
+      this.lyricTouchMoved = false;
     },
-    onLyricsSwipeMove() {},
+    onLyricsSwipeMove(e) {
+      if (!this.lyricSwipeStartX || !e.touches?.length) return;
+      const dx = Math.abs(e.touches[0].clientX - this.lyricSwipeStartX);
+      const dy = Math.abs(e.touches[0].clientY - this.lyricSwipeStartY);
+      if (dx > 10 || dy > 10) {
+        this.lyricTouchMoved = true;
+      }
+    },
     onLyricsSwipeEnd(e) {
       if (!this.lyricSwipeStartX || !e.changedTouches?.length) return;
       const dx = e.changedTouches[0].clientX - this.lyricSwipeStartX;
       const dy = Math.abs(e.changedTouches[0].clientY - this.lyricSwipeStartY);
+      const moved = this.lyricTouchMoved;
       this.lyricSwipeStartX = 0;
       this.lyricSwipeStartY = 0;
+      this.lyricTouchMoved = false;
+      if (moved) {
+        this.suppressLyricTapUntil = Date.now() + 260;
+      }
       if (Math.abs(dx) >= 64 && Math.abs(dx) > dy * 1.4) {
+        this.suppressLyricTapUntil = Date.now() + 300;
         if (dx < 0) {
           this.handleNext();
         } else if (!this.player.isPersonalFM) {
@@ -1340,6 +1606,7 @@ export default {
     onLyricsSwipeCancel() {
       this.lyricSwipeStartX = 0;
       this.lyricSwipeStartY = 0;
+      this.lyricTouchMoved = false;
     },
     // ===== 歌词拉取与滚动 =====
     applyParsedLyricData(data) {
@@ -1803,9 +2070,9 @@ export default {
     inset: 0;
     background: linear-gradient(
       180deg,
-      rgba(8, 10, 16, 0.18) 0%,
-      rgba(8, 10, 16, 0.08) 46%,
-      rgba(6, 8, 14, 0.56) 100%
+      rgba(8, 10, 16, 0.08) 0%,
+      rgba(8, 10, 16, 0.02) 48%,
+      rgba(6, 8, 14, 0.38) 100%
     );
   }
 }
@@ -1880,8 +2147,8 @@ export default {
   }
 
   .hdr-btn {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: 50%;
     background: transparent;
@@ -1967,14 +2234,22 @@ export default {
   height: min(82vw, 336px);
   max-height: 44vh;
   max-width: 44vh;
-  border-radius: 16px;
+  border-radius: 18px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.06);
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
   box-shadow:
-    0 28px 64px rgba(0, 0, 0, 0.48),
-    0 6px 18px rgba(0, 0, 0, 0.24);
+    0 28px 66px rgba(0, 0, 0, 0.46),
+    0 8px 22px rgba(0, 0, 0, 0.24);
   transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    pointer-events: none;
+  }
 
   &.is-paused {
     transform: scale(0.9);
@@ -2038,9 +2313,9 @@ export default {
 
   .song-title {
     font-size: 21px;
-    font-weight: 800;
-    letter-spacing: -0.015em;
-    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.28;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2055,7 +2330,7 @@ export default {
   .song-artist {
     font-size: 15px;
     font-weight: 500;
-    color: rgba(255, 255, 255, 0.68);
+    color: rgba(255, 255, 255, 0.72);
     margin-top: 3px;
     white-space: nowrap;
     overflow: hidden;
@@ -2065,37 +2340,39 @@ export default {
   .heart-btn {
     width: 44px;
     height: 44px;
+    margin-right: -8px;
     border: none;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.85);
+    background: transparent;
+    color: rgba(255, 255, 255, 0.76);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    padding: 0;
     transition:
-      transform 0.16s ease,
+      transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
       color 0.16s ease;
 
-    .svg-icon {
-      width: 20px;
-      height: 20px;
+    .opt-ico {
+      width: 23px;
+      height: 23px;
     }
 
     &.liked {
       color: #ff4d6d;
-      background: rgba(255, 77, 109, 0.18);
+      filter: drop-shadow(0 2px 10px rgba(255, 77, 109, 0.38));
     }
 
     &:active {
-      transform: scale(0.86);
+      transform: scale(0.84);
     }
   }
 }
 
 .scrub-section {
   .scrub-hit {
-    height: 32px;
+    height: 36px;
     display: flex;
     align-items: center;
     touch-action: none;
@@ -2103,10 +2380,14 @@ export default {
     .scrub-rail {
       position: relative;
       width: 100%;
-      height: 5px;
+      height: 4.5px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.22);
-      transition: height 0.15s ease;
+      overflow: hidden;
+      transition:
+        height 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        background 0.2s ease,
+        box-shadow 0.2s ease;
     }
 
     .scrub-fill {
@@ -2115,27 +2396,20 @@ export default {
       top: 0;
       bottom: 0;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.92);
-    }
-
-    .scrub-thumb {
-      position: absolute;
-      top: 50%;
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: #ffffff;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-      transform: translate(-50%, -50%) scale(0.85);
-      transition: transform 0.15s ease;
+      background: rgba(255, 255, 255, 0.88);
+      transition: background 0.18s ease;
     }
 
     &.scrubbing {
       .scrub-rail {
-        height: 8px;
+        height: 9px;
+        background: rgba(255, 255, 255, 0.28);
+        box-shadow:
+          0 0 18px rgba(255, 255, 255, 0.2),
+          inset 0 0.5px 0 rgba(255, 255, 255, 0.38);
       }
-      .scrub-thumb {
-        transform: translate(-50%, -50%) scale(1.2);
+      .scrub-fill {
+        background: #ffffff;
       }
     }
   }
@@ -2145,27 +2419,47 @@ export default {
     align-items: center;
     justify-content: space-between;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
-    color: rgba(255, 255, 255, 0.62);
-    margin-top: 2px;
+    color: rgba(255, 255, 255, 0.68);
+    margin-top: -2px;
+
+    .time-cur {
+      transition:
+        color 0.16s ease,
+        transform 0.16s ease;
+      transform-origin: left center;
+    }
 
     .quality-chip {
+      min-height: 28px;
+      padding: 0 10px;
       border: none;
-      background: rgba(255, 255, 255, 0.12);
-      backdrop-filter: blur(8px);
-      color: rgba(255, 255, 255, 0.86);
-      border-radius: 999px;
-      padding: 2.5px 9px;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
 
-      &.hires {
+      span {
+        padding: 2.5px 9px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.11);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+
+      &.hires span {
         color: #fde68a;
         background: rgba(251, 191, 36, 0.16);
       }
     }
+  }
+
+  &.scrubbing .time-cur {
+    color: #ffffff;
+    transform: scale(1.06);
   }
 }
 
@@ -2191,16 +2485,21 @@ export default {
       background 0.15s ease,
       opacity 0.15s ease;
 
-    .svg-icon {
-      width: 24px;
-      height: 24px;
+    .opt-ico {
+      width: 22px;
+      height: 22px;
+    }
+
+    .skip-ico {
+      width: 27px;
+      height: 27px;
     }
 
     &.secondary {
-      color: rgba(255, 255, 255, 0.56);
-      .svg-icon {
-        width: 19px;
-        height: 19px;
+      color: rgba(255, 255, 255, 0.6);
+      .opt-ico {
+        width: 20px;
+        height: 20px;
       }
       &.active {
         color: #ffffff;
@@ -2217,12 +2516,12 @@ export default {
       color: #ffffff;
       box-shadow: none;
 
-      .svg-icon {
-        width: 36px;
-        height: 36px;
-        filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.28));
+      .play-glyph {
+        width: 40px;
+        height: 40px;
+        filter: drop-shadow(0 6px 20px rgba(0, 0, 0, 0.28));
         &.is-play {
-          margin-left: 4px;
+          margin-left: 3px;
         }
       }
     }
@@ -2298,6 +2597,14 @@ export default {
   gap: 12px;
   padding: 6px 20px 10px;
   flex-shrink: 0;
+  transition:
+    transform 0.14s ease,
+    opacity 0.14s ease;
+
+  &:active {
+    transform: scale(0.985);
+    opacity: 0.84;
+  }
 
   .mini-art {
     width: 44px;
@@ -2305,6 +2612,7 @@ export default {
     border-radius: 10px;
     object-fit: cover;
     flex-shrink: 0;
+    border: 0.5px solid rgba(255, 255, 255, 0.18);
     background: rgba(255, 255, 255, 0.12);
     &.fallback {
       display: flex;
@@ -2333,22 +2641,69 @@ export default {
     }
   }
 
-  .mini-heart {
-    width: 38px;
-    height: 38px;
+  .mini-lang-btn {
+    width: 44px;
+    height: 44px;
+    margin-right: -6px;
+    flex-shrink: 0;
     border: none;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.82);
+    background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
-    .svg-icon {
-      width: 17px;
-      height: 17px;
+    padding: 0;
+
+    .mini-lang-pill {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.13);
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition:
+        transform 0.14s ease,
+        background 0.14s ease;
     }
+
+    &:active .mini-lang-pill {
+      transform: scale(0.88);
+      background: rgba(255, 255, 255, 0.24);
+    }
+  }
+
+  .mini-heart {
+    width: 44px;
+    height: 44px;
+    margin-right: -8px;
+    flex-shrink: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.78);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition:
+      transform 0.15s ease,
+      color 0.15s ease;
+
+    .opt-ico {
+      width: 21px;
+      height: 21px;
+    }
+
     &.liked {
       color: #ff4d6d;
+      filter: drop-shadow(0 2px 10px rgba(255, 77, 109, 0.36));
+    }
+
+    &:active {
+      transform: scale(0.86);
     }
   }
 }
@@ -2405,29 +2760,33 @@ export default {
     padding: 13px 4px;
     transform-origin: left center;
     transform: scale(0.95);
-    opacity: 0.3;
+    opacity: 0.46;
+    filter: blur(0.45px);
     transition:
       opacity 0.3s ease,
+      filter 0.32s ease,
       transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 
     .main-text {
       font-size: 25px;
-      font-weight: 800;
+      font-weight: 700;
       line-height: 1.36;
-      letter-spacing: -0.015em;
+      letter-spacing: -0.02em;
     }
 
     .trans-text {
       font-size: 15px;
-      font-weight: 600;
+      font-weight: 500;
       line-height: 1.46;
       margin-top: 5px;
-      opacity: 0.74;
+      opacity: 0.82;
     }
 
     &.active {
       opacity: 1;
+      filter: none;
       transform: scale(1);
+      text-shadow: 0 2px 26px rgba(255, 255, 255, 0.16);
     }
 
     .yrc-word {
@@ -2442,6 +2801,13 @@ export default {
       -webkit-background-clip: text;
       background-clip: text;
       -webkit-text-fill-color: transparent;
+    }
+  }
+  &.is-scrolling .lyric-line {
+    filter: none;
+    opacity: 0.58;
+    &.active {
+      opacity: 1;
     }
   }
 }
@@ -2473,23 +2839,34 @@ export default {
     padding: 0 12px;
     border: none;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.12);
-    backdrop-filter: blur(8px);
-    color: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.13);
+    color: rgba(255, 255, 255, 0.92);
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
 
     &.icon-only {
-      width: 40px;
-      min-width: 40px;
+      width: 44px;
+      min-width: 44px;
+      height: 44px;
       padding: 0;
+      transition:
+        transform 0.14s ease,
+        background 0.14s ease;
       svg {
-        width: 18px;
-        height: 18px;
+        width: 20px;
+        height: 20px;
       }
+      &:active {
+        transform: scale(0.88);
+        background: rgba(255, 255, 255, 0.22);
+      }
+    }
+
+    &.cover-back-btn {
+      background: rgba(255, 255, 255, 0.14);
     }
   }
 
@@ -2509,6 +2886,7 @@ export default {
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 0;
     transition:
       transform 0.14s ease,
       background 0.14s ease;
@@ -2518,9 +2896,9 @@ export default {
       background: rgba(255, 255, 255, 0.12);
     }
 
-    .svg-icon {
-      width: 22px;
-      height: 22px;
+    .skip-ico {
+      width: 24px;
+      height: 24px;
     }
 
     &.play {
@@ -2528,9 +2906,9 @@ export default {
       height: 54px;
       background: transparent;
       color: #ffffff;
-      .svg-icon {
-        width: 30px;
-        height: 30px;
+      .play-glyph {
+        width: 34px;
+        height: 34px;
         &.is-play {
           margin-left: 3px;
         }

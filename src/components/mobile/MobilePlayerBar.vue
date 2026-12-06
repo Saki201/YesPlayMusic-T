@@ -40,11 +40,25 @@
         :aria-label="player.playing ? '暂停' : '播放'"
         @click="handlePlayOrPause"
       >
-        <svg-icon
+        <svg
+          v-if="player.playing"
+          viewBox="0 0 24 24"
+          fill="currentColor"
           class="play-ico"
-          :class="{ 'is-play': !player.playing }"
-          :icon-class="player.playing ? 'pause' : 'play'"
-        />
+        >
+          <rect x="6" y="4.5" width="4.4" height="15" rx="2.2" />
+          <rect x="13.6" y="4.5" width="4.4" height="15" rx="2.2" />
+        </svg>
+        <svg
+          v-else
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          class="play-ico is-play"
+        >
+          <path
+            d="M7.4 5.1c0-1.15 1.24-1.88 2.24-1.29l10.8 6.28c.98.57.98 2.01 0 2.58l-10.8 6.28c-1 .59-2.24-.14-2.24-1.29V5.1z"
+          />
+        </svg>
       </button>
 
       <button
@@ -53,7 +67,22 @@
         aria-label="播放队列"
         @click="openQueue"
       >
-        <svg-icon icon-class="list" />
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.95"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="queue-ico"
+        >
+          <path d="M4 6h12" />
+          <path d="M4 11h12" />
+          <path d="M4 16h8" />
+          <path d="M17 14v5" />
+          <circle cx="15.5" cy="19" r="1.5" fill="currentColor" stroke="none" />
+          <path d="M17 14l3-1" />
+        </svg>
       </button>
     </div>
 
@@ -216,24 +245,26 @@ export default {
   left: 12px;
   right: 12px;
   bottom: calc(
-    var(--mobile-tabbar-height, 54px) + var(--safe-bottom, 0px) + 8px
+    var(--mobile-tabbar-height, 54px) + var(--safe-bottom, 0px) + 6px
   );
   height: var(--mobile-player-height, 56px);
-  padding: 0 8px 0 8px;
+  padding: 0 6px 0 8px;
   box-sizing: border-box;
-  border-radius: 14px;
+  border-radius: 18px;
   display: flex;
   align-items: center;
   gap: 11px;
-  background: var(--m-glass-bg, rgba(250, 251, 253, 0.8));
-  backdrop-filter: saturate(190%) blur(28px);
-  border: 0.5px solid var(--m-glass-border, rgba(15, 23, 42, 0.09));
+  /* 底部唯一主角液态玻璃悬浮胶囊：顶部镜面微高光 + 柔光漫反射浮影 */
+  background: var(--m-glass-bg, rgba(250, 251, 254, 0.8));
+  -webkit-backdrop-filter: saturate(190%) blur(26px);
+  backdrop-filter: saturate(190%) blur(26px);
+  border: 0.5px solid var(--m-glass-border, rgba(17, 20, 26, 0.08));
   box-shadow:
-    0 10px 28px rgba(15, 23, 42, 0.1),
-    0 2px 6px rgba(15, 23, 42, 0.04),
-    inset 0 0.5px 0 var(--m-glass-highlight, rgba(255, 255, 255, 0.7));
+    0 12px 30px rgba(15, 23, 42, 0.11),
+    0 2px 8px rgba(15, 23, 42, 0.05),
+    inset 0 0.5px 0 var(--m-glass-highlight, rgba(255, 255, 255, 0.88));
   z-index: 125;
-  color: var(--color-text);
+  color: var(--m-ink, var(--color-text));
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   overflow: visible;
@@ -248,12 +279,11 @@ export default {
   position: relative;
   width: 40px;
   height: 40px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
   background: var(--m-surface-muted);
-  border: 0.5px solid var(--m-cover-rim);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
 
   img,
   .cover-fallback {
@@ -298,24 +328,25 @@ export default {
   justify-content: center;
 
   .title-line {
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 14.5px;
+    font-weight: 500;
     letter-spacing: -0.01em;
     line-height: 1.28;
+    color: var(--m-ink, var(--color-text));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 
     .sub {
-      font-weight: 500;
-      opacity: 0.52;
+      font-weight: 400;
+      color: var(--m-ink-secondary);
       margin-left: 4px;
     }
   }
 
   .artist-line {
-    font-size: 11.5px;
-    opacity: 0.54;
+    font-size: 12px;
+    color: var(--m-ink-secondary, #59606e);
     margin-top: 1.5px;
     white-space: nowrap;
     overflow: hidden;
@@ -331,12 +362,12 @@ export default {
 }
 
 .glyph-btn {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--color-text);
+  color: var(--m-ink, var(--color-text));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -354,8 +385,8 @@ export default {
 
 .play-btn {
   .play-ico {
-    width: 18px;
-    height: 18px;
+    width: 21px;
+    height: 21px;
     &.is-play {
       margin-left: 2px;
     }
@@ -363,22 +394,22 @@ export default {
 }
 
 .queue-btn {
-  opacity: 0.72;
+  color: var(--m-label-muted, #525968);
 
-  .svg-icon {
-    width: 17px;
-    height: 17px;
+  .queue-ico {
+    width: 20px;
+    height: 20px;
   }
 
   &.disabled {
-    opacity: 0.26;
+    opacity: 0.28;
   }
 }
 
 .mini-progress-rail {
   position: absolute;
-  left: 12px;
-  right: 12px;
+  left: 16px;
+  right: 16px;
   bottom: 0;
   height: 2px;
   border-radius: 999px;

@@ -85,7 +85,14 @@
           >
             <div class="row-cover">
               <img :src="trackCoverOf(track)" loading="lazy" alt="" />
-              <div v-if="isPlayingTrack(track.id)" class="playing-dot"></div>
+              <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
+                <span
+                  class="m-eq-bars"
+                  :class="{ paused: !player.playing }"
+                  aria-hidden="true"
+                  ><i></i><i></i><i></i
+                ></span>
+              </div>
             </div>
             <div class="row-info">
               <div class="row-title">
@@ -771,13 +778,13 @@ export default {
     }
 
     &.glass {
-      background: var(--m-surface);
-      color: var(--color-text);
-      border: 0.5px solid var(--m-hairline);
+      background: rgba(17, 20, 26, 0.42);
+      color: #ffffff;
+      border: 0.5px solid rgba(255, 255, 255, 0.22);
 
       &.followed {
-        background: var(--m-accent-soft);
-        color: var(--m-accent);
+        background: rgba(255, 255, 255, 0.92);
+        color: #11141a;
         border-color: transparent;
       }
     }
@@ -788,51 +795,49 @@ export default {
   padding: 56px 20px;
   text-align: center;
   font-size: 13.5px;
-  opacity: 0.5;
+  color: var(--m-ink-secondary);
 }
 
 .artist-body {
-  padding: 4px 16px 12px;
+  padding: 6px 16px 12px;
 }
 
-/* ===== 歌手百科摘要卡 ===== */
+/* ===== 歌手百科 · 无盒杂志导语（融入画布，告别白框卡片感） ===== */
 .bio-card {
-  padding: 14px 15px;
-  border-radius: 14px;
-  background: var(--m-surface);
-  border: 0.5px solid var(--m-hairline);
-  margin-bottom: 24px;
-  transition: transform 0.14s ease;
+  padding: 2px 2px 16px;
+  border-bottom: 0.5px solid var(--m-hairline);
+  margin-bottom: 22px;
+  transition: opacity 0.14s ease;
 
   &:active {
-    transform: scale(0.985);
+    opacity: 0.72;
   }
 
   .bio-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 7px;
+    margin-bottom: 6px;
   }
 
   .bio-kicker {
-    font-size: 10.5px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     letter-spacing: 0.08em;
-    color: var(--m-accent);
+    color: var(--m-ink-secondary);
   }
 
   .bio-more {
-    font-size: 12px;
-    font-weight: 600;
-    opacity: 0.52;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--m-accent);
   }
 
   .bio-excerpt {
     margin: 0;
     font-size: 13.5px;
-    line-height: 1.55;
-    opacity: 0.78;
+    line-height: 1.58;
+    color: var(--m-ink-secondary);
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -841,7 +846,7 @@ export default {
 }
 
 .section {
-  margin-bottom: 28px;
+  margin-bottom: 26px;
 }
 
 .section-head {
@@ -852,8 +857,8 @@ export default {
 
   h2 {
     margin: 0;
-    font-size: 19px;
-    font-weight: 800;
+    font-size: 20px;
+    font-weight: 700;
     letter-spacing: -0.025em;
   }
 
@@ -863,12 +868,12 @@ export default {
     padding: 0;
     color: var(--m-accent);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .section-count {
     font-size: 12.5px;
-    opacity: 0.45;
+    color: var(--m-ink-secondary);
   }
 }
 
@@ -883,32 +888,32 @@ export default {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 4px;
+  padding: 8px 2px;
   border-radius: 10px;
-  transition: background 0.14s ease;
+  transition: opacity 0.14s ease;
 
   &::after {
     content: '';
     position: absolute;
-    left: 60px;
-    right: 4px;
+    left: 58px;
+    right: 2px;
     bottom: 0;
     height: 0.5px;
     background: var(--m-hairline);
     pointer-events: none;
   }
 
-  &:last-child::after,
-  &.playing::after {
+  &:last-child::after {
     display: none;
   }
 
   &.playing {
-    background: var(--m-accent-soft);
+    background: transparent;
 
     .row-name,
     .row-idx {
       color: var(--m-accent);
+      font-weight: 600;
     }
   }
 
@@ -924,24 +929,12 @@ export default {
     overflow: hidden;
     flex-shrink: 0;
     background: var(--m-surface-muted);
-    border: 0.5px solid var(--m-cover-rim);
 
     img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
-    }
-
-    .playing-dot {
-      position: absolute;
-      right: 4px;
-      bottom: 4px;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--m-accent);
-      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
     }
   }
 
@@ -954,14 +947,14 @@ export default {
     display: flex;
     align-items: baseline;
     gap: 6px;
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 15.5px;
+    font-weight: 500;
     letter-spacing: -0.01em;
 
     .row-idx {
       font-size: 12px;
-      font-weight: 600;
-      opacity: 0.42;
+      font-weight: 500;
+      color: var(--m-ink-secondary);
       font-variant-numeric: tabular-nums;
       flex-shrink: 0;
     }
@@ -975,21 +968,21 @@ export default {
 
   .row-sub {
     margin-top: 2px;
-    font-size: 12px;
-    opacity: 0.52;
+    font-size: 12.5px;
+    color: var(--m-ink-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .row-more-btn {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: var(--color-text);
-    opacity: 0.45;
+    color: var(--m-label-muted);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1002,15 +995,14 @@ export default {
   }
 }
 
-/* ===== 最新发行聚焦卡 ===== */
+/* ===== 最新发行聚焦卡（去外框线，软底+封面阴影） ===== */
 .latest-card {
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 12px;
-  border-radius: 14px;
-  background: var(--m-surface);
-  border: 0.5px solid var(--m-hairline);
+  border-radius: 16px;
+  background: var(--m-surface-muted);
 
   &:active {
     transform: scale(0.98);
@@ -1022,7 +1014,7 @@ export default {
     border-radius: 10px;
     object-fit: cover;
     flex-shrink: 0;
-    border: 0.5px solid var(--m-cover-rim);
+    box-shadow: var(--m-cover-shadow);
     background: var(--m-surface-muted);
   }
 
@@ -1033,7 +1025,7 @@ export default {
 
   .latest-tag {
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--m-accent);
   }
@@ -1041,7 +1033,7 @@ export default {
   .latest-title {
     margin-top: 3px;
     font-size: 15.5px;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.3;
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -1051,8 +1043,8 @@ export default {
 
   .latest-sub {
     margin-top: 3px;
-    font-size: 12px;
-    opacity: 0.52;
+    font-size: 12.5px;
+    color: var(--m-ink-secondary);
   }
 
   .latest-arrow {

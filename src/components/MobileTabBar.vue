@@ -11,7 +11,6 @@
         />
       </svg>
       <span>{{ $t('nav.home') }}</span>
-      <span class="active-dot" aria-hidden="true"></span>
     </button>
     <button
       class="tab-btn"
@@ -24,7 +23,6 @@
         />
       </svg>
       <span>{{ $t('nav.explore') }}</span>
-      <span class="active-dot" aria-hidden="true"></span>
     </button>
     <button
       class="tab-btn"
@@ -37,7 +35,6 @@
         />
       </svg>
       <span>{{ $t('nav.library') }}</span>
-      <span class="active-dot" aria-hidden="true"></span>
     </button>
   </nav>
 </template>
@@ -99,13 +96,30 @@ export default {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   align-items: center;
-  background: var(--m-glass-bg, var(--color-navbar-bg));
-  backdrop-filter: saturate(200%) blur(28px);
-  border-top: 0.5px solid var(--m-hairline, rgba(128, 128, 128, 0.14));
-  box-shadow: inset 0 0.5px 0 var(--m-glass-highlight, transparent);
+  /* 无硬横线、无双层毛玻璃硬叠：底栏柔和融入 76px 滚动边缘画布羽化底纱 */
+  background: transparent;
   z-index: 120;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(
+      var(--mobile-tabbar-height, 54px) + var(--safe-bottom, 0px) + 76px
+    );
+    background: linear-gradient(
+      to top,
+      var(--m-canvas, #f7f8fa) 44%,
+      color-mix(in srgb, var(--m-canvas, #f7f8fa) 72%, transparent) 68%,
+      transparent 100%
+    );
+    pointer-events: none;
+    z-index: -1;
+  }
 }
 
 .tab-btn {
@@ -115,43 +129,31 @@ export default {
   align-items: center;
   justify-content: center;
   gap: 3px;
+  min-height: 44px;
   height: 100%;
-  padding: 4px;
+  padding: 4px 0 2px;
   border: none;
   background: transparent;
-  color: var(--color-text);
-  opacity: 0.44;
-  font-size: 10px;
-  font-weight: 600;
+  /* HIG 无障碍修复：>=11px 且浅/深对比度 6.79:1 / 7.14:1（不再用 opacity:0.44 降淡） */
+  color: var(--m-label-muted, #525968);
+  font-size: 11px;
+  font-weight: 500;
   letter-spacing: 0.01em;
   transition:
-    opacity 0.18s ease,
     color 0.18s ease,
     transform 0.14s ease;
 
   .tab-icon {
-    width: 21px;
-    height: 21px;
-  }
-
-  .active-dot {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: var(--m-accent, var(--color-primary));
-    opacity: 0;
-    transform: scale(0.4);
-    transition:
-      opacity 0.2s ease,
-      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    width: 22px;
+    height: 22px;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   &.active {
-    opacity: 1;
     color: var(--m-accent, var(--color-primary));
-    .active-dot {
-      opacity: 1;
-      transform: scale(1);
+    font-weight: 600;
+    .tab-icon {
+      transform: translateY(-1px);
     }
   }
 

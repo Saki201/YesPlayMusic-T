@@ -238,10 +238,11 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--m-glass-bg, var(--color-navbar-bg));
-  backdrop-filter: saturate(190%) blur(26px);
-  border-bottom: 0.5px solid var(--m-hairline, rgba(128, 128, 128, 0.12));
-  color: var(--color-text);
+  background: color-mix(in srgb, var(--m-canvas, #f7f8fa) 84%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  border-bottom: 0.5px solid transparent;
+  color: var(--m-ink, var(--color-text));
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition:
@@ -251,18 +252,21 @@ export default {
   &.is-secondary {
     padding-left: 8px;
     padding-right: 10px;
+    border-bottom-color: var(--m-hairline);
   }
 
   &.is-immersive {
     background: transparent;
+    -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-bottom-color: transparent;
 
     .back-btn,
     .icon-btn {
-      width: 36px;
-      height: 36px;
+      width: 40px;
+      height: 40px;
       background: var(--m-glass-bg);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
       backdrop-filter: saturate(180%) blur(18px);
       border: 0.5px solid var(--m-glass-border);
       box-shadow: inset 0 0.5px 0 var(--m-glass-highlight);
@@ -281,26 +285,26 @@ export default {
 }
 
 .primary-title {
-  font-size: 25px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
 }
 
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
 }
 
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: none;
   background: transparent;
   color: inherit;
-  opacity: 0.84;
+  opacity: 0.86;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -312,8 +316,8 @@ export default {
 
   svg,
   .svg-icon {
-    width: 19px;
-    height: 19px;
+    width: 20px;
+    height: 20px;
   }
 
   &:active {
@@ -323,8 +327,8 @@ export default {
 }
 
 .avatar-btn {
-  width: 31px;
-  height: 31px;
+  width: 32px;
+  height: 32px;
   margin-left: 4px;
   border-radius: 50%;
   padding: 0;
@@ -346,8 +350,8 @@ export default {
 }
 
 .back-btn {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: none;
   background: transparent;

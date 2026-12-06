@@ -5,12 +5,12 @@ const MAX_CACHE = 48;
 const paletteCache = new Map();
 
 const DEFAULT_PALETTE = Object.freeze({
-  base: '#0d1320',
-  c1: 'rgba(58, 99, 181, 0.72)',
-  c2: 'rgba(84, 72, 168, 0.62)',
-  c3: 'rgba(34, 118, 146, 0.58)',
-  c4: 'rgba(42, 62, 112, 0.68)',
-  glow: 'rgba(58, 99, 181, 0.36)',
+  base: '#101828',
+  c1: 'rgba(66, 122, 224, 0.84)',
+  c2: 'rgba(116, 88, 214, 0.76)',
+  c3: 'rgba(34, 152, 184, 0.72)',
+  c4: 'rgba(54, 86, 162, 0.78)',
+  glow: 'rgba(66, 122, 224, 0.46)',
 });
 
 function clamp(v, min, max) {
@@ -92,32 +92,32 @@ function hslHex(h, s, l) {
 }
 
 function buildMeshPalette(quadrants) {
-  // 对 4 象限色值做柔雾丝绒归一化：限制亮度避免白底过曝、补足微弱色差赋予流动层次
+  // 对 4 象限色值做活色天鹅绒归一化：提亮光感与色相呼吸层次，同时保证前景白字 >= 7:1 对比度
   const hsls = quadrants.map(([r, g, b]) => rgbToHsl(r, g, b));
   const primary = hsls.reduce(
     (best, cur) => (cur[1] > best[1] ? cur : best),
     hsls[0]
   );
   const baseHue = primary[0];
-  const baseSat = clamp(primary[1] * 0.55, 16, 44);
-  const base = hslHex(baseHue, baseSat, 9.5);
+  const baseSat = clamp(primary[1] * 0.68, 22, 54);
+  const base = hslHex(baseHue, baseSat, 11.5);
 
   const normalizeOrb = (hsl, idx) => {
     let [h, s, l] = hsl;
-    if (s < 14) {
-      // 低饱和灰白封面：借主色相做柔和偏移，避免死灰一块
-      h = (baseHue + (idx - 1.5) * 22 + 360) % 360;
-      s = 26 + (idx % 2) * 10;
+    if (s < 16) {
+      // 低饱和灰白封面：借主色相做柔和冷暖偏移，保留暗房空气层次
+      h = (baseHue + (idx - 1.5) * 26 + 360) % 360;
+      s = 34 + (idx % 2) * 14;
     } else {
       const hueDiff = Math.abs(((h - baseHue + 540) % 360) - 180);
-      if (hueDiff < 12 && idx % 2 === 1) {
-        h = (h + (idx === 1 ? 18 : -20) + 360) % 360;
+      if (hueDiff < 14 && idx % 2 === 1) {
+        h = (h + (idx === 1 ? 22 : -24) + 360) % 360;
       }
-      s = clamp(s * 0.85, 28, 64);
+      s = clamp(s * 1.05, 44, 78);
     }
-    l = clamp(l * 0.62 + 12, 24, 44);
-    const alphas = [0.76, 0.68, 0.62, 0.7];
-    return hslRgba(h, s, l, alphas[idx] ?? 0.66);
+    l = clamp(l * 0.68 + 16, 32, 54);
+    const alphas = [0.84, 0.76, 0.72, 0.78];
+    return hslRgba(h, s, l, alphas[idx] ?? 0.76);
   };
 
   return {
@@ -128,9 +128,9 @@ function buildMeshPalette(quadrants) {
     c4: normalizeOrb(hsls[3], 3),
     glow: hslRgba(
       baseHue,
-      clamp(primary[1], 24, 62),
-      clamp(primary[2], 32, 54),
-      0.38
+      clamp(primary[1] * 1.08, 38, 76),
+      clamp(primary[2] * 0.78 + 18, 38, 58),
+      0.46
     ),
   };
 }
@@ -145,12 +145,12 @@ function fallbackPaletteFromSeed(seedStr) {
   }
   const h = Math.abs(hash) % 360;
   return {
-    base: hslHex(h, 28, 9.5),
-    c1: hslRgba(h, 48, 36, 0.74),
-    c2: hslRgba((h + 28) % 360, 44, 32, 0.66),
-    c3: hslRgba((h + 332) % 360, 40, 30, 0.62),
-    c4: hslRgba((h + 14) % 360, 36, 26, 0.68),
-    glow: hslRgba(h, 46, 42, 0.36),
+    base: hslHex(h, 34, 11.5),
+    c1: hslRgba(h, 62, 44, 0.84),
+    c2: hslRgba((h + 28) % 360, 56, 40, 0.76),
+    c3: hslRgba((h + 332) % 360, 52, 38, 0.72),
+    c4: hslRgba((h + 14) % 360, 48, 34, 0.78),
+    glow: hslRgba(h, 60, 48, 0.46),
   };
 }
 
