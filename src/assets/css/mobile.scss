@@ -1,18 +1,31 @@
 /* ==========================================================================
-   YesPlayMusic-T 移动端原生质感样式表（仅 html[data-mobile='true'] 激活）
-   风格基准：Apple Music / Salt Player（椒盐音乐）极简现代高质感
+   YesPlayMusic-T 移动端原创画廊美学体系（仅 html[data-mobile='true'] 激活）
+   基调：暖纸白 / OLED 纯黑 · 降饱和柔雾蓝 · 纯净封面 · 缩进发丝线 · 柔光玻璃
    严禁向桌面端泄漏任何布局规则
    ========================================================================== */
 
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --mobile-navbar-height: 56px;
-  --mobile-tabbar-height: 56px;
-  --mobile-player-height: 60px;
+  --mobile-navbar-height: 54px;
+  --mobile-tabbar-height: 54px;
+  --mobile-player-height: 56px;
 }
 
 html[data-mobile='true'] {
+  --m-accent: #3a63b5;
+  --m-accent-soft: rgba(58, 99, 181, 0.11);
+  --m-canvas: #f8f9fb;
+  --m-surface: #ffffff;
+  --m-surface-muted: rgba(15, 23, 42, 0.045);
+  --m-hairline: rgba(15, 23, 42, 0.085);
+  --m-cover-rim: rgba(15, 23, 42, 0.08);
+  --m-glass-bg: rgba(250, 251, 253, 0.78);
+  --m-glass-border: rgba(15, 23, 42, 0.09);
+  --m-glass-highlight: rgba(255, 255, 255, 0.72);
+  --color-primary: #3a63b5;
+  --color-primary-bg-for-transparent: rgba(58, 99, 181, 0.11);
+
   overscroll-behavior-y: none;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -21,22 +34,41 @@ html[data-mobile='true'] {
   max-width: 100vw !important;
   overflow-x: hidden !important;
 
+  body[data-theme='dark'] {
+    --m-accent: #739cf0;
+    --m-accent-soft: rgba(115, 156, 240, 0.15);
+    --m-canvas: #090a0d;
+    --m-surface: #13151b;
+    --m-surface-muted: rgba(255, 255, 255, 0.065);
+    --m-hairline: rgba(255, 255, 255, 0.085);
+    --m-cover-rim: rgba(255, 255, 255, 0.1);
+    --m-glass-bg: rgba(20, 22, 28, 0.74);
+    --m-glass-border: rgba(255, 255, 255, 0.1);
+    --m-glass-highlight: rgba(255, 255, 255, 0.14);
+    --color-primary: #739cf0;
+    --color-primary-bg-for-transparent: rgba(115, 156, 240, 0.15);
+    --color-body-bg: #090a0d;
+    --color-secondary-bg: #13151b;
+    background-color: #090a0d;
+  }
+
   body,
   #app {
     min-width: 0 !important;
     max-width: 100vw !important;
     overflow-x: hidden !important;
+    background-color: var(--m-canvas);
   }
 
-  /* 主内容滚动区：精确避开原生状态栏、顶栏、悬浮播控胶囊与 3-Tab 底栏 */
+  /* 主内容滚动区：默认留出安全区顶栏 + 底部悬浮播控与 3 Tab 底栏 */
   main.main-stage {
     top: 0;
     bottom: 0;
   }
 
   main.main-stage > .tab-scroller {
-    padding: calc(var(--mobile-navbar-height) + var(--safe-top) + 4px) 14px
-      calc(var(--mobile-tabbar-height) + var(--safe-bottom) + 24px) 14px !important;
+    padding: calc(var(--mobile-navbar-height) + var(--safe-top) + 4px) 16px
+      calc(var(--mobile-tabbar-height) + var(--safe-bottom) + 24px) 16px !important;
     scrollbar-width: none;
     &::-webkit-scrollbar {
       display: none;
@@ -46,159 +78,61 @@ html[data-mobile='true'] {
   #app.has-player main.main-stage > .tab-scroller {
     padding-bottom: calc(
       var(--mobile-tabbar-height) + var(--mobile-player-height) +
-        var(--safe-bottom) + 28px
+        var(--safe-bottom) + 32px
     ) !important;
   }
 
-  /* 隐藏桌面端滚动条 */
+  /* 详情沉浸页（艺人/专辑/歌单/每日推荐）：画报头图全出血顶到状态栏下 */
+  &[data-immersive='true'] main.main-stage > .secondary-route-pane {
+    padding-top: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
   .scrollbar-container {
     display: none !important;
   }
 
-  /* ===== 歌单 / 专辑 / 艺人详情页：Apple Music 竖屏居中头图 + 全宽主播放胶囊 ===== */
-  .playlist,
-  .album-page,
-  .artist-page,
-  .daily-tracks,
-  .search-page,
-  .new-album-page {
-    padding-top: 8px;
-  }
-
-  .playlist .playlist-info,
-  .album-page .playlist-info,
-  .artist-page .artist-info {
-    flex-direction: column !important;
-    align-items: center !important;
-    text-align: center !important;
-    margin-bottom: 20px !important;
-    gap: 12px !important;
-
-    .cover,
-    img.cover {
-      width: min(52vw, 196px) !important;
-      height: min(52vw, 196px) !important;
-      margin: 0 auto !important;
-      border-radius: 16px !important;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.2) !important;
-
-      img,
-      .cover-container,
-      .shadow {
-        width: 100% !important;
-        height: 100% !important;
-        border-radius: 16px !important;
-      }
-    }
-
-    .info {
-      margin-left: 0 !important;
-      width: 100%;
-      display: flex !important;
-      flex-direction: column !important;
-      align-items: center !important;
-    }
-
-    .title,
-    .name {
-      font-size: 22px !important;
-      font-weight: 800 !important;
-      letter-spacing: -0.02em;
-      line-height: 1.25 !important;
-    }
-
-    .artist,
-    .date-and-count,
-    .statistics {
-      font-size: 13px !important;
-      opacity: 0.62 !important;
-      margin-top: 4px !important;
-    }
-
-    .description {
-      font-size: 12.5px !important;
-      line-height: 1.45 !important;
-      margin-top: 8px !important;
-      max-width: 92% !important;
-      -webkit-line-clamp: 2 !important;
-    }
-
-    .buttons {
-      width: 100%;
-      justify-content: center !important;
-      flex-wrap: wrap !important;
-      gap: 10px !important;
-      margin-top: 16px !important;
-
-      button {
-        margin-right: 0 !important;
-        height: 40px !important;
-        border-radius: 12px !important;
-        font-size: 14px !important;
-        padding: 0 18px !important;
-      }
-
-      button:first-child {
-        min-width: 148px;
-      }
-    }
-  }
-
-  .artist-page .artist-info img.cover {
-    border-radius: 50% !important;
-  }
-
-  .playlist .sort-hint {
-    display: none !important;
-  }
-
-  .playlist .search-box {
-    position: static !important;
-    margin: 12px auto 4px !important;
-    width: 100%;
-    justify-content: center !important;
-    .container {
-      width: 100% !important;
-      height: 38px !important;
-      border-radius: 11px !important;
-    }
-  }
-
-  /* 每日推荐页头 */
-  .daily-tracks .special-playlist {
-    margin: 6px 0 18px !important;
-    .title {
-      font-size: 30px !important;
-      font-weight: 800 !important;
-    }
-    .subtitle {
-      font-size: 13px !important;
-      margin-top: 4px !important;
-    }
-  }
-
-  /* ===== 歌曲列表行：高密度原生安卓列表风格（58px 高度 + 细分割线） ===== */
+  /* ===== 歌曲列表行：Apple Music 缩进式 0.5px 发丝分割线 ===== */
   .track-list .track,
   .track {
+    position: relative;
     padding: 8px 4px !important;
-    border-radius: 11px !important;
+    border-radius: 10px !important;
     gap: 2px;
 
     &.playlist {
       height: 60px !important;
     }
 
+    &::after {
+      content: '';
+      position: absolute;
+      left: 60px;
+      right: 4px;
+      bottom: 0;
+      height: 0.5px;
+      background: var(--m-hairline);
+      pointer-events: none;
+    }
+
+    &.album::after {
+      left: 36px;
+    }
+
     .cover-box {
       width: 44px !important;
       height: 44px !important;
       margin-right: 12px !important;
-      border-radius: 9px !important;
+      border-radius: 8px !important;
+      border: 0.5px solid var(--m-cover-rim) !important;
     }
 
     .no {
       width: 24px !important;
       margin: 0 10px 0 2px !important;
       font-size: 13px !important;
+      font-variant-numeric: tabular-nums;
     }
 
     .album {
@@ -216,11 +150,12 @@ html[data-mobile='true'] {
         font-weight: 600 !important;
         padding-right: 6px !important;
         line-height: 1.3 !important;
+        letter-spacing: -0.01em;
       }
       .artist {
         font-size: 12px !important;
         margin-top: 2px !important;
-        opacity: 0.58 !important;
+        opacity: 0.54 !important;
       }
     }
 
@@ -234,26 +169,20 @@ html[data-mobile='true'] {
     .time {
       display: none !important;
     }
-  }
 
-  /* ===== 搜索结果页 ===== */
-  .search-page {
-    .row {
-      flex-direction: column !important;
-      gap: 22px !important;
-      margin-top: 12px !important;
-    }
-    .section-title {
-      font-size: 19px !important;
-      font-weight: 800 !important;
-      margin-bottom: 12px !important;
+    &.playing {
+      background: var(--m-accent-soft) !important;
+      box-shadow: none !important;
+      &::after {
+        display: none;
+      }
     }
   }
 
-  /* ===== 设置页：原生圆角分组卡片 + 细分割线 + 横向胶囊分类 ===== */
+  /* ===== 设置页：克制画廊分组列表（去沉重厚重卡片） ===== */
   .settings-page {
     flex-direction: column !important;
-    gap: 12px !important;
+    gap: 10px !important;
     margin-top: 4px !important;
 
     .settings-sidebar {
@@ -268,9 +197,10 @@ html[data-mobile='true'] {
         flex-direction: row !important;
         flex-wrap: nowrap !important;
         overflow-x: auto;
-        gap: 8px;
-        margin: 0 -14px;
-        padding: 2px 14px 6px;
+        gap: 18px;
+        margin: 0 -16px;
+        padding: 2px 16px 8px;
+        border-bottom: 0.5px solid var(--m-hairline);
         scrollbar-width: none;
         &::-webkit-scrollbar {
           display: none;
@@ -278,16 +208,29 @@ html[data-mobile='true'] {
       }
 
       .nav-item {
+        position: relative;
         width: auto !important;
         white-space: nowrap;
-        font-size: 13.5px !important;
-        font-weight: 700 !important;
-        padding: 7px 14px !important;
-        border-radius: 999px !important;
-        background: var(--color-secondary-bg);
+        font-size: 14px !important;
+        font-weight: 600 !important;
+        padding: 6px 2px 8px !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        color: var(--color-text) !important;
+        opacity: 0.5;
         &.active {
-          background: var(--color-primary) !important;
-          color: #ffffff !important;
+          opacity: 1;
+          color: var(--m-accent) !important;
+          &::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 2px;
+            border-radius: 999px;
+            background: var(--m-accent);
+          }
         }
       }
     }
@@ -297,24 +240,26 @@ html[data-mobile='true'] {
       padding: 0 !important;
 
       .user {
-        border-radius: 16px !important;
+        background: var(--m-surface) !important;
+        border: 0.5px solid var(--m-hairline) !important;
+        border-radius: 14px !important;
         padding: 14px 16px !important;
-        margin-bottom: 14px !important;
+        margin: 8px 0 14px !important;
       }
 
       h3 {
-        margin: 18px 4px 10px !important;
+        margin: 20px 4px 8px !important;
         padding-bottom: 0 !important;
         border-bottom: none !important;
-        font-size: 13.5px !important;
+        font-size: 12.5px !important;
         font-weight: 700 !important;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-        opacity: 0.56 !important;
+        letter-spacing: 0.04em;
+        opacity: 0.48 !important;
       }
 
       .item {
-        background: var(--color-secondary-bg);
+        background: var(--m-surface);
+        border: 0.5px solid var(--m-hairline);
         margin: 0 0 8px !important;
         padding: 13px 15px !important;
         border-radius: 14px !important;
@@ -325,12 +270,13 @@ html[data-mobile='true'] {
           min-width: 180px;
           flex: 1;
           .title {
-            font-size: 15px !important;
+            font-size: 14.5px !important;
             font-weight: 600 !important;
           }
           .description {
             font-size: 12px !important;
             line-height: 1.45 !important;
+            opacity: 0.56 !important;
             margin-top: 3px !important;
           }
         }
@@ -342,10 +288,11 @@ html[data-mobile='true'] {
 
       select,
       input.text-input {
-        min-width: 140px !important;
+        min-width: 136px !important;
         max-width: 100% !important;
         border-radius: 10px !important;
         font-size: 13.5px !important;
+        background: var(--m-surface-muted) !important;
       }
 
       button {
@@ -361,7 +308,9 @@ html[data-mobile='true'] {
       }
 
       .eq-panel {
-        border-radius: 16px !important;
+        background: var(--m-surface) !important;
+        border: 0.5px solid var(--m-hairline) !important;
+        border-radius: 14px !important;
         padding: 14px 12px !important;
         overflow-x: auto;
       }
@@ -391,7 +340,7 @@ html[data-mobile='true'] {
     border-radius: 18px !important;
   }
 
-  /* ===== Toast 提示：悬浮在播控胶囊上方，不遮挡操作区 ===== */
+  /* ===== Toast 提示 ===== */
   .toast {
     bottom: calc(
       var(--mobile-tabbar-height) + var(--mobile-player-height) +

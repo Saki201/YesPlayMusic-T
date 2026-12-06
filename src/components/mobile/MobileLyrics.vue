@@ -5,19 +5,36 @@
     :style="pageDragStyle"
     data-theme="dark"
   >
-    <!-- 沉浸式封面双层流体背景 -->
-    <div class="ambient-bg" aria-hidden="true">
-      <div
-        class="bg-layer"
-        :class="{ visible: activeBgLayer === 'a' }"
-        :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
-      ></div>
+    <!-- 沉浸式封面双层流动柔雾光晕 -->
+    <div
+      class="ambient-bg"
+      :class="{ 'is-paused': !player.playing || !showLyrics }"
+      aria-hidden="true"
+    >
+      <div class="bg-layer" :class="{ visible: activeBgLayer === 'a' }">
+        <div
+          class="bg-orb orb-a"
+          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
+        ></div>
+        <div
+          class="bg-orb orb-b"
+          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
+        ></div>
+      </div>
       <div
         v-if="bgLayerB"
         class="bg-layer"
         :class="{ visible: activeBgLayer === 'b' }"
-        :style="{ backgroundImage: `url(${bgLayerB})` }"
-      ></div>
+      >
+        <div
+          class="bg-orb orb-a"
+          :style="{ backgroundImage: `url(${bgLayerB})` }"
+        ></div>
+        <div
+          class="bg-orb orb-b"
+          :style="{ backgroundImage: `url(${bgLayerB})` }"
+        ></div>
+      </div>
       <div class="bg-scrim"></div>
     </div>
 
@@ -333,18 +350,60 @@
             <svg-icon icon-class="next" />
           </button>
         </div>
-        <button class="lc-chip" @click="openCommentsSheet">评</button>
+        <button
+          class="lc-chip icon-only"
+          aria-label="评论"
+          @click="openCommentsSheet"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"
+            />
+          </svg>
+        </button>
       </div>
     </div>
 
-    <!-- 底部功能条（仅封面页展示） -->
+    <!-- 底部功能条（精致线性图标，仅封面页展示） -->
     <footer v-show="viewMode === 'cover'" class="utility-footer">
       <button class="util-btn" @click="switchToLyrics">
-        <span class="util-glyph">词</span>
+        <svg
+          viewBox="0 0 24 24"
+          class="util-svg"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M4 6h16" />
+          <path d="M4 11h11" />
+          <path d="M4 16h14" />
+          <path d="M4 20h7" />
+        </svg>
         <span class="util-label">歌词</span>
       </button>
       <button class="util-btn" @click="openCommentsSheet">
-        <span class="util-glyph">评</span>
+        <svg
+          viewBox="0 0 24 24"
+          class="util-svg"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path
+            d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"
+          />
+        </svg>
         <span class="util-label">
           {{ commentTotal ? formatCompactCount(commentTotal) : '评论' }}
         </span>
@@ -354,16 +413,33 @@
         :class="{ active: sleepTimer.mode !== 'off' }"
         @click="openSleepMenu"
       >
-        <svg viewBox="0 0 24 24" class="util-svg" fill="currentColor">
-          <path
-            d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.1.8-1.2-4.5-2.7z"
-          />
+        <svg
+          viewBox="0 0 24 24"
+          class="util-svg"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3.2 2" />
         </svg>
         <span class="util-label">{{ sleepShortLabel || '定时' }}</span>
       </button>
       <button class="util-btn" @click="addToPlaylist">
-        <svg-icon class="util-svg" icon-class="plus" />
-        <span class="util-label">收藏</span>
+        <svg
+          viewBox="0 0 24 24"
+          class="util-svg"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        <span class="util-label">歌单</span>
       </button>
     </footer>
 
@@ -1543,16 +1619,47 @@ export default {
 
   .bg-layer {
     position: absolute;
-    inset: -18%;
-    background-size: cover;
-    background-position: center;
-    filter: blur(42px) saturate(155%) brightness(0.62);
-    transform: scale(1.12) translateZ(0);
+    inset: -24%;
     opacity: 0;
-    transition: opacity 0.7s ease;
+    transition: opacity 0.85s ease;
+    filter: blur(52px) saturate(165%) brightness(0.62);
+    transform: translateZ(0);
+
     &.visible {
       opacity: 1;
     }
+
+    &:not(.visible) .bg-orb {
+      animation-play-state: paused;
+    }
+  }
+
+  .bg-orb {
+    position: absolute;
+    width: 115%;
+    height: 115%;
+    background-size: cover;
+    background-position: center;
+    border-radius: 42%;
+    will-change: transform;
+  }
+
+  .orb-a {
+    top: -18%;
+    left: -18%;
+    opacity: 0.78;
+    animation: mly-drift-a 54s linear infinite;
+  }
+
+  .orb-b {
+    right: -20%;
+    bottom: -22%;
+    opacity: 0.68;
+    animation: mly-drift-b 68s linear infinite;
+  }
+
+  &.is-paused .bg-orb {
+    animation-play-state: paused;
   }
 
   .bg-scrim {
@@ -1560,10 +1667,34 @@ export default {
     inset: 0;
     background: linear-gradient(
       180deg,
-      rgba(12, 14, 20, 0.34) 0%,
-      rgba(12, 14, 20, 0.24) 42%,
-      rgba(10, 12, 18, 0.72) 100%
+      rgba(10, 12, 18, 0.28) 0%,
+      rgba(10, 12, 18, 0.16) 44%,
+      rgba(8, 10, 16, 0.68) 100%
     );
+  }
+}
+
+@keyframes mly-drift-a {
+  0% {
+    transform: rotate(0deg) scale(1.06);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.16);
+  }
+  100% {
+    transform: rotate(360deg) scale(1.06);
+  }
+}
+
+@keyframes mly-drift-b {
+  0% {
+    transform: rotate(360deg) scale(1.12);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.02);
+  }
+  100% {
+    transform: rotate(0deg) scale(1.12);
   }
 }
 
@@ -1672,18 +1803,21 @@ export default {
 
 .art-card {
   position: relative;
-  width: min(82vw, 332px);
-  height: min(82vw, 332px);
-  max-height: 41vh;
-  max-width: 41vh;
-  border-radius: 18px;
+  width: min(78vw, 316px);
+  height: min(78vw, 316px);
+  max-height: 40vh;
+  max-width: 40vh;
+  border-radius: 16px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
-  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 28px 64px rgba(0, 0, 0, 0.48),
+    0 6px 18px rgba(0, 0, 0, 0.24);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 
   &.is-paused {
-    transform: scale(0.89);
+    transform: scale(0.9);
   }
 
   img,
@@ -1879,19 +2013,19 @@ export default {
     margin-top: 2px;
 
     .quality-chip {
-      border: 1px solid rgba(255, 255, 255, 0.3);
-      background: rgba(255, 255, 255, 0.1);
-      color: rgba(255, 255, 255, 0.88);
-      border-radius: 6px;
-      padding: 2px 8px;
-      font-size: 10.5px;
+      border: none;
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(8px);
+      color: rgba(255, 255, 255, 0.86);
+      border-radius: 999px;
+      padding: 2.5px 9px;
+      font-size: 10px;
       font-weight: 700;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.05em;
 
       &.hires {
-        border-color: rgba(251, 191, 36, 0.6);
-        color: #fcd34d;
-        background: rgba(251, 191, 36, 0.14);
+        color: #fde68a;
+        background: rgba(251, 191, 36, 0.16);
       }
     }
   }
@@ -1901,7 +2035,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 4px;
+  margin-top: 2px;
 
   .t-btn {
     width: 48px;
@@ -1909,52 +2043,55 @@ export default {
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: #ffffff;
+    color: rgba(255, 255, 255, 0.94);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
     transition:
-      transform 0.14s ease,
-      opacity 0.14s ease;
+      transform 0.15s ease,
+      background 0.15s ease,
+      opacity 0.15s ease;
 
     .svg-icon {
-      width: 26px;
-      height: 26px;
+      width: 24px;
+      height: 24px;
     }
 
     &.secondary {
-      color: rgba(255, 255, 255, 0.66);
+      color: rgba(255, 255, 255, 0.56);
       .svg-icon {
-        width: 20px;
-        height: 20px;
+        width: 19px;
+        height: 19px;
       }
       &.active {
         color: #ffffff;
       }
       &.disabled {
-        opacity: 0.28;
+        opacity: 0.24;
       }
     }
 
     &.play-main {
-      width: 68px;
-      height: 68px;
-      background: rgba(255, 255, 255, 0.94);
-      color: #14161e;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+      width: 66px;
+      height: 66px;
+      background: transparent;
+      color: #ffffff;
+      box-shadow: none;
 
       .svg-icon {
-        width: 28px;
-        height: 28px;
+        width: 36px;
+        height: 36px;
+        filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.28));
         &.is-play {
-          margin-left: 3px;
+          margin-left: 4px;
         }
       }
     }
 
     &:active {
-      transform: scale(0.88);
+      transform: scale(0.86);
+      background: rgba(255, 255, 255, 0.12);
     }
   }
 }
@@ -2125,27 +2262,27 @@ export default {
   }
 
   .lyric-line {
-    padding: 12px 4px;
+    padding: 13px 4px;
     transform-origin: left center;
-    transform: scale(0.94);
-    opacity: 0.36;
+    transform: scale(0.95);
+    opacity: 0.3;
     transition:
-      opacity 0.28s ease,
-      transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity 0.3s ease,
+      transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 
     .main-text {
-      font-size: 23px;
+      font-size: 25px;
       font-weight: 800;
-      line-height: 1.38;
-      letter-spacing: -0.01em;
+      line-height: 1.36;
+      letter-spacing: -0.015em;
     }
 
     .trans-text {
       font-size: 15px;
       font-weight: 600;
-      line-height: 1.45;
-      margin-top: 4px;
-      opacity: 0.78;
+      line-height: 1.46;
+      margin-top: 5px;
+      opacity: 0.74;
     }
 
     &.active {
@@ -2196,28 +2333,50 @@ export default {
     padding: 0 12px;
     border: none;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(8px);
     color: rgba(255, 255, 255, 0.9);
     font-size: 13px;
     font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    &.icon-only {
+      width: 40px;
+      min-width: 40px;
+      padding: 0;
+      svg {
+        width: 18px;
+        height: 18px;
+      }
+    }
   }
 
   .lc-mid {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 18px;
   }
 
   .lc-btn {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: #fff;
+    color: rgba(255, 255, 255, 0.94);
     display: flex;
     align-items: center;
     justify-content: center;
+    transition:
+      transform 0.14s ease,
+      background 0.14s ease;
+
+    &:active {
+      transform: scale(0.88);
+      background: rgba(255, 255, 255, 0.12);
+    }
 
     .svg-icon {
       width: 22px;
@@ -2225,15 +2384,15 @@ export default {
     }
 
     &.play {
-      width: 52px;
-      height: 52px;
-      background: rgba(255, 255, 255, 0.92);
-      color: #14161e;
+      width: 54px;
+      height: 54px;
+      background: transparent;
+      color: #ffffff;
       .svg-icon {
-        width: 22px;
-        height: 22px;
+        width: 30px;
+        height: 30px;
         &.is-play {
-          margin-left: 2px;
+          margin-left: 3px;
         }
       }
     }

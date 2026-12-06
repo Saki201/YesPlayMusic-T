@@ -1,24 +1,29 @@
 <template>
   <header
     class="mobile-topbar"
-    :class="{ 'is-primary': isPrimaryRoute, 'is-secondary': !isPrimaryRoute }"
+    :class="{
+      'is-primary': isPrimaryRoute,
+      'is-secondary': !isPrimaryRoute,
+      'is-immersive': isImmersive && !isScrolled,
+      'is-hero-light': isImmersive && !isScrolled && isHeroLight,
+    }"
   >
     <template v-if="isPrimaryRoute">
       <div class="primary-title">{{ primaryTitle }}</div>
       <div class="top-actions">
-        <button class="icon-pill" aria-label="搜索" @click="handleOpenSearch">
+        <button class="icon-btn" aria-label="搜索" @click="handleOpenSearch">
           <svg
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="2.1"
+            stroke-width="2"
             stroke-linecap="round"
           >
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.8-3.8" />
           </svg>
         </button>
-        <button class="icon-pill" aria-label="设置" @click="goSettings">
+        <button class="icon-btn" aria-label="设置" @click="goSettings">
           <svg-icon icon-class="settings" />
         </button>
         <button
@@ -37,18 +42,23 @@
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          stroke-width="2.3"
+          stroke-width="2.2"
           stroke-linecap="round"
           stroke-linejoin="round"
         >
           <path d="M15 18l-6-6 6-6" />
         </svg>
       </button>
-      <div class="secondary-title">{{ secondaryTitle }}</div>
+      <div
+        class="secondary-title"
+        :class="{ hidden: isImmersive && !isScrolled }"
+      >
+        {{ secondaryTitle }}
+      </div>
       <div class="secondary-right">
         <button
           v-if="showSecondarySearch"
-          class="icon-pill subtle"
+          class="icon-btn"
           aria-label="搜索"
           @click="handleOpenSearch"
         >
@@ -56,7 +66,7 @@
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="2.1"
+            stroke-width="2"
             stroke-linecap="round"
           >
             <circle cx="11" cy="11" r="7" />
@@ -101,7 +111,7 @@
 <script>
 import { mapState } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
-import { openMobileSearch, triggerHaptic } from '@/utils/mobile';
+import { mobileState, openMobileSearch, triggerHaptic } from '@/utils/mobile';
 import ContextMenu from '@/components/ContextMenu.vue';
 
 export default {
@@ -111,6 +121,15 @@ export default {
     ...mapState(['data']),
     isPrimaryRoute() {
       return ['home', 'explore', 'library'].includes(this.$route.name);
+    },
+    isImmersive() {
+      return !this.isPrimaryRoute && mobileState.header.immersive;
+    },
+    isScrolled() {
+      return mobileState.header.scrolled;
+    },
+    isHeroLight() {
+      return mobileState.header.lightOnHero;
     },
     isLoggedIn() {
       void this.data?.loginMode;
@@ -122,41 +141,47 @@ export default {
         : 'https://s4.music.126.net/style/web2/img/default/default_avatar.jpg?param=80y80';
     },
     primaryTitle() {
-      const map = {
-        home: '现在就听',
-        explore: '发现',
-        library: '音乐库',
-      };
-      return map[this.$route.name] || 'YesPlayMusic';
+      return (
+        {
+          home: '首页',
+          explore: '发现',
+          library: '音乐库',
+        }[this.$route.name] || 'YesPlayMusic'
+      );
     },
     secondaryTitle() {
+      if (mobileState.header.title) return mobileState.header.title;
       const name = this.$route.name;
       if (name === 'search' || name === 'searchType') {
-        return this.$route.params?.keywords
-          ? `搜索 · ${this.$route.params.keywords}`
-          : '搜索';
+        return '搜索';
       }
-      const map = {
-        settings: '设置',
-        playlist: '歌单',
-        likedSongs: '我喜欢的音乐',
-        album: '专辑',
-        artist: '艺人',
-        artistMV: '艺人 MV',
-        dailySongs: '每日推荐',
-        newAlbum: '新专速递',
-        next: '播放队列',
-        mv: 'MV',
-        login: '登录',
-        loginAccount: '登录网易云',
-        loginUsername: '搜索账号',
-      };
-      return map[name] || '';
+      return (
+        {
+          settings: '设置',
+          playlist: '歌单',
+          likedSongs: '我喜欢的音乐',
+          album: '专辑',
+          artist: '艺人',
+          artistMV: '艺人 MV',
+          dailySongs: '每日推荐',
+          newAlbum: '新专速递',
+          next: '播放队列',
+          mv: 'MV',
+          login: '登录',
+          loginAccount: '登录网易云',
+          loginUsername: '搜索账号',
+        }[name] || ''
+      );
     },
     showSecondarySearch() {
-      return !['settings', 'login', 'loginAccount', 'loginUsername'].includes(
-        this.$route.name
-      );
+      return ![
+        'settings',
+        'search',
+        'searchType',
+        'login',
+        'loginAccount',
+        'loginUsername',
+      ].includes(this.$route.name);
     },
   },
   methods: {
@@ -204,77 +229,105 @@ export default {
   left: 0;
   right: 0;
   z-index: 120;
-  height: calc(var(--mobile-navbar-height, 56px) + var(--safe-top, 0px));
-  padding: var(--safe-top, 0px) 14px 0 16px;
+  height: calc(var(--mobile-navbar-height, 54px) + var(--safe-top, 0px));
+  padding: var(--safe-top, 0px) 16px 0 18px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--color-navbar-bg);
-  backdrop-filter: saturate(190%) blur(24px);
-  border-bottom: 0.5px solid rgba(128, 128, 128, 0.12);
+  background: var(--m-glass-bg, var(--color-navbar-bg));
+  backdrop-filter: saturate(190%) blur(26px);
+  border-bottom: 0.5px solid var(--m-hairline, rgba(128, 128, 128, 0.12));
+  color: var(--color-text);
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.24s ease,
+    border-color 0.24s ease;
 
   &.is-secondary {
-    padding-left: 6px;
+    padding-left: 8px;
     padding-right: 10px;
+  }
+
+  &.is-immersive {
+    background: transparent;
+    backdrop-filter: none;
+    border-bottom-color: transparent;
+
+    .back-btn,
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      background: var(--m-glass-bg);
+      backdrop-filter: saturate(180%) blur(18px);
+      border: 0.5px solid var(--m-glass-border);
+      box-shadow: inset 0 0.5px 0 var(--m-glass-highlight);
+    }
+  }
+
+  &.is-hero-light {
+    .back-btn,
+    .icon-btn {
+      background: rgba(16, 18, 24, 0.36);
+      border-color: rgba(255, 255, 255, 0.18);
+      box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
   }
 }
 
 .primary-title {
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 800;
-  letter-spacing: -0.025em;
-  color: var(--color-text);
+  letter-spacing: -0.03em;
   line-height: 1.1;
 }
 
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
-.icon-pill {
+.icon-btn {
   width: 36px;
   height: 36px;
   border-radius: 50%;
   border: none;
-  background: var(--color-secondary-bg-for-transparent);
-  color: var(--color-text);
+  background: transparent;
+  color: inherit;
+  opacity: 0.84;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   transition:
     transform 0.14s ease,
-    opacity 0.14s ease;
+    opacity 0.14s ease,
+    background-color 0.2s ease;
 
   svg,
   .svg-icon {
-    width: 18px;
-    height: 18px;
-  }
-
-  &.subtle {
-    background: transparent;
+    width: 19px;
+    height: 19px;
   }
 
   &:active {
     transform: scale(0.9);
-    opacity: 0.72;
+    opacity: 0.6;
   }
 }
 
 .avatar-btn {
-  width: 34px;
-  height: 34px;
+  width: 31px;
+  height: 31px;
+  margin-left: 4px;
   border-radius: 50%;
   padding: 0;
-  border: 1.5px solid rgba(128, 128, 128, 0.2);
+  border: 0.5px solid var(--m-cover-rim, rgba(128, 128, 128, 0.2));
   overflow: hidden;
-  background: var(--color-secondary-bg);
+  background: var(--m-surface-muted);
   transition: transform 0.14s ease;
 
   img {
@@ -290,26 +343,28 @@ export default {
 }
 
 .back-btn {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   border: none;
   background: transparent;
-  color: var(--color-text);
+  color: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   flex-shrink: 0;
+  transition:
+    transform 0.14s ease,
+    background-color 0.2s ease;
 
   svg {
-    width: 24px;
-    height: 24px;
+    width: 23px;
+    height: 23px;
   }
 
   &:active {
-    background: var(--color-secondary-bg-for-transparent);
-    transform: scale(0.92);
+    transform: scale(0.9);
   }
 }
 
@@ -317,18 +372,24 @@ export default {
   flex: 1;
   min-width: 0;
   text-align: center;
-  font-size: 16.5px;
+  font-size: 16px;
   font-weight: 700;
-  color: var(--color-text);
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 6px;
+  padding: 0 8px;
+  transition: opacity 0.22s ease;
+
+  &.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .secondary-right {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;

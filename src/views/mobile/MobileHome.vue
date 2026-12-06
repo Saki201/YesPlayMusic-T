@@ -1,67 +1,115 @@
 <template>
   <div class="mobile-home">
-    <!-- 2x2 原生快捷入口卡片 -->
-    <section class="quick-hub">
-      <button class="hub-card daily" @click="goDaily">
-        <div class="hub-icon-box">
-          <span class="day-num">{{ todayDate }}</span>
+    <!-- 顶部原创画报级双焦点卡片（真实封面 + 极简排版，拒绝高饱和塑料色块） -->
+    <section class="editorial-rail">
+      <div class="spotlight-card daily-card" @click="goDaily">
+        <div
+          v-if="dailyBackdrop"
+          class="spot-bg"
+          :style="{ backgroundImage: `url(${dailyBackdrop})` }"
+        ></div>
+        <div class="spot-veil"></div>
+        <div class="spot-top">
+          <span class="spot-kicker">TODAY · {{ monthDayLabel }}</span>
         </div>
-        <div class="hub-meta">
-          <div class="hub-title">每日推荐</div>
-          <div class="hub-sub">按口味精选</div>
-        </div>
-      </button>
-
-      <button class="hub-card fm" @click="playFM">
-        <div class="hub-icon-box">
-          <svg-icon icon-class="fm" />
-        </div>
-        <div class="hub-meta">
-          <div class="hub-title">私人 FM</div>
-          <div class="hub-sub">
-            {{
-              player.isPersonalFM && player.playing ? '正在漫游' : '点开即听'
-            }}
+        <div class="spot-bottom">
+          <div class="spot-text">
+            <div class="spot-title">每日推荐</div>
+            <div class="spot-sub">根据你的听歌品味定制</div>
           </div>
+          <span class="spot-play-glass" aria-hidden="true">
+            <svg-icon icon-class="play" />
+          </span>
         </div>
-      </button>
+      </div>
 
-      <button class="hub-card liked" @click="goLiked">
-        <div class="hub-icon-box">
-          <svg-icon icon-class="heart-solid" />
+      <div class="spotlight-card fm-card" @click="playFM">
+        <div
+          v-if="fmBackdrop"
+          class="spot-bg"
+          :style="{ backgroundImage: `url(${fmBackdrop})` }"
+        ></div>
+        <div class="spot-veil fm-veil"></div>
+        <div class="spot-top">
+          <span class="spot-kicker">PERSONAL RADIO</span>
         </div>
-        <div class="hub-meta">
-          <div class="hub-title">我喜欢的</div>
-          <div class="hub-sub">
-            {{
-              liked?.songs?.length ? `${liked.songs.length} 首收藏` : '心仪红心'
-            }}
+        <div class="spot-bottom">
+          <div class="spot-text">
+            <div class="spot-title">私人 FM</div>
+            <div class="spot-sub">
+              {{
+                player.isPersonalFM && player.playing
+                  ? '正在为你漫游'
+                  : '轻触开启无尽漫游'
+              }}
+            </div>
           </div>
-        </div>
-      </button>
-
-      <button class="hub-card local" @click="goLocal">
-        <div class="hub-icon-box">
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <path
-              d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"
+          <span class="spot-play-glass" aria-hidden="true">
+            <svg-icon
+              :icon-class="
+                player.isPersonalFM && player.playing ? 'pause' : 'play'
+              "
             />
-          </svg>
+          </span>
         </div>
-        <div class="hub-meta">
-          <div class="hub-title">本地音乐</div>
-          <div class="hub-sub">
-            {{
-              localMusic?.tracks?.length
-                ? `${localMusic.tracks.length} 首本地`
-                : '扫描手机音频'
-            }}
-          </div>
-        </div>
+      </div>
+    </section>
+
+    <!-- 克制发丝线快捷胶囊条 -->
+    <section class="quiet-shortcuts">
+      <button class="shortcut-item" @click="goLiked">
+        <svg-icon class="sc-ico accent" icon-class="heart-solid" />
+        <span>我喜欢的</span>
+        <em v-if="liked?.songs?.length" class="sc-count">{{
+          liked.songs.length
+        }}</em>
+      </button>
+      <button class="shortcut-item" @click="goExploreCategory('排行榜')">
+        <svg
+          class="sc-ico"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        >
+          <path d="M18 20V10M12 20V4M6 20v-6" />
+        </svg>
+        <span>排行榜</span>
+      </button>
+      <button class="shortcut-item" @click="goNewAlbums">
+        <svg
+          class="sc-ico"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="2.5" />
+        </svg>
+        <span>新专速递</span>
+      </button>
+      <button class="shortcut-item" @click="goLocal">
+        <svg
+          class="sc-ico"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path
+            d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+          />
+        </svg>
+        <span>本地音乐</span>
       </button>
     </section>
 
-    <!-- 推荐歌单（横向滑动画廊） -->
+    <!-- 推荐歌单（纯净无遮挡画廊） -->
     <section v-if="recommendPlaylists.length" class="shelf">
       <div class="shelf-head">
         <h2>推荐歌单</h2>
@@ -78,26 +126,19 @@
         >
           <div class="card-cover">
             <img :src="coverOf(item)" loading="lazy" alt="" />
-            <span v-if="item.playCount" class="play-badge">
-              ▶ {{ formatCount(item.playCount) }}
-            </span>
-            <button
-              class="card-play-fab"
-              aria-label="播放歌单"
-              @click.stop="playPlaylist(item.id)"
-            >
-              <svg-icon icon-class="play" />
-            </button>
           </div>
           <div class="card-title">{{ item.name }}</div>
-          <div v-if="item.copywriter" class="card-sub">{{
-            item.copywriter
-          }}</div>
+          <div class="card-sub">
+            {{
+              item.copywriter ||
+              (item.playCount ? `${formatCount(item.playCount)} 播放` : '')
+            }}
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 新专速递（横向滑动画廊） -->
+    <!-- 新专速递 -->
     <section v-if="newAlbumsList.length" class="shelf">
       <div class="shelf-head">
         <h2>新专速递</h2>
@@ -112,13 +153,6 @@
         >
           <div class="card-cover">
             <img :src="coverOf(al)" loading="lazy" alt="" />
-            <button
-              class="card-play-fab"
-              aria-label="播放专辑"
-              @click.stop="playAlbum(al.id)"
-            >
-              <svg-icon icon-class="play" />
-            </button>
           </div>
           <div class="card-title">{{ al.name }}</div>
           <div class="card-sub">{{ al.artist?.name || '' }}</div>
@@ -126,7 +160,7 @@
       </div>
     </section>
 
-    <!-- 热门排行榜（横向滑动画廊） -->
+    <!-- 热门榜单 -->
     <section v-if="chartsList.length" class="shelf">
       <div class="shelf-head">
         <h2>热门排行榜</h2>
@@ -143,13 +177,6 @@
         >
           <div class="card-cover">
             <img :src="coverOf(item)" loading="lazy" alt="" />
-            <button
-              class="card-play-fab"
-              aria-label="播放榜单"
-              @click.stop="playPlaylist(item.id)"
-            >
-              <svg-icon icon-class="play" />
-            </button>
           </div>
           <div class="card-title">{{ item.name }}</div>
           <div v-if="item.updateFrequency" class="card-sub">
@@ -159,7 +186,7 @@
       </div>
     </section>
 
-    <!-- 推荐艺人（圆形头像横向滚动） -->
+    <!-- 推荐艺人 -->
     <section v-if="recommendArtists.length" class="shelf">
       <div class="shelf-head">
         <h2>推荐艺人</h2>
@@ -179,7 +206,7 @@
       </div>
     </section>
 
-    <!-- by Apple Music（可选展示） -->
+    <!-- 精选歌单 · Apple Music -->
     <section
       v-if="
         settings.showPlaylistsByAppleMusic !== false && applePlaylists.length
@@ -187,7 +214,7 @@
       class="shelf"
     >
       <div class="shelf-head">
-        <h2>精选歌单 · Apple Music</h2>
+        <h2>精选歌单</h2>
       </div>
       <div class="h-carousel">
         <div
@@ -198,16 +225,9 @@
         >
           <div class="card-cover">
             <img :src="coverOf(item)" loading="lazy" alt="" />
-            <button
-              class="card-play-fab"
-              aria-label="播放歌单"
-              @click.stop="playPlaylist(item.id)"
-            >
-              <svg-icon icon-class="play" />
-            </button>
           </div>
           <div class="card-title">{{ item.name }}</div>
-          <div class="card-sub">by Apple Music</div>
+          <div class="card-sub">Apple Music 精选</div>
         </div>
       </div>
     </section>
@@ -225,6 +245,20 @@ import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import { triggerHaptic } from '@/utils/mobile';
 
 const CHART_IDS = [19723756, 180106, 60198, 3812895, 60131];
+const MONTHS = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+];
 
 export default {
   name: 'MobileHome',
@@ -245,8 +279,25 @@ export default {
     applePlaylists() {
       return byAppleMusic;
     },
-    todayDate() {
-      return new Date().getDate();
+    monthDayLabel() {
+      const now = new Date();
+      const mon = MONTHS[now.getMonth()] || 'DAY';
+      const day = String(now.getDate()).padStart(2, '0');
+      return `${mon} ${day}`;
+    },
+    dailyBackdrop() {
+      const item = this.recommendPlaylists[0] || this.newAlbumsList[0];
+      return item ? this.coverOf(item) : '';
+    },
+    fmBackdrop() {
+      const fmPic = this.player?.personalFMTrack?.album?.picUrl;
+      if (fmPic) {
+        return fmPic.startsWith('/')
+          ? fmPic
+          : `${fmPic.replace(/^http:/, 'https:')}?param=320y320`;
+      }
+      const item = this.newAlbumsList[0] || this.recommendPlaylists[1];
+      return item ? this.coverOf(item) : '';
     },
   },
   watch: {
@@ -331,6 +382,14 @@ export default {
       }
       this.$router.push('/library/liked-songs');
     },
+    goExploreCategory(category) {
+      triggerHaptic('light');
+      this.$router.push({ path: '/explore', query: { category } });
+    },
+    goNewAlbums() {
+      triggerHaptic('light');
+      this.$router.push('/new-album');
+    },
     goLocal() {
       triggerHaptic('light');
       if (isLooseLoggedIn()) {
@@ -343,17 +402,9 @@ export default {
       triggerHaptic('light');
       this.$router.push(`/playlist/${id}`);
     },
-    playPlaylist(id) {
-      triggerHaptic('medium');
-      this.player.playPlaylistByID(id);
-    },
     openAlbum(id) {
       triggerHaptic('light');
       this.$router.push(`/album/${id}`);
-    },
-    playAlbum(id) {
-      triggerHaptic('medium');
-      this.player.playAlbumByID(id);
     },
     openArtist(id) {
       triggerHaptic('light');
@@ -365,100 +416,202 @@ export default {
 
 <style lang="scss" scoped>
 .mobile-home {
-  padding-top: 10px;
+  padding-top: 8px;
   color: var(--color-text);
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.quick-hub {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 24px;
+/* ===== 顶部原创画报焦点卡片 ===== */
+.editorial-rail {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin: 0 -16px 14px;
+  padding: 2px 16px 6px;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-.hub-card {
+.spotlight-card {
+  position: relative;
+  width: min(76vw, 292px);
+  height: 158px;
+  flex-shrink: 0;
+  scroll-snap-align: start;
+  border-radius: 16px;
+  overflow: hidden;
+  padding: 16px 16px 15px;
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 11px 12px;
-  border: none;
-  border-radius: 15px;
-  text-align: left;
-  color: var(--color-text);
-  background: var(--color-secondary-bg);
-  transition:
-    transform 0.14s ease,
-    opacity 0.14s ease;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(135deg, #25344f 0%, #151c2c 100%);
+  border: 0.5px solid var(--m-cover-rim);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+  color: #ffffff;
+  transition: transform 0.16s ease;
+
+  &.fm-card {
+    background: linear-gradient(135deg, #1d2d44 0%, #111827 100%);
+  }
 
   &:active {
-    transform: scale(0.96);
-    opacity: 0.85;
+    transform: scale(0.97);
   }
 
-  .hub-icon-box {
-    width: 40px;
-    height: 40px;
-    border-radius: 11px;
+  .spot-bg {
+    position: absolute;
+    inset: -12%;
+    background-size: cover;
+    background-position: center;
+    filter: blur(16px) saturate(135%) brightness(0.76);
+    transform: scale(1.1);
+  }
+
+  .spot-veil {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      180deg,
+      rgba(15, 20, 32, 0.16) 0%,
+      rgba(12, 16, 26, 0.34) 48%,
+      rgba(10, 14, 24, 0.78) 100%
+    );
+
+    &.fm-veil {
+      background: linear-gradient(
+        180deg,
+        rgba(24, 42, 74, 0.24) 0%,
+        rgba(14, 22, 38, 0.42) 50%,
+        rgba(10, 14, 24, 0.82) 100%
+      );
+    }
+  }
+
+  .spot-top,
+  .spot-bottom {
+    position: relative;
+    z-index: 1;
+  }
+
+  .spot-kicker {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  .spot-bottom {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    flex-shrink: 0;
-    font-weight: 800;
-
-    svg,
-    .svg-icon {
-      width: 20px;
-      height: 20px;
-    }
-
-    .day-num {
-      font-size: 18px;
-      line-height: 1;
-    }
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
   }
 
-  &.daily .hub-icon-box {
-    background: linear-gradient(135deg, #3b63f6, #6366f1);
-  }
-  &.fm .hub-icon-box {
-    background: linear-gradient(135deg, #0ea5e9, #2563eb);
-  }
-  &.liked .hub-icon-box {
-    background: linear-gradient(135deg, #f43f5e, #fb7185);
-  }
-  &.local .hub-icon-box {
-    background: linear-gradient(135deg, #10b981, #0d9488);
-  }
-
-  .hub-meta {
+  .spot-text {
     min-width: 0;
     flex: 1;
   }
 
-  .hub-title {
-    font-size: 14.5px;
-    font-weight: 700;
-    line-height: 1.25;
+  .spot-title {
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  .spot-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.74);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .hub-sub {
-    font-size: 11.5px;
-    opacity: 0.56;
-    margin-top: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .spot-play-glass {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(12px);
+    border: 0.5px solid rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+
+    .svg-icon {
+      width: 13px;
+      height: 13px;
+      margin-left: 1px;
+    }
   }
 }
 
+/* ===== 克制发丝线快捷入口 ===== */
+.quiet-shortcuts {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 -16px 26px;
+  padding: 2px 16px;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shortcut-item {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 13px;
+    border-radius: 999px;
+    border: 0.5px solid var(--m-hairline);
+    background: var(--m-surface);
+    color: var(--color-text);
+    font-size: 13px;
+    font-weight: 600;
+    transition: transform 0.14s ease;
+
+    &:active {
+      transform: scale(0.95);
+    }
+
+    .sc-ico {
+      width: 14px;
+      height: 14px;
+      opacity: 0.66;
+      flex-shrink: 0;
+      &.accent {
+        color: var(--m-accent);
+        opacity: 1;
+      }
+    }
+
+    .sc-count {
+      font-style: normal;
+      font-size: 11px;
+      font-weight: 600;
+      opacity: 0.48;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+/* ===== 纯净无遮挡专辑画廊 ===== */
 .shelf {
-  margin-bottom: 24px;
+  margin-bottom: 28px;
 }
 
 .shelf-head {
@@ -471,25 +624,25 @@ export default {
     margin: 0;
     font-size: 19px;
     font-weight: 800;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
   }
 
   .see-all {
     font-size: 13px;
     font-weight: 600;
-    color: var(--color-text);
-    opacity: 0.56;
+    color: var(--m-accent);
+    opacity: 0.85;
     text-decoration: none;
   }
 }
 
 .h-carousel {
   display: flex;
-  gap: 12px;
+  gap: 13px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
-  margin: 0 -14px;
-  padding: 0 14px 4px;
+  margin: 0 -16px;
+  padding: 0 16px 4px;
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
@@ -498,7 +651,7 @@ export default {
 }
 
 .media-card {
-  width: 142px;
+  width: 144px;
   flex-shrink: 0;
   scroll-snap-align: start;
   transition: transform 0.14s ease;
@@ -508,13 +661,13 @@ export default {
   }
 
   .card-cover {
-    position: relative;
-    width: 142px;
-    height: 142px;
-    border-radius: 13px;
+    width: 144px;
+    height: 144px;
+    border-radius: 10px;
     overflow: hidden;
-    background: var(--color-secondary-bg);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+    background: var(--m-surface-muted);
+    border: 0.5px solid var(--m-cover-rim);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
 
     img {
       width: 100%;
@@ -522,49 +675,14 @@ export default {
       object-fit: cover;
       display: block;
     }
-
-    .play-badge {
-      position: absolute;
-      top: 7px;
-      right: 7px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(0, 0, 0, 0.46);
-      backdrop-filter: blur(8px);
-      color: #fff;
-      font-size: 10px;
-      font-weight: 700;
-    }
-
-    .card-play-fab {
-      position: absolute;
-      right: 8px;
-      bottom: 8px;
-      width: 30px;
-      height: 30px;
-      border: none;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.88);
-      color: #14161e;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
-
-      .svg-icon {
-        width: 12px;
-        height: 12px;
-        margin-left: 1.5px;
-      }
-    }
   }
 
   .card-title {
-    margin-top: 7px;
+    margin-top: 8px;
     font-size: 13.5px;
-    font-weight: 700;
-    line-height: 1.3;
+    font-weight: 600;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -574,7 +692,7 @@ export default {
   .card-sub {
     margin-top: 2px;
     font-size: 11.5px;
-    opacity: 0.54;
+    opacity: 0.5;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -582,7 +700,7 @@ export default {
 }
 
 .artist-card {
-  width: 88px;
+  width: 86px;
   flex-shrink: 0;
   scroll-snap-align: start;
   display: flex;
@@ -600,8 +718,8 @@ export default {
     height: 82px;
     border-radius: 50%;
     overflow: hidden;
-    background: var(--color-secondary-bg);
-    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.12);
+    background: var(--m-surface-muted);
+    border: 0.5px solid var(--m-cover-rim);
 
     img {
       width: 100%;
@@ -612,7 +730,7 @@ export default {
   }
 
   .artist-name {
-    margin-top: 7px;
+    margin-top: 8px;
     width: 100%;
     font-size: 12.5px;
     font-weight: 600;

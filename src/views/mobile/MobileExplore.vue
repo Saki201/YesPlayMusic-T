@@ -1,26 +1,28 @@
 <template>
   <div class="mobile-explore">
-    <!-- 横向胶囊分类栏 -->
-    <div class="cat-strip">
+    <!-- 克制下划线分类标签栏 -->
+    <div class="cat-bar">
+      <div class="cat-strip">
+        <button
+          v-for="cat in settings.enabledPlaylistCategories"
+          :key="cat"
+          class="cat-tab"
+          :class="{ active: cat === activeCategory }"
+          @click="selectCategory(cat)"
+        >
+          {{ cat }}
+        </button>
+      </div>
       <button
-        v-for="cat in settings.enabledPlaylistCategories"
-        :key="cat"
-        class="cat-pill"
-        :class="{ active: cat === activeCategory }"
-        @click="selectCategory(cat)"
-      >
-        {{ cat }}
-      </button>
-      <button
-        class="cat-pill manage"
+        class="cat-manage-btn"
         aria-label="管理分类"
-        @click="showCatSheet = true"
+        @click="openCatSheet"
       >
-        + 分类
+        分类
       </button>
     </div>
 
-    <!-- 紧凑三列歌单画廊 -->
+    <!-- 纯净无遮挡三列画廊网格 -->
     <div class="explore-grid">
       <div
         v-for="item in playlists"
@@ -30,12 +32,6 @@
       >
         <div class="cover-box">
           <img :src="coverOf(item)" loading="lazy" alt="" />
-          <span
-            v-if="item.playCount && activeCategory !== '排行榜'"
-            class="count-badge"
-          >
-            ▶ {{ formatCount(item.playCount) }}
-          </span>
         </div>
         <div class="name">{{ item.name }}</div>
         <div v-if="subTextOf(item)" class="sub">{{ subTextOf(item) }}</div>
@@ -47,7 +43,7 @@
       class="load-more-wrap"
     >
       <button
-        class="load-more-pill"
+        class="load-more-btn"
         :disabled="loadingMore"
         @click="getPlaylist"
       >
@@ -56,41 +52,43 @@
     </div>
 
     <!-- 分类管理底部抽屉 -->
-    <transition name="cat-sheet-up">
-      <div
-        v-if="showCatSheet"
-        class="cat-sheet-mask"
-        @click.self="showCatSheet = false"
-      >
-        <div class="cat-sheet">
-          <div class="sheet-bar"></div>
-          <div class="sheet-top">
-            <span>管理发现分类</span>
-            <button @click="showCatSheet = false">完成</button>
-          </div>
-          <div class="sheet-body">
-            <div v-for="bigCat in allBigCats" :key="bigCat" class="cat-group">
-              <div class="group-name">{{ bigCat }}</div>
-              <div class="group-chips">
-                <button
-                  v-for="c in getCatsByBigCat(bigCat)"
-                  :key="c.name"
-                  class="choice-chip"
-                  :class="{
-                    selected: settings.enabledPlaylistCategories.includes(
-                      c.name
-                    ),
-                  }"
-                  @click="toggleCat(c.name)"
-                >
-                  {{ c.name }}
-                </button>
+    <teleport to="body">
+      <transition name="cat-sheet-up">
+        <div
+          v-if="showCatSheet"
+          class="cat-sheet-mask"
+          @click.self="closeCatSheet"
+        >
+          <div class="cat-sheet">
+            <div class="sheet-bar"></div>
+            <div class="sheet-top">
+              <span>管理发现分类</span>
+              <button @click="closeCatSheet">完成</button>
+            </div>
+            <div class="sheet-body">
+              <div v-for="bigCat in allBigCats" :key="bigCat" class="cat-group">
+                <div class="group-name">{{ bigCat }}</div>
+                <div class="group-chips">
+                  <button
+                    v-for="c in getCatsByBigCat(bigCat)"
+                    :key="c.name"
+                    class="choice-chip"
+                    :class="{
+                      selected: settings.enabledPlaylistCategories.includes(
+                        c.name
+                      ),
+                    }"
+                    @click="toggleCat(c.name)"
+                  >
+                    {{ c.name }}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-    </transition>
+      </transition>
+    </teleport>
   </div>
 </template>
 
@@ -99,7 +97,7 @@ import { mapState, mapMutations } from 'vuex';
 import { topPlaylist, highQualityPlaylist, toplists } from '@/api/playlist';
 import { playlistCategories } from '@/utils/staticData';
 import { getRecommendPlayList } from '@/utils/playList';
-import { triggerHaptic } from '@/utils/mobile';
+import { mobileState, triggerHaptic } from '@/utils/mobile';
 
 export default {
   name: 'MobileExplore',
@@ -131,6 +129,11 @@ export default {
   mounted() {
     if (this.active) this.onActivate();
   },
+  beforeUnmount() {
+    if (mobileState.closeTopOverlay === this.closeCatSheet) {
+      mobileState.closeTopOverlay = null;
+    }
+  },
   methods: {
     ...mapMutations(['togglePlaylistCategory']),
     onActivate() {
@@ -143,6 +146,17 @@ export default {
       this.playlists = [];
       this.hasMore = true;
       this.getPlaylist();
+    },
+    openCatSheet() {
+      triggerHaptic('light');
+      this.showCatSheet = true;
+      mobileState.closeTopOverlay = this.closeCatSheet;
+    },
+    closeCatSheet() {
+      this.showCatSheet = false;
+      if (mobileState.closeTopOverlay === this.closeCatSheet) {
+        mobileState.closeTopOverlay = null;
+      }
     },
     selectCategory(cat) {
       triggerHaptic('light');
@@ -220,6 +234,7 @@ export default {
     },
     subTextOf(item) {
       if (this.activeCategory === '排行榜') return item.updateFrequency || '';
+      if (item.playCount) return `${this.formatCount(item.playCount)} 播放`;
       return '';
     },
     openPlaylist(id) {
@@ -232,61 +247,87 @@ export default {
 
 <style lang="scss" scoped>
 .mobile-explore {
-  padding-top: 6px;
+  padding-top: 2px;
   color: var(--color-text);
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.cat-strip {
+.cat-bar {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  margin: 0 -16px 18px;
+  padding: 0 16px;
+  border-bottom: 0.5px solid var(--m-hairline);
+}
+
+.cat-strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 20px;
   overflow-x: auto;
-  margin: 0 -14px 16px;
-  padding: 2px 14px 4px;
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
     display: none;
   }
 
-  .cat-pill {
+  .cat-tab {
+    position: relative;
     flex-shrink: 0;
     border: none;
-    border-radius: 999px;
-    padding: 7px 14px;
-    font-size: 13.5px;
+    background: transparent;
+    padding: 8px 0 10px;
+    font-size: 14.5px;
     font-weight: 600;
-    background: var(--color-secondary-bg);
     color: var(--color-text);
-    opacity: 0.76;
+    opacity: 0.46;
     transition:
-      background 0.15s ease,
-      color 0.15s ease,
-      transform 0.12s ease;
+      opacity 0.16s ease,
+      color 0.16s ease;
 
     &.active {
       opacity: 1;
-      background: var(--color-primary);
-      color: #fff;
-    }
+      font-weight: 700;
+      color: var(--m-accent);
 
-    &.manage {
-      opacity: 0.9;
-      color: var(--color-primary);
-      background: var(--color-primary-bg-for-transparent);
+      &::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 2px;
+        border-radius: 999px;
+        background: var(--m-accent);
+      }
     }
+  }
+}
 
-    &:active {
-      transform: scale(0.95);
-    }
+.cat-manage-btn {
+  flex-shrink: 0;
+  margin-left: 12px;
+  margin-bottom: 3px;
+  border: 0.5px solid var(--m-hairline);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--m-surface);
+  color: var(--color-text);
+  opacity: 0.78;
+
+  &:active {
+    transform: scale(0.94);
   }
 }
 
 .explore-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px 10px;
+  gap: 18px 11px;
 }
 
 .grid-card {
@@ -297,12 +338,12 @@ export default {
   }
 
   .cover-box {
-    position: relative;
     width: 100%;
     aspect-ratio: 1;
-    border-radius: 11px;
+    border-radius: 10px;
     overflow: hidden;
-    background: var(--color-secondary-bg);
+    background: var(--m-surface-muted);
+    border: 0.5px solid var(--m-cover-rim);
 
     img {
       width: 100%;
@@ -310,26 +351,14 @@ export default {
       object-fit: cover;
       display: block;
     }
-
-    .count-badge {
-      position: absolute;
-      top: 5px;
-      right: 5px;
-      padding: 1.5px 5.5px;
-      border-radius: 999px;
-      background: rgba(0, 0, 0, 0.48);
-      backdrop-filter: blur(6px);
-      color: #fff;
-      font-size: 9.5px;
-      font-weight: 700;
-    }
   }
 
   .name {
-    margin-top: 6px;
+    margin-top: 7px;
     font-size: 12.5px;
     font-weight: 600;
     line-height: 1.32;
+    letter-spacing: -0.01em;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -339,7 +368,7 @@ export default {
   .sub {
     margin-top: 2px;
     font-size: 11px;
-    opacity: 0.52;
+    opacity: 0.48;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -347,18 +376,18 @@ export default {
 }
 
 .load-more-wrap {
-  margin-top: 20px;
+  margin-top: 22px;
   display: flex;
   justify-content: center;
 
-  .load-more-pill {
+  .load-more-btn {
     width: 100%;
-    border: none;
+    border: 0.5px solid var(--m-hairline);
     border-radius: 12px;
     padding: 11px;
-    background: var(--color-secondary-bg);
+    background: var(--m-surface);
     color: var(--color-text);
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 600;
   }
 }
@@ -367,16 +396,17 @@ export default {
   position: fixed;
   inset: 0;
   z-index: 280;
-  background: rgba(0, 0, 0, 0.42);
+  background: rgba(8, 10, 16, 0.45);
   display: flex;
   align-items: flex-end;
 }
 
 .cat-sheet {
   width: 100%;
-  max-height: 72vh;
-  background: var(--color-body-bg);
-  border-radius: 20px 20px 0 0;
+  max-height: 74vh;
+  background: var(--m-surface);
+  border-radius: 22px 22px 0 0;
+  border-top: 0.5px solid var(--m-hairline);
   display: flex;
   flex-direction: column;
   padding-bottom: var(--safe-bottom, 0px);
@@ -385,7 +415,7 @@ export default {
     width: 36px;
     height: 4px;
     border-radius: 999px;
-    background: rgba(128, 128, 128, 0.35);
+    background: rgba(128, 128, 128, 0.3);
     margin: 10px auto 4px;
   }
 
@@ -393,15 +423,15 @@ export default {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 18px 12px;
+    padding: 8px 20px 12px;
     font-size: 16px;
     font-weight: 800;
-    border-bottom: 0.5px solid rgba(128, 128, 128, 0.14);
+    border-bottom: 0.5px solid var(--m-hairline);
 
     button {
       border: none;
       background: transparent;
-      color: var(--color-primary);
+      color: var(--m-accent);
       font-size: 15px;
       font-weight: 700;
     }
@@ -410,15 +440,16 @@ export default {
   .sheet-body {
     flex: 1;
     overflow-y: auto;
-    padding: 14px 18px 20px;
+    padding: 16px 20px 24px;
   }
 
   .cat-group {
-    margin-bottom: 18px;
+    margin-bottom: 20px;
     .group-name {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
-      opacity: 0.55;
+      letter-spacing: 0.04em;
+      opacity: 0.48;
       margin-bottom: 10px;
     }
     .group-chips {
@@ -427,16 +458,17 @@ export default {
       gap: 8px;
     }
     .choice-chip {
-      border: none;
+      border: 0.5px solid var(--m-hairline);
       border-radius: 999px;
-      padding: 7px 14px;
+      padding: 6px 14px;
       font-size: 13px;
       font-weight: 600;
-      background: var(--color-secondary-bg);
+      background: var(--m-canvas);
       color: var(--color-text);
       &.selected {
-        background: var(--color-primary-bg-for-transparent);
-        color: var(--color-primary);
+        border-color: transparent;
+        background: var(--m-accent-soft);
+        color: var(--m-accent);
       }
     }
   }

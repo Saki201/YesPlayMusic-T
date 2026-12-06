@@ -1,15 +1,24 @@
 <template>
   <div class="mobile-library">
-    <!-- 我喜欢的音乐 · 质感大卡片 -->
-    <div class="liked-hero" @click="goToLikedSongs">
+    <!-- 克制建筑感「我喜欢的音乐」横幅 -->
+    <div class="liked-banner" @click="goToLikedSongs">
       <div class="liked-art">
-        <svg-icon icon-class="heart-solid" />
+        <img
+          v-if="likedCover"
+          :src="likedCover"
+          class="liked-img"
+          loading="lazy"
+          alt=""
+        />
+        <div class="liked-heart-badge">
+          <svg-icon icon-class="heart-solid" />
+        </div>
       </div>
       <div class="liked-info">
         <div class="liked-title">{{ $t('library.likedSongs') }}</div>
         <div class="liked-sub">
           {{ liked.songs.length }} 首歌曲 ·
-          {{ data?.user?.nickname || '我的红心' }}
+          {{ data?.user?.nickname || '个人收藏' }}
         </div>
       </div>
       <button
@@ -21,7 +30,7 @@
       </button>
     </div>
 
-    <!-- 横向胶囊标签栏 -->
+    <!-- 克制下划线分段导航 -->
     <div class="lib-tabs">
       <button
         v-for="tab in tabs"
@@ -34,7 +43,7 @@
       </button>
     </div>
 
-    <!-- 1. 歌单（原生列表化排版） -->
+    <!-- 1. 歌单（Apple Music 缩进发丝线列表） -->
     <div v-show="currentTab === 'playlists'" class="tab-panel">
       <div class="sub-toolbar">
         <div class="filter-chips">
@@ -47,7 +56,7 @@
             {{ f.label }}
           </button>
         </div>
-        <button class="pill-action" @click="openNewPlaylist">+ 新建</button>
+        <button class="subtle-action" @click="openNewPlaylist">+ 新建</button>
       </div>
 
       <div v-if="filteredPlaylists.length" class="native-list">
@@ -70,7 +79,7 @@
       <div v-else class="empty-tip">暂无歌单</div>
     </div>
 
-    <!-- 2. 专辑（原生列表） -->
+    <!-- 2. 专辑 -->
     <div
       v-if="visited.albums"
       v-show="currentTab === 'albums'"
@@ -96,7 +105,7 @@
       <div v-else class="empty-tip">暂未收藏专辑</div>
     </div>
 
-    <!-- 3. 艺人（圆形头像列表） -->
+    <!-- 3. 艺人 -->
     <div
       v-if="visited.artists"
       v-show="currentTab === 'artists'"
@@ -181,13 +190,17 @@
       class="tab-panel"
     >
       <div class="local-bar">
-        <button v-if="isAndroid" class="pill-action" @click="requestAudioPerm">
+        <button
+          v-if="isAndroid"
+          class="subtle-action"
+          @click="requestAudioPerm"
+        >
           授权音频权限
         </button>
-        <button class="pill-action" @click="addLocalDir">添加音乐目录</button>
+        <button class="subtle-action" @click="addLocalDir">添加目录</button>
         <button
           v-if="localMusic.dirs.length"
-          class="pill-action"
+          class="subtle-action"
           :disabled="localMusic.loading"
           @click="rescanLocal"
         >
@@ -195,7 +208,7 @@
         </button>
         <button
           v-if="localMusic.tracks.length"
-          class="pill-action primary"
+          class="subtle-action primary"
           @click="playAllLocal"
         >
           ▶ 播放全部
@@ -209,7 +222,7 @@
         dbclick-track-func="playLocalMusic"
       />
       <div v-else class="empty-tip">
-        暂未扫描到本地音乐，点击上方「添加音乐目录」开始扫描
+        暂未扫描到本地音乐，点击上方「添加目录」开始扫描
       </div>
     </div>
   </div>
@@ -255,6 +268,10 @@ export default {
     },
     isAndroid() {
       return isAndroidEnv();
+    },
+    likedCover() {
+      const pl = this.liked?.playlists?.[0];
+      return pl ? this.coverOf(pl) : '';
     },
     tabs() {
       const list = [
@@ -445,18 +462,14 @@ export default {
   -webkit-tap-highlight-color: transparent;
 }
 
-.liked-hero {
+.liked-banner {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px;
-  border-radius: 18px;
-  background: linear-gradient(
-    135deg,
-    rgba(244, 63, 94, 0.14) 0%,
-    rgba(99, 102, 241, 0.12) 100%
-  );
-  border: 0.5px solid rgba(244, 63, 94, 0.2);
+  gap: 13px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: var(--m-surface);
+  border: 0.5px solid var(--m-hairline);
   margin-bottom: 18px;
   transition: transform 0.14s ease;
 
@@ -465,20 +478,38 @@ export default {
   }
 
   .liked-art {
-    width: 54px;
-    height: 54px;
-    border-radius: 14px;
-    background: linear-gradient(135deg, #f43f5e, #fb7185);
-    color: #fff;
+    position: relative;
+    width: 52px;
+    height: 52px;
+    border-radius: 11px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: var(--m-accent-soft);
+    border: 0.5px solid var(--m-cover-rim);
     display: flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    box-shadow: 0 8px 18px rgba(244, 63, 94, 0.3);
 
-    .svg-icon {
-      width: 26px;
-      height: 26px;
+    .liked-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .liked-heart-badge {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.24);
+      color: #ffffff;
+
+      .svg-icon {
+        width: 22px;
+        height: 22px;
+      }
     }
   }
 
@@ -487,14 +518,15 @@ export default {
     min-width: 0;
 
     .liked-title {
-      font-size: 17px;
-      font-weight: 800;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
       line-height: 1.25;
     }
 
     .liked-sub {
-      font-size: 12.5px;
-      opacity: 0.65;
+      font-size: 12px;
+      opacity: 0.54;
       margin-top: 3px;
       white-space: nowrap;
       overflow: hidden;
@@ -503,36 +535,37 @@ export default {
   }
 
   .liked-play-btn {
-    width: 42px;
-    height: 42px;
+    width: 38px;
+    height: 38px;
     border: none;
     border-radius: 50%;
-    background: var(--color-primary);
-    color: #fff;
+    background: var(--m-accent-soft);
+    color: var(--m-accent);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    box-shadow: 0 6px 14px rgba(51, 94, 234, 0.32);
+    transition: transform 0.14s ease;
 
     .svg-icon {
-      width: 17px;
-      height: 17px;
+      width: 15px;
+      height: 15px;
       margin-left: 2px;
     }
 
     &:active {
-      transform: scale(0.92);
+      transform: scale(0.9);
     }
   }
 }
 
 .lib-tabs {
   display: flex;
-  gap: 8px;
+  gap: 20px;
   overflow-x: auto;
-  margin: 0 -14px 14px;
-  padding: 2px 14px 4px;
+  margin: 0 -16px 14px;
+  padding: 0 16px;
+  border-bottom: 0.5px solid var(--m-hairline);
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
@@ -540,20 +573,34 @@ export default {
   }
 
   .lib-tab {
+    position: relative;
     flex-shrink: 0;
     border: none;
-    border-radius: 999px;
-    padding: 7px 15px;
-    font-size: 13.5px;
-    font-weight: 700;
-    background: var(--color-secondary-bg);
+    background: transparent;
+    padding: 8px 0 10px;
+    font-size: 14.5px;
+    font-weight: 600;
     color: var(--color-text);
-    opacity: 0.68;
+    opacity: 0.46;
+    transition:
+      opacity 0.16s ease,
+      color 0.16s ease;
 
     &.active {
       opacity: 1;
-      background: var(--color-primary);
-      color: #fff;
+      font-weight: 700;
+      color: var(--m-accent);
+
+      &::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 2px;
+        border-radius: 999px;
+        background: var(--m-accent);
+      }
     }
   }
 }
@@ -563,27 +610,27 @@ export default {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .filter-chips {
   display: flex;
-  gap: 6px;
+  gap: 4px;
 
   button {
     border: none;
     border-radius: 999px;
-    padding: 5px 12px;
+    padding: 5px 11px;
     font-size: 12.5px;
     font-weight: 600;
     background: transparent;
     color: var(--color-text);
-    opacity: 0.56;
+    opacity: 0.5;
 
     &.active {
       opacity: 1;
-      background: var(--color-primary-bg-for-transparent);
-      color: var(--color-primary);
+      background: var(--m-accent-soft);
+      color: var(--m-accent);
     }
   }
 }
@@ -595,17 +642,18 @@ export default {
   margin-bottom: 14px;
 }
 
-.pill-action {
-  border: none;
+.subtle-action {
+  border: 0.5px solid var(--m-hairline);
   border-radius: 999px;
-  padding: 6px 13px;
-  font-size: 12.5px;
-  font-weight: 700;
-  background: var(--color-secondary-bg);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--m-surface);
   color: var(--color-text);
 
   &.primary {
-    background: var(--color-primary);
+    border-color: transparent;
+    background: var(--m-accent);
     color: #fff;
   }
 
@@ -620,28 +668,40 @@ export default {
 }
 
 .list-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 9px 4px;
-  border-bottom: 0.5px solid rgba(128, 128, 128, 0.12);
+  gap: 13px;
+  padding: 9px 2px;
   transition: opacity 0.12s ease;
 
-  &:last-child {
-    border-bottom: none;
+  &::after {
+    content: '';
+    position: absolute;
+    left: 65px;
+    right: 2px;
+    bottom: 0;
+    height: 0.5px;
+    background: var(--m-hairline);
+    pointer-events: none;
+  }
+
+  &:last-child::after {
+    display: none;
   }
 
   &:active {
-    opacity: 0.65;
+    opacity: 0.62;
   }
 
   .row-cover {
-    width: 54px;
-    height: 54px;
-    border-radius: 10px;
+    width: 52px;
+    height: 52px;
+    border-radius: 8px;
     object-fit: cover;
     flex-shrink: 0;
-    background: var(--color-secondary-bg);
+    background: var(--m-surface-muted);
+    border: 0.5px solid var(--m-cover-rim);
 
     &.round {
       border-radius: 50%;
@@ -654,7 +714,8 @@ export default {
 
     .row-title {
       font-size: 15px;
-      font-weight: 700;
+      font-weight: 600;
+      letter-spacing: -0.01em;
       line-height: 1.3;
       white-space: nowrap;
       overflow: hidden;
@@ -663,8 +724,8 @@ export default {
 
     .row-sub {
       font-size: 12px;
-      opacity: 0.56;
-      margin-top: 3px;
+      opacity: 0.52;
+      margin-top: 2px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -672,8 +733,8 @@ export default {
   }
 
   .row-arrow {
-    font-size: 20px;
-    opacity: 0.3;
+    font-size: 18px;
+    opacity: 0.26;
     padding-right: 4px;
     flex-shrink: 0;
   }
@@ -681,8 +742,8 @@ export default {
 
 .empty-tip {
   text-align: center;
-  padding: 40px 16px;
-  font-size: 14px;
-  opacity: 0.5;
+  padding: 44px 16px;
+  font-size: 13.5px;
+  opacity: 0.46;
 }
 </style>

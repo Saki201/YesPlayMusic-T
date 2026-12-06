@@ -69,8 +69,10 @@
         <router-view v-slot="{ Component, route }">
           <keep-alive :include="keepAliveComponents" :max="1">
             <component
-              :is="isPrimaryRoute ? null : Component"
-              :key="route.meta.keepAlive ? route.name : route.fullPath"
+              :is="resolveSecondaryComponent(Component, route)"
+              :key="
+                !isMobile && route.meta.keepAlive ? route.name : route.fullPath
+              "
             />
           </keep-alive>
         </router-view>
@@ -102,6 +104,7 @@
 </template>
 
 <script>
+import { defineAsyncComponent } from 'vue';
 import ModalAddTrackToPlaylist from './components/ModalAddTrackToPlaylist.vue';
 import ModalNewPlaylist from './components/ModalNewPlaylist.vue';
 import Scrollbar from './components/Scrollbar.vue';
@@ -117,7 +120,7 @@ import Toast from './components/Toast.vue';
 import { ipcRenderer } from './electron/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import { setBackdropMaskHost } from '@/utils/backdropMask';
-import { mobileState } from '@/utils/mobile';
+import { mobileState, setMobileHeader } from '@/utils/mobile';
 import Lyrics from './views/lyrics.vue';
 import HomeView from './views/home.vue';
 import ExploreView from './views/explore.vue';
@@ -126,6 +129,29 @@ import MobileHome from './views/mobile/MobileHome.vue';
 import MobileExplore from './views/mobile/MobileExplore.vue';
 import MobileLibrary from './views/mobile/MobileLibrary.vue';
 import { mapState } from 'vuex';
+
+const MobileArtist = defineAsyncComponent(
+  () => import('./views/mobile/MobileArtist.vue')
+);
+const MobileAlbum = defineAsyncComponent(
+  () => import('./views/mobile/MobileAlbum.vue')
+);
+const MobilePlaylist = defineAsyncComponent(
+  () => import('./views/mobile/MobilePlaylist.vue')
+);
+const MobileDailyTracks = defineAsyncComponent(
+  () => import('./views/mobile/MobileDailyTracks.vue')
+);
+const MobileSearch = defineAsyncComponent(
+  () => import('./views/mobile/MobileSearch.vue')
+);
+const IMMERSIVE_MOBILE_ROUTES = new Set([
+  'artist',
+  'album',
+  'playlist',
+  'likedSongs',
+  'dailySongs',
+]);
 
 export default {
   name: 'App',
@@ -227,7 +253,23 @@ export default {
         if (name === 'home' || name === 'explore' || name === 'library') {
           this.visitedTabs[name] = true;
         }
+        if (this.isMobile && !IMMERSIVE_MOBILE_ROUTES.has(name)) {
+          setMobileHeader({
+            immersive: false,
+            lightOnHero: false,
+            scrolled: false,
+            title: '',
+          });
+        }
       },
+    },
+    '$route.fullPath'() {
+      if (this.isMobile && !this.isPrimaryRoute) {
+        mobileState.header.scrolled = false;
+        this.$nextTick(() => {
+          this.$refs.scrollerSecondary?.scrollTo(0, 0);
+        });
+      }
     },
     showLyrics: {
       immediate: true,
@@ -300,6 +342,17 @@ export default {
         this.$store.dispatch('fetchCloudDisk');
       }
     },
+    resolveSecondaryComponent(Component, route) {
+      if (this.isPrimaryRoute) return null;
+      if (!this.isMobile) return Component;
+      const name = route?.name;
+      if (name === 'artist') return MobileArtist;
+      if (name === 'album') return MobileAlbum;
+      if (name === 'playlist' || name === 'likedSongs') return MobilePlaylist;
+      if (name === 'dailySongs') return MobileDailyTracks;
+      if (name === 'search' || name === 'searchType') return MobileSearch;
+      return Component;
+    },
     getActiveScroller() {
       const name = this.$route?.name;
       if (name === 'home') return this.$refs.scrollerHome;
@@ -309,6 +362,13 @@ export default {
     },
     handleScroll(e) {
       if (e?.target && e.target !== this.getActiveScroller()) return;
+      if (this.isMobile) {
+        const top = e?.target?.scrollTop || 0;
+        const nextScrolled = top > 148;
+        if (mobileState.header.scrolled !== nextScrolled) {
+          mobileState.header.scrolled = nextScrolled;
+        }
+      }
       this.$refs.scrollbar?.handleScroll();
     },
   },

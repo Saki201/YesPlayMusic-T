@@ -14,7 +14,23 @@ export const mobileState = reactive({
   safeTop: 0,
   safeBottom: 0,
   closeTopOverlay: null,
+  header: {
+    immersive: false,
+    scrolled: false,
+    title: '',
+    lightOnHero: false,
+  },
 });
+
+export function setMobileHeader(patch = {}) {
+  Object.assign(mobileState.header, patch);
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.setAttribute(
+      'data-immersive',
+      mobileState.header.immersive ? 'true' : 'false'
+    );
+  }
+}
 
 let bridgeInitialized = false;
 let duckRestoreVolume = null;

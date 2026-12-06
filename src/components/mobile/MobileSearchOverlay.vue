@@ -110,25 +110,29 @@
               <span>快捷浏览</span>
             </div>
             <div class="quick-grid">
-              <button class="quick-card c1" @click="goQuick('/daily/songs')">
+              <button class="quick-card" @click="goQuick('/daily/songs')">
+                <span class="q-kicker">DAILY</span>
                 <span class="q-title">每日推荐</span>
                 <span class="q-sub">按口味精选</span>
               </button>
               <button
-                class="quick-card c2"
+                class="quick-card"
                 @click="goQuick('/explore?category=排行榜')"
               >
+                <span class="q-kicker">CHARTS</span>
                 <span class="q-title">热门榜单</span>
                 <span class="q-sub">飙升 / 热歌榜</span>
               </button>
-              <button class="quick-card c3" @click="goQuick('/new-album')">
+              <button class="quick-card" @click="goQuick('/new-album')">
+                <span class="q-kicker">NEW</span>
                 <span class="q-title">新专速递</span>
                 <span class="q-sub">最新发行专辑</span>
               </button>
               <button
-                class="quick-card c4"
+                class="quick-card"
                 @click="goQuick('/explore?category=精品歌单')"
               >
+                <span class="q-kicker">CURATED</span>
                 <span class="q-title">精品歌单</span>
                 <span class="q-sub">高质量精选集</span>
               </button>
@@ -341,7 +345,7 @@ export default {
   z-index: 320;
   display: flex;
   flex-direction: column;
-  background: var(--color-body-bg);
+  background: var(--m-canvas);
   color: var(--color-text);
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -352,19 +356,20 @@ export default {
   align-items: center;
   gap: 10px;
   padding: calc(var(--safe-top, 0px) + 10px) 14px 10px;
-  border-bottom: 0.5px solid rgba(128, 128, 128, 0.12);
+  border-bottom: 0.5px solid var(--m-hairline);
 }
 
 .search-pill {
   flex: 1;
   min-width: 0;
-  height: 40px;
+  height: 38px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  border-radius: 12px;
-  background: var(--color-secondary-bg);
+  border-radius: 10px;
+  background: var(--m-surface);
+  border: 0.5px solid var(--m-hairline);
 
   .search-ico {
     width: 17px;
@@ -567,36 +572,34 @@ export default {
 }
 
 .quick-card {
-  border: none;
+  border: 0.5px solid var(--m-hairline);
   border-radius: 14px;
   padding: 14px;
   text-align: left;
-  color: #fff;
+  background: var(--m-surface);
+  color: var(--color-text);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   transition: transform 0.14s ease;
 
-  &.c1 {
-    background: linear-gradient(135deg, #3b63f6, #5d46f5);
-  }
-  &.c2 {
-    background: linear-gradient(135deg, #ec4899, #f97316);
-  }
-  &.c3 {
-    background: linear-gradient(135deg, #0ea5e9, #2563eb);
-  }
-  &.c4 {
-    background: linear-gradient(135deg, #10b981, #0d9488);
+  .q-kicker {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--m-accent);
+    opacity: 0.85;
+    margin-bottom: 2px;
   }
 
   .q-title {
     font-size: 15px;
     font-weight: 700;
+    letter-spacing: -0.01em;
   }
   .q-sub {
     font-size: 12px;
-    opacity: 0.82;
+    opacity: 0.52;
   }
   &:active {
     transform: scale(0.96);
