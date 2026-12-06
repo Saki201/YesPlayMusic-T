@@ -289,10 +289,12 @@ export default {
       mobileState.closeTopOverlay = this.closeTrackSheet;
     },
     closeTrackSheet() {
+      const wasOpen = Boolean(this.activeTrackMenu);
       this.activeTrackMenu = null;
       if (mobileState.closeTopOverlay === this.closeTrackSheet) {
         mobileState.closeTopOverlay = null;
       }
+      return wasOpen;
     },
     playNextTrack(track) {
       this.player.addTrackToPlayNext(track.id);
@@ -352,11 +354,18 @@ export default {
 
   .hero-bg {
     position: absolute;
-    inset: -16%;
+    inset: -12%;
     background-size: cover;
     background-position: center;
-    filter: blur(28px) saturate(140%) brightness(0.68);
-    transform: scale(1.1);
+    filter: blur(22px) saturate(135%) brightness(0.72);
+    transform: scale(1.06);
+    -webkit-mask-image: linear-gradient(
+      180deg,
+      #000 0%,
+      #000 50%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(180deg, #000 0%, #000 50%, transparent 100%);
   }
 
   .hero-scrim {

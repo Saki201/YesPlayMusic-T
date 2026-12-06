@@ -153,10 +153,12 @@ export default {
       mobileState.closeTopOverlay = this.closeCatSheet;
     },
     closeCatSheet() {
+      const wasOpen = this.showCatSheet;
       this.showCatSheet = false;
       if (mobileState.closeTopOverlay === this.closeCatSheet) {
         mobileState.closeTopOverlay = null;
       }
+      return wasOpen;
     },
     selectCategory(cat) {
       triggerHaptic('light');

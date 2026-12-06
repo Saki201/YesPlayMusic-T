@@ -60,6 +60,13 @@ html[data-mobile='true'] {
     background-color: var(--m-canvas);
   }
 
+  /* 隐藏 Chromium/WebView 原生搜索框蓝色清除叉号，避免与自定义清除按钮重叠 */
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
   /* 主内容滚动区：默认留出安全区顶栏 + 底部悬浮播控与 3 Tab 底栏 */
   main.main-stage {
     top: 0;

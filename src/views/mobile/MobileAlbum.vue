@@ -471,10 +471,12 @@ export default {
       mobileState.closeTopOverlay = this.closeDescSheet;
     },
     closeDescSheet() {
+      const wasOpen = this.showDescSheet;
       this.showDescSheet = false;
       if (mobileState.closeTopOverlay === this.closeDescSheet) {
         mobileState.closeTopOverlay = null;
       }
+      return wasOpen;
     },
     openTrackSheet(track) {
       triggerHaptic('light');
@@ -482,10 +484,12 @@ export default {
       mobileState.closeTopOverlay = this.closeTrackSheet;
     },
     closeTrackSheet() {
+      const wasOpen = Boolean(this.activeTrackMenu);
       this.activeTrackMenu = null;
       if (mobileState.closeTopOverlay === this.closeTrackSheet) {
         mobileState.closeTopOverlay = null;
       }
+      return wasOpen;
     },
     playNextTrack(track) {
       this.player.addTrackToPlayNext(track.id);
@@ -548,11 +552,18 @@ export default {
     top: -40px;
     left: -18%;
     right: -18%;
-    height: 310px;
+    height: 330px;
     background-size: cover;
     background-position: center;
     filter: blur(52px) saturate(145%);
-    opacity: 0.28;
+    opacity: 0.3;
+    -webkit-mask-image: linear-gradient(
+      180deg,
+      #000 0%,
+      #000 42%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(180deg, #000 0%, #000 42%, transparent 100%);
     pointer-events: none;
   }
 

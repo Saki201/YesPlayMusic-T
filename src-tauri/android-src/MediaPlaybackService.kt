@@ -12,8 +12,6 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -34,7 +32,11 @@ import java.util.concurrent.Executors
  * Android 原生媒体保活与系统媒体中心服务：
  * - ForegroundService (mediaPlayback) 防止切后台/锁屏被系统冻结 WebView 音频；
  * - MediaSessionCompat 对接通知栏控制卡片、锁屏封面进度、蓝牙耳机/车载线控；
- * - AudioFocus + ACTION_AUDIO_BECOMING_NOISY 处理来电暂停、语音闪避与拔耳机自动暂停。
+ * - ACTION_AUDIO_BECOMING_NOISY 处理拔耳机/蓝牙断开自动暂停。
+ *
+ * 注意：音频播放发生在 Chromium WebView 的 `<audio>` 中，Chromium 已内置完整的
+ * Android AudioFocus 管理。本服务绝不再发起第二个 AUDIOFOCUS_GAIN 请求，
+ * 避免在 ColorOS 16 / Android 16 等严格单焦点 ROM 上同进程互相踢掉焦点引发秒暂停死循环。
  */
 class MediaPlaybackService : Service() {
 
@@ -96,8 +98,6 @@ class MediaPlaybackService : Service() {
   }
 
   private lateinit var mediaSession: MediaSessionCompat
-  private lateinit var audioManager: AudioManager
-  private var audioFocusRequest: AudioFocusRequest? = null
   private var wakeLock: PowerManager.WakeLock? = null
   private val coverExecutor = Executors.newSingleThreadExecutor()
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -112,7 +112,6 @@ class MediaPlaybackService : Service() {
   private var curDurationMs: Long = 0L
   private var noisyRegistered: Boolean = false
   private var foregroundActive: Boolean = false
-  private var pausedByTransientFocus: Boolean = false
 
   private val becomingNoisyReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -122,45 +121,17 @@ class MediaPlaybackService : Service() {
     }
   }
 
-  private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-    when (focusChange) {
-      AudioManager.AUDIOFOCUS_LOSS -> {
-        pausedByTransientFocus = false
-        MainActivity.dispatchCommand("pause")
-      }
-      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-        if (curPlaying) {
-          pausedByTransientFocus = true
-          MainActivity.dispatchCommand("pause")
-        }
-      }
-      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-        MainActivity.dispatchCommand("duck")
-      }
-      AudioManager.AUDIOFOCUS_GAIN -> {
-        MainActivity.dispatchCommand("unduck")
-        if (pausedByTransientFocus) {
-          pausedByTransientFocus = false
-          MainActivity.dispatchCommand("play")
-        }
-      }
-    }
-  }
-
   override fun onCreate() {
     super.onCreate()
-    audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     createNotificationChannel()
 
     mediaSession = MediaSessionCompat(this, "YesPlayMusic-T").apply {
       setCallback(object : MediaSessionCompat.Callback() {
         override fun onPlay() {
-          pausedByTransientFocus = false
           MainActivity.dispatchCommand("play")
         }
 
         override fun onPause() {
-          pausedByTransientFocus = false
           MainActivity.dispatchCommand("pause")
         }
 
@@ -178,7 +149,6 @@ class MediaPlaybackService : Service() {
         }
 
         override fun onStop() {
-          pausedByTransientFocus = false
           MainActivity.dispatchCommand("pause")
         }
       })
@@ -239,7 +209,6 @@ class MediaPlaybackService : Service() {
         curDurationMs = nextDur
 
         if (curPlaying) {
-          requestAudioFocus()
           acquireWakeLock()
         } else {
           releaseWakeLock()
@@ -262,7 +231,6 @@ class MediaPlaybackService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onDestroy() {
-    abandonAudioFocus()
     releaseWakeLock()
     if (noisyRegistered) {
       try {
@@ -290,38 +258,6 @@ class MediaPlaybackService : Service() {
       }
       val nm = getSystemService(NotificationManager::class.java)
       nm?.createNotificationChannel(channel)
-    }
-  }
-
-  private fun requestAudioFocus() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-        .setAudioAttributes(
-          AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-        )
-        .setOnAudioFocusChangeListener(audioFocusListener)
-        .build()
-        .also { audioFocusRequest = it }
-      audioManager.requestAudioFocus(req)
-    } else {
-      @Suppress("DEPRECATION")
-      audioManager.requestAudioFocus(
-        audioFocusListener,
-        AudioManager.STREAM_MUSIC,
-        AudioManager.AUDIOFOCUS_GAIN
-      )
-    }
-  }
-
-  private fun abandonAudioFocus() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-    } else {
-      @Suppress("DEPRECATION")
-      audioManager.abandonAudioFocus(audioFocusListener)
     }
   }
 
@@ -437,18 +373,22 @@ class MediaPlaybackService : Service() {
     val notif = buildNotification()
     val nm = getSystemService(NotificationManager::class.java)
     if (curPlaying) {
-      try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-          startForeground(
-            NOTIFICATION_ID,
-            notif,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-          )
-        } else {
-          startForeground(NOTIFICATION_ID, notif)
+      if (!foregroundActive) {
+        try {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+              NOTIFICATION_ID,
+              notif,
+              ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+          } else {
+            startForeground(NOTIFICATION_ID, notif)
+          }
+          foregroundActive = true
+        } catch (_: Throwable) {
+          nm?.notify(NOTIFICATION_ID, notif)
         }
-        foregroundActive = true
-      } catch (_: Throwable) {
+      } else {
         nm?.notify(NOTIFICATION_ID, notif)
       }
     } else {

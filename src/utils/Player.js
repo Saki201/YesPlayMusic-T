@@ -19,6 +19,7 @@ import {
   migrateTrackSourceToBlob,
 } from '@/utils/db';
 import { isCreateMpris, isCreateTray } from '@/utils/platform';
+import { isAndroidEnv } from '@/utils/mobile';
 import { Howl, Howler } from 'howler';
 import { markRaw } from 'vue';
 import shuffle from 'lodash/shuffle';
@@ -1558,6 +1559,20 @@ export default class {
 
     this._howler = howler;
 
+    // Android 端由 Chromium WebView 独占管理 AudioFocus；若外部应用/来电抢占焦点触发原生 pause，同步回播放状态
+    if (isAndroidEnv()) {
+      const audioNode = howler._sounds?.[0]?._node;
+      if (audioNode && !audioNode.__ypmAndroidPauseBound) {
+        audioNode.__ypmAndroidPauseBound = true;
+        audioNode.addEventListener('pause', () => {
+          if (this._howler !== howler || this._loading) return;
+          if (audioNode.paused && !audioNode.ended && this._playing) {
+            this._setPlaying(false);
+          }
+        });
+      }
+    }
+
     // 挂载 10 段 Web Audio EQ + 响度归一化（两者皆关闭时直通零开销）
     const normMode = store.state.settings?.loudnessNormalization || 'off';
     const needsWebAudio = eqEnabled || normMode !== 'off';
@@ -2845,6 +2860,8 @@ export default class {
     }
   }
   _initMediaSession() {
+    // Android 端由原生 MediaPlaybackService 的 MediaSessionCompat 统一接管，避免与 Chromium 内置 MediaSession 双会话互抢导致 ColorOS 16 秒暂停
+    if (isAndroidEnv()) return;
     if ('mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler('play', () => {
         this.play();
@@ -2876,7 +2893,7 @@ export default class {
     }
   }
   _updateMediaSessionMetaData(track) {
-    if ('mediaSession' in navigator === false) {
+    if (isAndroidEnv() || 'mediaSession' in navigator === false) {
       return;
     }
     let artists = (track.ar || []).map(a => a.name);
@@ -2941,7 +2958,7 @@ export default class {
     });
   }
   _updateMediaSessionPositionState() {
-    if ('mediaSession' in navigator === false) {
+    if (isAndroidEnv() || 'mediaSession' in navigator === false) {
       return;
     }
     if ('setPositionState' in navigator.mediaSession) {

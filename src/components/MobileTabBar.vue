@@ -44,7 +44,11 @@
 
 <script>
 import { isLooseLoggedIn } from '@/utils/auth';
-import { mobileState, triggerHaptic } from '@/utils/mobile';
+import {
+  clearPlayerReturnAnchor,
+  mobileState,
+  triggerHaptic,
+} from '@/utils/mobile';
 
 export default {
   name: 'MobileTabBar',
@@ -65,6 +69,7 @@ export default {
   methods: {
     go(path) {
       triggerHaptic('light');
+      clearPlayerReturnAnchor();
       if (this.$route.path === path && !Object.keys(this.$route.query).length) {
         return;
       }

@@ -5,35 +5,33 @@
     :style="pageDragStyle"
     data-theme="dark"
   >
-    <!-- 沉浸式封面双层流动柔雾光晕 -->
+    <!-- Pear Wall 封面取色流体网格背景（四色柔雾光团缓慢流动，暂停/隐藏自动停转省电） -->
     <div
       class="ambient-bg"
       :class="{ 'is-paused': !player.playing || !showLyrics }"
+      :style="{ backgroundColor: activePalette.base }"
       aria-hidden="true"
     >
-      <div class="bg-layer" :class="{ visible: activeBgLayer === 'a' }">
-        <div
-          class="bg-orb orb-a"
-          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
-        ></div>
-        <div
-          class="bg-orb orb-b"
-          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
-        ></div>
+      <div
+        class="mesh-layer"
+        :class="{ visible: activeBgLayer === 'a' }"
+        :style="meshStyleOf(paletteA)"
+      >
+        <div class="mesh-blob blob-1"></div>
+        <div class="mesh-blob blob-2"></div>
+        <div class="mesh-blob blob-3"></div>
+        <div class="mesh-blob blob-4"></div>
       </div>
       <div
-        v-if="bgLayerB"
-        class="bg-layer"
+        v-if="paletteB"
+        class="mesh-layer"
         :class="{ visible: activeBgLayer === 'b' }"
+        :style="meshStyleOf(paletteB)"
       >
-        <div
-          class="bg-orb orb-a"
-          :style="{ backgroundImage: `url(${bgLayerB})` }"
-        ></div>
-        <div
-          class="bg-orb orb-b"
-          :style="{ backgroundImage: `url(${bgLayerB})` }"
-        ></div>
+        <div class="mesh-blob blob-1"></div>
+        <div class="mesh-blob blob-2"></div>
+        <div class="mesh-blob blob-3"></div>
+        <div class="mesh-blob blob-4"></div>
       </div>
       <div class="bg-scrim"></div>
     </div>
@@ -91,12 +89,16 @@
       @touchend="onStageTouchEnd"
       @touchcancel="onStageTouchCancel"
     >
-      <!-- 封面区（暂停微缩、播放舒展，点击切歌词） -->
+      <!-- 封面区（点击进入歌词页，左右滑动切歌，暂停微缩） -->
       <div class="art-zone">
         <div
           class="art-card"
-          :class="{ 'is-paused': !player.playing }"
-          @click="switchToLyrics"
+          :class="{
+            'is-paused': !player.playing,
+            'is-swiping': artSwipeX !== 0,
+          }"
+          :style="artSwipeStyle"
+          @click="onCoverTap"
         >
           <img
             v-if="imageUrl"
@@ -113,17 +115,22 @@
         </div>
       </div>
 
-      <!-- 曲目信息 + 喜欢 -->
+      <!-- 曲目信息 + 喜欢（超长曲目名自动左右羽化跑马灯） -->
       <div class="meta-row">
         <div class="meta-text">
           <div class="song-title">
-            {{ currentTrack.name || '未在播放' }}
-            <span v-if="trackSubTitle" class="song-sub"
-              >({{ trackSubTitle }})</span
-            >
+            <MobileMarquee
+              :text="fullTitleText"
+              :speed="32"
+              :active="showLyrics && viewMode === 'cover'"
+            />
           </div>
           <div class="song-artist" @click="goToArtist">
-            {{ artistText }}
+            <MobileMarquee
+              :text="artistText"
+              :speed="30"
+              :active="showLyrics && viewMode === 'cover'"
+            />
           </div>
         </div>
         <button
@@ -136,16 +143,6 @@
             :icon-class="player.isCurrentTrackLiked ? 'heart-solid' : 'heart'"
           />
         </button>
-      </div>
-
-      <!-- 实时两行预览歌词（点击直达全屏歌词） -->
-      <div class="mini-lyric-strip" @click="switchToLyrics">
-        <div class="mini-lyric-main">
-          {{ activeLyricPreview.main }}
-        </div>
-        <div v-if="activeLyricPreview.sub" class="mini-lyric-sub">
-          {{ activeLyricPreview.sub }}
-        </div>
       </div>
 
       <!-- 拇指友好大触控进度条 + 音质胶囊 -->
@@ -248,7 +245,13 @@
         <img v-if="thumbImageUrl" :src="thumbImageUrl" class="mini-art" />
         <div v-else class="mini-art fallback">♪</div>
         <div class="mini-info">
-          <div class="mini-name">{{ currentTrack.name }}</div>
+          <div class="mini-name">
+            <MobileMarquee
+              :text="currentTrack.name || ''"
+              :speed="30"
+              :active="showLyrics && viewMode === 'lyrics'"
+            />
+          </div>
           <div class="mini-ar">{{ artistText }}</div>
         </div>
         <button
@@ -327,26 +330,49 @@
         <button
           v-if="isShowLyricTypeSwitch && settings.showLyricsTranslation"
           class="lc-chip"
+          :aria-label="lyricType === 'translation' ? '切换音译' : '切换翻译'"
           @click="switchLyricType"
         >
           {{ lyricType === 'translation' ? '译' : '音' }}
         </button>
-        <button v-else class="lc-chip" @click="switchToCover">封面</button>
+        <button
+          v-else
+          class="lc-chip icon-only"
+          aria-label="返回封面"
+          @click="switchToCover"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect x="4" y="4" width="16" height="16" rx="3" />
+            <circle cx="12" cy="12" r="3.2" />
+          </svg>
+        </button>
         <div class="lc-mid">
           <button
             v-show="!player.isPersonalFM"
             class="lc-btn"
+            aria-label="上一首"
             @click="handlePrev"
           >
             <svg-icon icon-class="previous" />
           </button>
-          <button class="lc-btn play" @click="handlePlayPause">
+          <button
+            class="lc-btn play"
+            :aria-label="player.playing ? '暂停' : '播放'"
+            @click="handlePlayPause"
+          >
             <svg-icon
               :class="{ 'is-play': !player.playing }"
               :icon-class="player.playing ? 'pause' : 'play'"
             />
           </button>
-          <button class="lc-btn" @click="handleNext">
+          <button class="lc-btn" aria-label="下一首" @click="handleNext">
             <svg-icon icon-class="next" />
           </button>
         </div>
@@ -371,9 +397,9 @@
       </div>
     </div>
 
-    <!-- 底部功能条（精致线性图标，仅封面页展示） -->
+    <!-- 底部极简纯图标功能条（去文字标签，仅封面页展示） -->
     <footer v-show="viewMode === 'cover'" class="utility-footer">
-      <button class="util-btn" @click="switchToLyrics">
+      <button class="util-btn" aria-label="歌词" @click="switchToLyrics">
         <svg
           viewBox="0 0 24 24"
           class="util-svg"
@@ -388,9 +414,8 @@
           <path d="M4 16h14" />
           <path d="M4 20h7" />
         </svg>
-        <span class="util-label">歌词</span>
       </button>
-      <button class="util-btn" @click="openCommentsSheet">
+      <button class="util-btn" aria-label="评论" @click="openCommentsSheet">
         <svg
           viewBox="0 0 24 24"
           class="util-svg"
@@ -404,13 +429,11 @@
             d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"
           />
         </svg>
-        <span class="util-label">
-          {{ commentTotal ? formatCompactCount(commentTotal) : '评论' }}
-        </span>
       </button>
       <button
         class="util-btn"
         :class="{ active: sleepTimer.mode !== 'off' }"
+        aria-label="睡眠定时"
         @click="openSleepMenu"
       >
         <svg
@@ -425,9 +448,9 @@
           <circle cx="12" cy="12" r="9" />
           <path d="M12 7v5l3.2 2" />
         </svg>
-        <span class="util-label">{{ sleepShortLabel || '定时' }}</span>
+        <span v-if="sleepTimer.mode !== 'off'" class="util-dot"></span>
       </button>
-      <button class="util-btn" @click="addToPlaylist">
+      <button class="util-btn" aria-label="收藏到歌单" @click="addToPlaylist">
         <svg
           viewBox="0 0 24 24"
           class="util-svg"
@@ -439,7 +462,6 @@
         >
           <path d="M12 5v14M5 12h14" />
         </svg>
-        <span class="util-label">歌单</span>
       </button>
     </footer>
 
@@ -619,6 +641,12 @@
 import { mapState, mapMutations, mapActions } from 'vuex';
 import ContextMenu from '@/components/ContextMenu.vue';
 import CommentItem from '@/components/CommentItem.vue';
+import MobileMarquee from '@/components/mobile/MobileMarquee.vue';
+import {
+  extractCoverPalette,
+  getDefaultCoverPalette,
+  peekCoverPalette,
+} from '@/utils/coverPalette';
 import { formatTrackTime, getTrackSubTitle } from '@/utils/common';
 import {
   getTrackAvailableQualities,
@@ -634,7 +662,9 @@ import {
 import { lyricParser, matchSecondaryLyrics } from '@/utils/lyrics';
 import { isAccountLoggedIn } from '@/utils/auth';
 import {
+  clearPlayerReturnAnchor,
   mobileState,
+  openSubPageFromPlayer,
   syncAndroidStatusBar,
   triggerHaptic,
 } from '@/utils/mobile';
@@ -644,14 +674,16 @@ const USER_SCROLL_RESUME_MS = 4500;
 
 export default {
   name: 'MobileLyrics',
-  components: { ContextMenu, CommentItem },
+  components: { ContextMenu, CommentItem, MobileMarquee },
   data() {
     return {
       viewMode: 'cover', // 'cover' | 'lyrics'
       showCommentsSheet: false,
-      bgLayerA: '',
-      bgLayerB: '',
+      paletteA: getDefaultCoverPalette(),
+      paletteB: null,
       activeBgLayer: 'a',
+      lastPaletteUrl: '',
+      paletteSeq: 0,
       lyric: [],
       tlyric: [],
       romalyric: [],
@@ -671,11 +703,13 @@ export default {
       dismissStartY: 0,
       dismissStartX: 0,
       dismissActive: false,
-      // 封面页横向/纵向手势
+      // 封面页横向切歌 / 纵向收起手势
       stageStartX: 0,
       stageStartY: 0,
       stageAxis: '',
-      // 歌词页横向返回封面手势
+      artSwipeX: 0,
+      suppressArtTapUntil: 0,
+      // 歌词页左右滑切歌手势
       lyricSwipeStartX: 0,
       lyricSwipeStartY: 0,
       // 评论状态
@@ -849,15 +883,27 @@ export default {
     noLyric() {
       return this.lyric.length === 0;
     },
-    activeLyricPreview() {
-      if (this.lyricLoading) return { main: '加载歌词中…', sub: '' };
-      if (this.noLyric) return { main: '纯音乐 · 轻触进入歌词页', sub: '' };
-      const idx = Math.max(0, this.highlightLyricIndex);
-      const line = this.lyricToShow[idx] || this.lyricToShow[0];
-      if (!line) return { main: '轻触查看完整歌词', sub: '' };
+    activePalette() {
+      return (
+        (this.activeBgLayer === 'b' && this.paletteB) ||
+        this.paletteA ||
+        getDefaultCoverPalette()
+      );
+    },
+    fullTitleText() {
+      const name = this.currentTrack.name || '未在播放';
+      return this.trackSubTitle ? `${name} (${this.trackSubTitle})` : name;
+    },
+    artSwipeStyle() {
+      const glow = this.activePalette?.glow || 'rgba(0, 0, 0, 0.32)';
+      const baseStyle = {
+        boxShadow: `0 28px 64px rgba(0, 0, 0, 0.46), 0 12px 36px ${glow}`,
+      };
+      if (!this.artSwipeX) return baseStyle;
+      const scale = this.player.playing ? 0.97 : 0.89;
       return {
-        main: line.contents[0] || '',
-        sub: this.settings.showLyricsTranslation ? line.contents[1] || '' : '',
+        ...baseStyle,
+        transform: `translate3d(${this.artSwipeX}px, 0, 0) scale(${scale})`,
       };
     },
     commentsLoading() {
@@ -875,23 +921,38 @@ export default {
     thumbImageUrl: {
       immediate: true,
       handler(newUrl) {
-        if (!newUrl) return;
-        const cur = this.activeBgLayer === 'a' ? this.bgLayerA : this.bgLayerB;
-        if (cur === newUrl) return;
-        if (!this.bgLayerA && !this.bgLayerB) {
-          this.bgLayerA = newUrl;
-          this.activeBgLayer = 'a';
-        } else if (this.activeBgLayer === 'a') {
-          this.bgLayerB = newUrl;
-          this.$nextTick(() => {
-            this.activeBgLayer = 'b';
-          });
-        } else {
-          this.bgLayerA = newUrl;
-          this.$nextTick(() => {
-            this.activeBgLayer = 'a';
-          });
+        if (!newUrl || newUrl === this.lastPaletteUrl) return;
+        this.lastPaletteUrl = newUrl;
+        const seq = ++this.paletteSeq;
+        const applyPalette = pal => {
+          if (!pal) return;
+          if (!this.paletteB && this.activeBgLayer === 'a') {
+            this.paletteA = pal;
+            return;
+          }
+          if (this.activeBgLayer === 'a') {
+            this.paletteB = pal;
+            this.$nextTick(() => {
+              this.activeBgLayer = 'b';
+            });
+          } else {
+            this.paletteA = pal;
+            this.$nextTick(() => {
+              this.activeBgLayer = 'a';
+            });
+          }
+        };
+        const cached = peekCoverPalette(newUrl);
+        if (cached) {
+          applyPalette(cached);
+          return;
         }
+        extractCoverPalette(newUrl, this.currentTrack?.id || newUrl).then(
+          pal => {
+            if (seq !== this.paletteSeq) return;
+            applyPalette(pal);
+          }
+        );
       },
     },
     currentTrack(newVal, oldVal) {
@@ -920,6 +981,7 @@ export default {
     showLyrics(show) {
       this.clearUserScrollPause();
       if (show) {
+        clearPlayerReturnAnchor();
         this.viewMode = 'cover';
         this.showCommentsSheet = false;
         this.dragDownY = 0;
@@ -953,6 +1015,16 @@ export default {
   methods: {
     ...mapMutations(['toggleLyrics', 'updateModal']),
     ...mapActions(['likeATrack', 'showToast']),
+    meshStyleOf(pal) {
+      const p = pal || getDefaultCoverPalette();
+      return {
+        '--mesh-base': p.base,
+        '--mesh-c1': p.c1,
+        '--mesh-c2': p.c2,
+        '--mesh-c3': p.c3,
+        '--mesh-c4': p.c4,
+      };
+    },
     formatTrackTime(v) {
       return formatTrackTime(v);
     },
@@ -1085,13 +1157,25 @@ export default {
     },
     goToArtist() {
       if (!this.artist?.id) return;
-      this.toggleLyrics();
-      this.$router.push(`/artist/${this.artist.id}`);
+      triggerHaptic('light');
+      openSubPageFromPlayer(
+        this.$router,
+        this.$store,
+        `/artist/${this.artist.id}`
+      );
     },
     goToAlbum() {
       if (!this.album?.id) return;
-      this.toggleLyrics();
-      this.$router.push(`/album/${this.album.id}`);
+      triggerHaptic('light');
+      openSubPageFromPlayer(
+        this.$router,
+        this.$store,
+        `/album/${this.album.id}`
+      );
+    },
+    onCoverTap() {
+      if (Date.now() < this.suppressArtTapUntil) return;
+      this.switchToLyrics();
     },
     switchToLyrics() {
       triggerHaptic('light');
@@ -1170,13 +1254,14 @@ export default {
       this.dismissActive = false;
       this.dragDownY = 0;
     },
-    // ===== 封面舞台手势：左滑看歌词 / 下拉收起 =====
+    // ===== 封面舞台手势：左滑下一首 / 右滑上一首 / 下拉收起 =====
     onStageTouchStart(e) {
       if (!e.touches?.length) return;
       if (e.target?.closest?.('.scrub-hit, button')) return;
       this.stageStartX = e.touches[0].clientX;
       this.stageStartY = e.touches[0].clientY;
       this.stageAxis = '';
+      this.artSwipeX = 0;
     },
     onStageTouchMove(e) {
       if (!e.touches?.length || !this.stageStartX) return;
@@ -1189,6 +1274,13 @@ export default {
       if (this.stageAxis === 'y' && dy > 10) {
         e.preventDefault();
         this.dragDownY = Math.min(420, dy * 0.85);
+      } else if (this.stageAxis === 'x') {
+        e.preventDefault();
+        if (dx > 0 && this.player.isPersonalFM) {
+          this.artSwipeX = Math.min(28, dx * 0.18);
+        } else {
+          this.artSwipeX = Math.max(-92, Math.min(92, dx * 0.48));
+        }
       }
     },
     onStageTouchEnd(e) {
@@ -1197,8 +1289,9 @@ export default {
       this.stageStartX = 0;
       this.stageStartY = 0;
       this.stageAxis = '';
+      this.artSwipeX = 0;
       if (axis === 'y') {
-        if (this.dragDownY >= 110) {
+        if (this.dragDownY >= 100) {
           triggerHaptic('light');
           this.dragDownY = 0;
           this.toggleLyrics();
@@ -1208,18 +1301,22 @@ export default {
         return;
       }
       if (axis === 'x' && startX && e.changedTouches?.length) {
+        this.suppressArtTapUntil = Date.now() + 260;
         const dx = e.changedTouches[0].clientX - startX;
-        if (dx <= -64) {
-          this.switchToLyrics();
+        if (dx <= -56) {
+          this.handleNext();
+        } else if (dx >= 56 && !this.player.isPersonalFM) {
+          this.handlePrev();
         }
       }
     },
     onStageTouchCancel() {
       this.stageStartX = 0;
       this.stageAxis = '';
+      this.artSwipeX = 0;
       this.dragDownY = 0;
     },
-    // ===== 歌词页右滑回到封面 =====
+    // ===== 歌词页手势：左滑下一首 / 右滑上一首 =====
     onLyricsSwipeStart(e) {
       if (!e.touches?.length) return;
       this.lyricSwipeStartX = e.touches[0].clientX;
@@ -1232,8 +1329,12 @@ export default {
       const dy = Math.abs(e.changedTouches[0].clientY - this.lyricSwipeStartY);
       this.lyricSwipeStartX = 0;
       this.lyricSwipeStartY = 0;
-      if (dx >= 76 && dx > dy * 1.4) {
-        this.switchToCover();
+      if (Math.abs(dx) >= 64 && Math.abs(dx) > dy * 1.4) {
+        if (dx < 0) {
+          this.handleNext();
+        } else if (!this.player.isPersonalFM) {
+          this.handlePrev();
+        }
       }
     },
     onLyricsSwipeCancel() {
@@ -1616,49 +1717,84 @@ export default {
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
+  transition: background-color 0.9s ease;
 
-  .bg-layer {
+  .mesh-layer {
     position: absolute;
-    inset: -24%;
+    inset: 0;
+    background: var(--mesh-base, #0d1320);
     opacity: 0;
-    transition: opacity 0.85s ease;
-    filter: blur(52px) saturate(165%) brightness(0.62);
+    transition: opacity 0.95s ease;
     transform: translateZ(0);
 
     &.visible {
       opacity: 1;
     }
 
-    &:not(.visible) .bg-orb {
+    &:not(.visible) .mesh-blob {
       animation-play-state: paused;
     }
   }
 
-  .bg-orb {
+  .mesh-blob {
     position: absolute;
-    width: 115%;
-    height: 115%;
-    background-size: cover;
-    background-position: center;
-    border-radius: 42%;
+    border-radius: 50%;
     will-change: transform;
   }
 
-  .orb-a {
-    top: -18%;
-    left: -18%;
-    opacity: 0.78;
-    animation: mly-drift-a 54s linear infinite;
+  .blob-1 {
+    width: 118vw;
+    height: 118vw;
+    top: -30vw;
+    left: -26vw;
+    background: radial-gradient(
+      circle at center,
+      var(--mesh-c1) 0%,
+      transparent 66%
+    );
+    animation: pw-flow-1 24s ease-in-out infinite alternate;
   }
 
-  .orb-b {
-    right: -20%;
-    bottom: -22%;
-    opacity: 0.68;
-    animation: mly-drift-b 68s linear infinite;
+  .blob-2 {
+    width: 110vw;
+    height: 110vw;
+    top: 4vh;
+    right: -34vw;
+    background: radial-gradient(
+      circle at center,
+      var(--mesh-c2) 0%,
+      transparent 66%
+    );
+    animation: pw-flow-2 30s ease-in-out infinite alternate;
   }
 
-  &.is-paused .bg-orb {
+  .blob-3 {
+    width: 122vw;
+    height: 122vw;
+    bottom: -24vw;
+    left: -28vw;
+    background: radial-gradient(
+      circle at center,
+      var(--mesh-c3) 0%,
+      transparent 68%
+    );
+    animation: pw-flow-3 28s ease-in-out infinite alternate;
+  }
+
+  .blob-4 {
+    width: 96vw;
+    height: 96vw;
+    bottom: 6vh;
+    right: -20vw;
+    background: radial-gradient(
+      circle at center,
+      var(--mesh-c4) 0%,
+      transparent 66%
+    );
+    animation: pw-flow-4 34s ease-in-out infinite alternate;
+  }
+
+  &.is-paused .mesh-blob {
     animation-play-state: paused;
   }
 
@@ -1667,34 +1803,58 @@ export default {
     inset: 0;
     background: linear-gradient(
       180deg,
-      rgba(10, 12, 18, 0.28) 0%,
-      rgba(10, 12, 18, 0.16) 44%,
-      rgba(8, 10, 16, 0.68) 100%
+      rgba(8, 10, 16, 0.18) 0%,
+      rgba(8, 10, 16, 0.08) 46%,
+      rgba(6, 8, 14, 0.56) 100%
     );
   }
 }
 
-@keyframes mly-drift-a {
+@keyframes pw-flow-1 {
   0% {
-    transform: rotate(0deg) scale(1.06);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    transform: rotate(180deg) scale(1.16);
+    transform: translate3d(14vw, 10vh, 0) scale(1.12);
   }
   100% {
-    transform: rotate(360deg) scale(1.06);
+    transform: translate3d(6vw, 18vh, 0) scale(0.96);
   }
 }
 
-@keyframes mly-drift-b {
+@keyframes pw-flow-2 {
   0% {
-    transform: rotate(360deg) scale(1.12);
+    transform: translate3d(0, 0, 0) scale(1.04);
   }
   50% {
-    transform: rotate(180deg) scale(1.02);
+    transform: translate3d(-16vw, 8vh, 0) scale(0.94);
   }
   100% {
-    transform: rotate(0deg) scale(1.12);
+    transform: translate3d(-8vw, -10vh, 0) scale(1.1);
+  }
+}
+
+@keyframes pw-flow-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.98);
+  }
+  50% {
+    transform: translate3d(18vw, -10vh, 0) scale(1.1);
+  }
+  100% {
+    transform: translate3d(8vw, -18vh, 0) scale(1.02);
+  }
+}
+
+@keyframes pw-flow-4 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+  50% {
+    transform: translate3d(-14vw, -12vh, 0) scale(0.94);
+  }
+  100% {
+    transform: translate3d(-4vw, 10vh, 0) scale(1.08);
   }
 }
 
@@ -1803,10 +1963,10 @@ export default {
 
 .art-card {
   position: relative;
-  width: min(78vw, 316px);
-  height: min(78vw, 316px);
-  max-height: 40vh;
-  max-width: 40vh;
+  width: min(82vw, 336px);
+  height: min(82vw, 336px);
+  max-height: 44vh;
+  max-width: 44vh;
   border-radius: 16px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.06);
@@ -1814,10 +1974,14 @@ export default {
   box-shadow:
     0 28px 64px rgba(0, 0, 0, 0.48),
     0 6px 18px rgba(0, 0, 0, 0.24);
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 
   &.is-paused {
     transform: scale(0.9);
+  }
+
+  &.is-swiping {
+    transition: none;
   }
 
   img,
@@ -1926,32 +2090,6 @@ export default {
     &:active {
       transform: scale(0.86);
     }
-  }
-}
-
-.mini-lyric-strip {
-  min-height: 42px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  padding: 2px 0;
-
-  .mini-lyric-main {
-    font-size: 14px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.86);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .mini-lyric-sub {
-    font-size: 12.5px;
-    color: rgba(255, 255, 255, 0.56);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }
 
@@ -2101,19 +2239,20 @@ export default {
   z-index: 3;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  padding: 6px 20px calc(var(--safe-bottom, 0px) + 14px);
+  padding: 4px 28px calc(var(--safe-bottom, 0px) + 18px);
   flex-shrink: 0;
 
   .util-btn {
+    position: relative;
+    height: 44px;
     border: none;
+    border-radius: 50%;
     background: transparent;
-    color: rgba(255, 255, 255, 0.72);
+    color: rgba(255, 255, 255, 0.68);
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    padding: 6px 4px;
+    padding: 0;
     transition:
       transform 0.14s ease,
       color 0.14s ease;
@@ -2123,25 +2262,22 @@ export default {
     }
 
     &:active {
-      transform: scale(0.9);
+      transform: scale(0.86);
       color: #fff;
     }
 
-    .util-glyph {
-      font-size: 16px;
-      font-weight: 700;
-      line-height: 20px;
-    }
-
     .util-svg {
-      width: 19px;
-      height: 19px;
+      width: 21px;
+      height: 21px;
     }
 
-    .util-label {
-      font-size: 11px;
-      font-weight: 600;
-      opacity: 0.8;
+    .util-dot {
+      position: absolute;
+      bottom: 4px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #93c5fd;
     }
   }
 }
@@ -2236,15 +2372,19 @@ export default {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 10%,
-    #000 84%,
+    rgba(0, 0, 0, 0.28) 6%,
+    #000 16%,
+    #000 78%,
+    rgba(0, 0, 0, 0.28) 90%,
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 10%,
-    #000 84%,
+    rgba(0, 0, 0, 0.28) 6%,
+    #000 16%,
+    #000 78%,
+    rgba(0, 0, 0, 0.28) 90%,
     transparent 100%
   );
 

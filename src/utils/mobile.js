@@ -36,6 +36,80 @@ let bridgeInitialized = false;
 let duckRestoreVolume = null;
 let lastAndroidSyncKey = '';
 
+// 从全屏播放页进入艺人/专辑等详情子页时的返回锚点：
+// 逐层返回出子页链后自动回到播放页；手动切底栏 Tab 或再次展开播放页时自动清空
+let playerNavArmed = false;
+let playerNavSameRoute = false;
+let playerNavDepth = 0;
+let suppressNextRouterTrack = false;
+
+export function clearPlayerReturnAnchor() {
+  playerNavArmed = false;
+  playerNavSameRoute = false;
+  playerNavDepth = 0;
+  suppressNextRouterTrack = false;
+}
+
+export function openSubPageFromPlayer(router, store, targetPath) {
+  if (!router || !targetPath) return;
+  const currentPath = router.currentRoute?.value?.fullPath || '';
+  if (store?.state?.showLyrics) {
+    store.commit('toggleLyrics');
+  }
+  if (currentPath === targetPath) {
+    playerNavArmed = true;
+    playerNavSameRoute = true;
+    playerNavDepth = 0;
+    suppressNextRouterTrack = false;
+    return;
+  }
+  playerNavArmed = true;
+  playerNavSameRoute = false;
+  playerNavDepth = 1;
+  suppressNextRouterTrack = true;
+  router.push(targetPath);
+}
+
+export function goBackMobile(store, router) {
+  if (!router) return false;
+  if (playerNavArmed) {
+    if (playerNavSameRoute && playerNavDepth === 0) {
+      clearPlayerReturnAnchor();
+      if (store && !store.state.showLyrics) {
+        store.commit('toggleLyrics');
+      }
+      return true;
+    }
+    if (playerNavDepth <= 1) {
+      clearPlayerReturnAnchor();
+      suppressNextRouterTrack = true;
+      if (window.history.length > 1) {
+        router.back();
+      } else {
+        router.push('/');
+      }
+      if (store && !store.state.showLyrics) {
+        store.commit('toggleLyrics');
+      }
+      return true;
+    }
+    playerNavDepth -= 1;
+    suppressNextRouterTrack = true;
+    if (window.history.length > 1) {
+      router.back();
+    } else {
+      router.push('/');
+    }
+    return true;
+  }
+  if (window.history.length > 1) {
+    router.back();
+  } else {
+    router.push('/');
+  }
+  return true;
+}
+
 export function applySafeInsets(topDp, bottomDp) {
   if (typeof document === 'undefined') return;
   const top = Math.max(0, Math.min(96, Math.round(Number(topDp) || 0)));
@@ -182,6 +256,21 @@ export function initMobileBridge(store, router) {
     passive: true,
   });
 
+  if (router?.afterEach) {
+    router.afterEach(to => {
+      if (!playerNavArmed) return;
+      if (suppressNextRouterTrack) {
+        suppressNextRouterTrack = false;
+        return;
+      }
+      if (['home', 'explore', 'library'].includes(to?.name)) {
+        clearPlayerReturnAnchor();
+        return;
+      }
+      playerNavDepth += 1;
+    });
+  }
+
   // 接收 Android MediaSession / 通知栏按钮 / 蓝牙耳机 / AudioFocus / 拔耳机指令
   window.__YPM_ANDROID_CMD__ = (cmd, arg) => {
     const player = store?.state?.player;
@@ -264,14 +353,12 @@ export function initMobileBridge(store, router) {
       store.commit('toggleLyrics');
       return true;
     }
+    if (playerNavArmed) {
+      return goBackMobile(store, router);
+    }
     const routeName = router?.currentRoute?.value?.name;
     if (routeName && !['home', 'explore', 'library'].includes(routeName)) {
-      if (window.history.length > 1) {
-        router.back();
-      } else {
-        router.push('/');
-      }
-      return true;
+      return goBackMobile(store, router);
     }
     if (routeName && routeName !== 'home') {
       router.push('/');

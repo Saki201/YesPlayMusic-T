@@ -48,6 +48,31 @@ class MainActivity : TauriActivity() {
 
   private var webViewRef: WeakReference<WebView>? = null
 
+  // 始终置顶于 Tauri 2.13 内置 AppPlugin 回调之上：优先交由前端关闭弹窗/队列/全屏播放页，再处理路由回退与退后台保活
+  private val ypmBackCallback = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      val wv = webViewRef?.get()
+      if (wv == null) {
+        moveTaskToBack(true)
+        return
+      }
+      wv.evaluateJavascript(
+        "(function(){try{return window.__YPM_ANDROID_BACK__?Boolean(window.__YPM_ANDROID_BACK__()):false}catch(e){return false}})()"
+      ) { result ->
+        if (result?.trim() != "true") {
+          runOnUiThread { moveTaskToBack(true) }
+        }
+      }
+    }
+  }
+
+  private fun ensureTopBackCallback() {
+    runOnUiThread {
+      ypmBackCallback.remove()
+      onBackPressedDispatcher.addCallback(this, ypmBackCallback)
+    }
+  }
+
   @Volatile
   private var safeTopDp: Int = 0
 
@@ -99,26 +124,13 @@ class MainActivity : TauriActivity() {
       }
     }
 
-    // 返回手势/按键交由前端优先处理（关闭搜索/弹窗/队列/全屏播放页/返回上一页）；顶层首页退后台保活
-    onBackPressedDispatcher.addCallback(
-      this,
-      object : OnBackPressedCallback(true) {
-        override fun handleOnBackPressed() {
-          val wv = webViewRef?.get()
-          if (wv == null) {
-            moveTaskToBack(true)
-            return
-          }
-          wv.evaluateJavascript(
-            "(function(){try{return window.__YPM_ANDROID_BACK__?Boolean(window.__YPM_ANDROID_BACK__()):false}catch(e){return false}})()"
-          ) { result ->
-            if (result != "true") {
-              moveTaskToBack(true)
-            }
-          }
-        }
-      }
-    )
+    ensureTopBackCallback()
+  }
+
+  override fun onWebViewHistoryChanged(webView: WebView) {
+    super.onWebViewHistoryChanged(webView)
+    // Tauri AppPlugin 会在历史变化时重新启用自带的返回回调，确保自研回调始终位于 LIFO 栈顶
+    ensureTopBackCallback()
   }
 
   @SuppressLint("SetJavaScriptEnabled")
@@ -135,9 +147,16 @@ class MainActivity : TauriActivity() {
     webView.overScrollMode = WebView.OVER_SCROLL_NEVER
     webView.addJavascriptInterface(AndroidMediaBridge(this), "__YPM_ANDROID__")
 
-    // 首次就绪与延迟重放一次安全区，确保 SPA 挂载后一定拿到真实系统栏高度
-    webView.post { pushSafeInsetsToWebView() }
-    webView.postDelayed({ pushSafeInsetsToWebView() }, 450L)
+    // 确保在 AppPlugin.load(webView) 之后仍位于返回调度栈顶
+    ensureTopBackCallback()
+    webView.post {
+      ensureTopBackCallback()
+      pushSafeInsetsToWebView()
+    }
+    webView.postDelayed({
+      ensureTopBackCallback()
+      pushSafeInsetsToWebView()
+    }, 450L)
     webView.postDelayed({ pushSafeInsetsToWebView() }, 1500L)
   }
 

@@ -23,9 +23,6 @@
             <path d="m20 20-3.8-3.8" />
           </svg>
         </button>
-        <button class="icon-btn" aria-label="设置" @click="goSettings">
-          <svg-icon icon-class="settings" />
-        </button>
         <button
           class="avatar-btn"
           :aria-label="isLoggedIn ? '账号菜单' : '登录'"
@@ -53,7 +50,11 @@
         class="secondary-title"
         :class="{ hidden: isImmersive && !isScrolled }"
       >
-        {{ secondaryTitle }}
+        <MobileMarquee
+          :text="secondaryTitle"
+          :speed="28"
+          :active="!(isImmersive && !isScrolled)"
+        />
       </div>
       <div class="secondary-right">
         <button
@@ -111,12 +112,18 @@
 <script>
 import { mapState } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
-import { mobileState, openMobileSearch, triggerHaptic } from '@/utils/mobile';
+import {
+  goBackMobile,
+  mobileState,
+  openMobileSearch,
+  triggerHaptic,
+} from '@/utils/mobile';
 import ContextMenu from '@/components/ContextMenu.vue';
+import MobileMarquee from '@/components/mobile/MobileMarquee.vue';
 
 export default {
   name: 'MobileTopBar',
-  components: { ContextMenu },
+  components: { ContextMenu, MobileMarquee },
   computed: {
     ...mapState(['data']),
     isPrimaryRoute() {
@@ -197,11 +204,7 @@ export default {
     },
     goBack() {
       triggerHaptic('light');
-      if (window.history.length > 1) {
-        this.$router.back();
-      } else {
-        this.$router.push('/');
-      }
+      goBackMobile(this.$store, this.$router);
     },
     openAccountSheet(e) {
       triggerHaptic('light');

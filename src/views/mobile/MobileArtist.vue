@@ -1,6 +1,6 @@
 <template>
   <div class="mobile-artist">
-    <!-- 48vh 全出血艺人画报头图（顶到状态栏下，底部平滑融入画布） -->
+    <!-- 46vh 全出血艺人画报头图（底缘羽化 + 柔和拉伸倒影溶色，彻底消除硬切边） -->
     <header class="artist-hero">
       <div
         v-if="heroImageUrl"
@@ -8,6 +8,12 @@
         :style="{ backgroundImage: `url(${heroImageUrl})` }"
       ></div>
       <div v-else class="hero-photo fallback"></div>
+      <div
+        v-if="heroImageUrl"
+        class="hero-reflection"
+        :style="{ backgroundImage: `url(${heroImageUrl})` }"
+        aria-hidden="true"
+      ></div>
       <div class="hero-top-scrim"></div>
       <div class="hero-bottom-fade"></div>
 
@@ -526,10 +532,12 @@ export default {
       mobileState.closeTopOverlay = this.closeBioSheet;
     },
     closeBioSheet() {
+      const wasOpen = this.showBioSheet;
       this.showBioSheet = false;
       if (mobileState.closeTopOverlay === this.closeBioSheet) {
         mobileState.closeTopOverlay = null;
       }
+      return wasOpen;
     },
     openTrackSheet(track) {
       triggerHaptic('light');
@@ -537,10 +545,12 @@ export default {
       mobileState.closeTopOverlay = this.closeTrackSheet;
     },
     closeTrackSheet() {
+      const wasOpen = Boolean(this.activeTrackMenu);
       this.activeTrackMenu = null;
       if (mobileState.closeTopOverlay === this.closeTrackSheet) {
         mobileState.closeTopOverlay = null;
       }
+      return wasOpen;
     },
     playNextTrack(track) {
       this.player.addTrackToPlayNext(track.id);
@@ -613,10 +623,53 @@ export default {
     background-size: cover;
     background-position: center 22%;
     transform: scale(1.03);
+    -webkit-mask-image: linear-gradient(
+      180deg,
+      #000 0%,
+      #000 56%,
+      rgba(0, 0, 0, 0.45) 78%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      180deg,
+      #000 0%,
+      #000 56%,
+      rgba(0, 0, 0, 0.45) 78%,
+      transparent 100%
+    );
 
     &.fallback {
       background: linear-gradient(135deg, #273755 0%, #111520 100%);
     }
+  }
+
+  /* 艺人头图底缘拉伸倒影溶色层：柔和延展头图主色并自然羽化融入画布 */
+  .hero-reflection {
+    position: absolute;
+    left: -12%;
+    right: -12%;
+    bottom: -14%;
+    height: 54%;
+    background-size: cover;
+    background-position: center 78%;
+    transform: scaleY(-1.32) scaleX(1.08);
+    filter: blur(26px) saturate(140%);
+    opacity: 0.56;
+    -webkit-mask-image: linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.82) 34%,
+      rgba(0, 0, 0, 0.35) 74%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.82) 34%,
+      rgba(0, 0, 0, 0.35) 74%,
+      transparent 100%
+    );
+    pointer-events: none;
   }
 
   .hero-top-scrim {
@@ -638,8 +691,9 @@ export default {
     inset: 0;
     background: linear-gradient(
       180deg,
-      rgba(10, 12, 18, 0.04) 24%,
-      rgba(10, 12, 18, 0.56) 66%,
+      rgba(10, 12, 18, 0.02) 22%,
+      rgba(10, 12, 18, 0.36) 58%,
+      rgba(10, 12, 18, 0.12) 82%,
       var(--m-canvas) 100%
     );
     pointer-events: none;

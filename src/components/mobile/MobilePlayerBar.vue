@@ -25,8 +25,11 @@
 
     <div class="track-meta">
       <div class="title-line">
-        <span class="name">{{ currentTrack.name || 'YesPlayMusic-T' }}</span>
-        <span v-if="trackSubTitle" class="sub">({{ trackSubTitle }})</span>
+        <MobileMarquee
+          :text="fullTitleText"
+          :speed="28"
+          :active="!showLyrics"
+        />
       </div>
       <div class="artist-line">{{ artistText }}</div>
     </div>
@@ -69,9 +72,11 @@
 import { mapState, mapMutations } from 'vuex';
 import { getTrackSubTitle } from '@/utils/common';
 import { triggerHaptic } from '@/utils/mobile';
+import MobileMarquee from '@/components/mobile/MobileMarquee.vue';
 
 export default {
   name: 'MobilePlayerBar',
+  components: { MobileMarquee },
   data() {
     return {
       touchStartX: 0,
@@ -83,7 +88,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(['player', 'settings']),
+    ...mapState(['player', 'settings', 'showLyrics']),
     currentTrack() {
       return this.player.currentTrack || {};
     },
@@ -92,6 +97,10 @@ export default {
         this.currentTrack,
         Boolean(this.settings?.subTitleDefault)
       );
+    },
+    fullTitleText() {
+      const name = this.currentTrack.name || 'YesPlayMusic-T';
+      return this.trackSubTitle ? `${name} (${this.trackSubTitle})` : name;
     },
     artistText() {
       const ar = this.currentTrack?.ar || this.currentTrack?.artists || [];

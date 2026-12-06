@@ -147,6 +147,8 @@
 <script>
 import { mapState } from 'vuex';
 import { searchSuggest } from '@/api/others';
+import { getTrackDetail } from '@/api/track';
+import { getAlbum } from '@/api/album';
 import { mobileState, closeMobileSearch, triggerHaptic } from '@/utils/mobile';
 
 const HISTORY_KEY = 'ypm_mobile_search_history';
@@ -167,6 +169,8 @@ export default {
       keywords: '',
       loading: false,
       result: null,
+      hydratedSongCovers: {},
+      hydratedAlbumCovers: {},
       timer: null,
       seq: 0,
       history: loadHistory(),
@@ -187,6 +191,13 @@ export default {
       const push = (key, label, items) => {
         if (items.length) groups.push({ key, label, items });
       };
+      const normCover = raw => {
+        if (!raw) return '';
+        const str = String(raw);
+        if (str.startsWith('/')) return str;
+        const clean = str.split('?')[0].replace(/^http:/, 'https:');
+        return `${clean}?param=96y96`;
+      };
       push(
         'songs',
         '单曲',
@@ -195,7 +206,13 @@ export default {
           id: s.id,
           title: s.name || '',
           subtitle: (s.artists || s.ar || []).map(a => a.name).join(' / '),
-          cover: '',
+          cover: normCover(
+            this.hydratedSongCovers[s.id] ||
+              s.al?.picUrl ||
+              s.album?.picUrl ||
+              s.album?.blurPicUrl ||
+              ''
+          ),
         }))
       );
       push(
@@ -206,9 +223,7 @@ export default {
           id: a.id,
           title: a.name || '',
           subtitle: a.alias?.[0] || '',
-          cover: a.img1v1Url
-            ? `${String(a.img1v1Url).replace(/^http:/, 'https:')}?param=96y96`
-            : '',
+          cover: normCover(a.img1v1Url || a.picUrl || ''),
         }))
       );
       push(
@@ -219,9 +234,9 @@ export default {
           id: al.id,
           title: al.name || '',
           subtitle: al.artist?.name || '',
-          cover: al.picUrl
-            ? `${String(al.picUrl).replace(/^http:/, 'https:')}?param=96y96`
-            : '',
+          cover: normCover(
+            this.hydratedAlbumCovers[al.id] || al.picUrl || al.blurPicUrl || ''
+          ),
         }))
       );
       push(
@@ -232,9 +247,7 @@ export default {
           id: p.id,
           title: p.name || '',
           subtitle: p.trackCount ? `${p.trackCount} 首歌曲` : '',
-          cover: p.coverImgUrl
-            ? `${String(p.coverImgUrl).replace(/^http:/, 'https:')}?param=96y96`
-            : '',
+          cover: normCover(p.coverImgUrl || p.picUrl || ''),
         }))
       );
       return groups;
@@ -262,6 +275,55 @@ export default {
       this.result = null;
       this.loading = false;
       this.$refs.inputEl?.focus();
+    },
+    hydrateSuggestCovers(data, curSeq) {
+      if (!data) return;
+      // 网易云 /search/suggest 默认不返回单曲与专辑的 picUrl，异步批量补齐真实封面
+      const songsMissing = (data.songs || [])
+        .slice(0, 5)
+        .filter(
+          s =>
+            s?.id &&
+            !this.hydratedSongCovers[s.id] &&
+            !(s.al?.picUrl || s.album?.picUrl || s.album?.blurPicUrl)
+        );
+      if (songsMissing.length) {
+        const ids = songsMissing.map(s => s.id).join(',');
+        getTrackDetail(ids)
+          .then(res => {
+            if (curSeq !== this.seq) return;
+            const nextMap = { ...this.hydratedSongCovers };
+            for (const song of res?.songs || []) {
+              const pic = song?.al?.picUrl || '';
+              if (song?.id && pic) nextMap[song.id] = pic;
+            }
+            this.hydratedSongCovers = nextMap;
+          })
+          .catch(() => {});
+      }
+
+      const albumsMissing = (data.albums || [])
+        .slice(0, 3)
+        .filter(
+          al =>
+            al?.id &&
+            !this.hydratedAlbumCovers[al.id] &&
+            !(al.picUrl || al.blurPicUrl)
+        );
+      for (const al of albumsMissing) {
+        getAlbum(al.id)
+          .then(res => {
+            if (curSeq !== this.seq) return;
+            const pic = res?.album?.picUrl || res?.album?.blurPicUrl || '';
+            if (pic) {
+              this.hydratedAlbumCovers = {
+                ...this.hydratedAlbumCovers,
+                [al.id]: pic,
+              };
+            }
+          })
+          .catch(() => {});
+      }
     },
     saveHistory(kw) {
       const next = [kw, ...this.history.filter(x => x !== kw)].slice(0, 12);
@@ -297,7 +359,9 @@ export default {
         searchSuggest(kw)
           .then(res => {
             if (curSeq !== this.seq) return;
-            this.result = res?.result || null;
+            const data = res?.result || null;
+            this.result = data;
+            this.hydrateSuggestCovers(data, curSeq);
           })
           .catch(() => {})
           .finally(() => {

@@ -466,11 +466,11 @@ export default {
 
   .spot-bg {
     position: absolute;
-    inset: -12%;
+    inset: 0;
     background-size: cover;
     background-position: center;
-    filter: blur(16px) saturate(135%) brightness(0.76);
-    transform: scale(1.1);
+    filter: brightness(0.92) saturate(108%);
+    transform: scale(1.01);
   }
 
   .spot-veil {
@@ -478,17 +478,17 @@ export default {
     inset: 0;
     background: linear-gradient(
       180deg,
-      rgba(15, 20, 32, 0.16) 0%,
-      rgba(12, 16, 26, 0.34) 48%,
-      rgba(10, 14, 24, 0.78) 100%
+      rgba(10, 14, 24, 0.24) 0%,
+      rgba(10, 14, 24, 0.06) 44%,
+      rgba(8, 12, 22, 0.74) 100%
     );
 
     &.fm-veil {
       background: linear-gradient(
         180deg,
-        rgba(24, 42, 74, 0.24) 0%,
-        rgba(14, 22, 38, 0.42) 50%,
-        rgba(10, 14, 24, 0.82) 100%
+        rgba(16, 28, 52, 0.26) 0%,
+        rgba(12, 20, 36, 0.1) 46%,
+        rgba(8, 12, 22, 0.78) 100%
       );
     }
   }
