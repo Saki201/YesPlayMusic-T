@@ -40,6 +40,60 @@ pub struct Settings {
     path: PathBuf,
 }
 
+/// 在不截断旧目标文件的前提下原子替换文件（Windows 借助短重试；失败则保留旧文件完整并清理临时文件）
+pub fn atomic_write_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_name = format!(
+        ".{}.{}.{}.tmp",
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("data"),
+        std::process::id(),
+        stamp
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    let write_res: Result<(), String> = (|| {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp_path)
+            .map_err(|e| format!("创建临时文件失败: {e}"))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("写入临时文件失败: {e}"))?;
+        f.sync_all()
+            .map_err(|e| format!("刷盘临时文件失败: {e}"))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+
+    let mut last_err = None;
+    for attempt in 0..4 {
+        match fs::rename(&tmp_path, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < 3 {
+                    std::thread::sleep(std::time::Duration::from_millis(15 * (attempt + 1)));
+                }
+            }
+        }
+    }
+    let _ = fs::remove_file(&tmp_path);
+    Err(format!(
+        "原子替换文件失败（已保留原有配置完整）: {}",
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "unknown".into())
+    ))
+}
+
 impl Settings {
     pub fn load(app: &tauri::AppHandle) -> Self {
         let dir = app_data_dir(app);
@@ -56,17 +110,37 @@ impl Settings {
         }
     }
 
-    fn save(&self, data: &Value) {
-        if let Ok(text) = serde_json::to_string_pretty(data) {
-            let _ = fs::write(&self.path, text);
+    fn save(&self, data: &Value) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(data)
+            .map_err(|e| format!("序列化设置失败: {e}"))?;
+        atomic_write_bytes(&self.path, text.as_bytes())
+    }
+
+    /// 串行事务更新顶层键：在同一把锁内读改写并原子落盘，失败自动回滚内存快照
+    pub fn update_root_with<F>(&self, key: &str, f: F) -> Result<Value, String>
+    where
+        F: FnOnce(Option<&Value>) -> Result<Value, String>,
+    {
+        let mut data = self.data.lock().unwrap();
+        let prev = data.get(key).cloned();
+        let next = f(prev.as_ref())?;
+        data[key] = next.clone();
+        if let Err(e) = self.save(&data) {
+            if let Some(old) = prev {
+                data[key] = old;
+            } else if let Some(obj) = data.as_object_mut() {
+                obj.remove(key);
+            }
+            return Err(e);
         }
+        Ok(next)
     }
 
     /// 更新 settings 子对象（前端推送的 state.settings）
     pub fn update_settings(&self, settings: Value) {
         let mut data = self.data.lock().unwrap();
         data["settings"] = settings;
-        self.save(&data);
+        let _ = self.save(&data);
     }
 
     /// 读取 settings.<key> 字符串值
@@ -91,16 +165,30 @@ impl Settings {
             .cloned()
     }
 
-    /// 读取/写入顶层键（如 proxy）
+    /// 读取/写入顶层键（如 proxy、lxSources、downloadConfig）
     #[allow(dead_code)]
     pub fn get_root(&self, key: &str) -> Option<Value> {
         self.data.lock().unwrap().get(key).cloned()
     }
 
     pub fn set_root(&self, key: &str, value: Value) {
+        let _ = self.try_set_root(key, value);
+    }
+
+    /// 带错误传播的顶层键原子落盘，失败时回滚内存快照
+    pub fn try_set_root(&self, key: &str, value: Value) -> Result<(), String> {
         let mut data = self.data.lock().unwrap();
+        let prev = data.get(key).cloned();
         data[key] = value;
-        self.save(&data);
+        if let Err(e) = self.save(&data) {
+            if let Some(old) = prev {
+                data[key] = old;
+            } else if let Some(obj) = data.as_object_mut() {
+                obj.remove(key);
+            }
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// 原子修改顶层对象键中的单个字段（读改写在同一把锁内完成，避免并发丢键）
@@ -110,7 +198,7 @@ impl Settings {
             data[root] = serde_json::json!({});
         }
         data[root][key] = value;
-        self.save(&data);
+        let _ = self.save(&data);
     }
 
     /// 写入 settings.<key>
@@ -120,7 +208,7 @@ impl Settings {
             data["settings"] = serde_json::json!({});
         }
         data["settings"][key] = value;
-        self.save(&data);
+        let _ = self.save(&data);
     }
 
     /// 修改 settings.shortcuts 中指定 id 的某个字段
@@ -138,7 +226,7 @@ impl Settings {
                     break;
                 }
             }
-            self.save(&data);
+            let _ = self.save(&data);
         }
     }
 }

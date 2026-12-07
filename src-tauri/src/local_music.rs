@@ -1,4 +1,4 @@
-//! 本地音乐扫描（lofty 解析元数据与内嵌封面）与单曲导出（音频 + 封面 + .lrc）
+//! 本地音乐扫描（lofty 解析元数据与内嵌封面）
 //!
 //! 扫描到的本地曲目缓存在白名单哈希表内，由 server.rs 通过 `/local/audio?id=...`
 //! 与 `/local/cover?id=...` 同源提供（支持 HTTP Range 拖动），杜绝任意路径穿越。
@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
-use base64::Engine as _;
 use lofty::prelude::*;
 use lofty::probe::Probe;
 use serde::{Deserialize, Serialize};
@@ -22,7 +21,6 @@ use walkdir::WalkDir;
 use crate::settings::{self, Settings};
 
 const AUDIO_EXTS: &[&str] = &["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus"];
-const MAX_EXPORT_DOWNLOAD_BYTES: usize = 200 * 1024 * 1024;
 const MAX_LOCAL_LRC_BYTES: u64 = 2 * 1024 * 1024;
 const INDEX_VERSION: u32 = 1;
 
@@ -577,6 +575,7 @@ pub async fn get_local_music(app: AppHandle) -> Result<Value, String> {
 }
 
 /// 清理文件名中的 Windows 非法字符
+#[cfg(test)]
 pub(crate) fn sanitize_filename(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
@@ -592,154 +591,6 @@ pub(crate) fn sanitize_filename(raw: &str) -> String {
     } else {
         trimmed.chars().take(120).collect()
     }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportTrackRequest {
-    pub title: String,
-    pub artist: String,
-    pub audio_base64: Option<String>,
-    pub audio_url: Option<String>,
-    pub ext: Option<String>,
-    pub cover_url: Option<String>,
-    pub lyric: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportTrackResult {
-    pub saved_path: String,
-    pub wrote_cover: bool,
-    pub wrote_lyric: bool,
-}
-
-async fn download_limited(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
-    let parsed = url::Url::parse(url).map_err(|_| "无效下载地址".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("仅支持 http/https 下载地址".to_string());
-    }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut req = client.get(url);
-    if url.contains("bilivideo.com") {
-        req = req
-            .header("Referer", "https://www.bilibili.com/")
-            .header("User-Agent", "okhttp/3.4.1");
-    }
-    let mut resp = req
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .error_for_status()
-        .map_err(|e| e.to_string())?;
-    let mut buf = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-        if buf.len().saturating_add(chunk.len()) > max_bytes {
-            return Err("下载文件超过体积限制".to_string());
-        }
-        buf.extend_from_slice(&chunk);
-    }
-    Ok(buf)
-}
-
-#[tauri::command]
-pub async fn export_track(
-    app: AppHandle,
-    req: ExportTrackRequest,
-) -> Result<Option<ExportTrackResult>, String> {
-    #[cfg(desktop)]
-    let Some(dir) = ({
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        app.dialog()
-            .file()
-            .set_title("选择单曲导出目录（将同时保存封面与 .lrc 歌词）")
-            .pick_folder(move |folder| {
-                let path = folder.and_then(|f| f.into_path().ok());
-                let _ = tx.send(path);
-            });
-        rx.await.ok().flatten()
-    }) else {
-        return Ok(None);
-    };
-
-    #[cfg(not(desktop))]
-    let dir = {
-        let base = app
-            .path()
-            .audio_dir()
-            .or_else(|_| app.path().download_dir())
-            .unwrap_or_else(|_| settings::app_data_dir(&app));
-        let out = base.join("YesPlayMusic-T");
-        let _ = fs::create_dir_all(&out);
-        out
-    };
-
-    let audio_bytes = if let Some(b64) = req.audio_base64.as_deref().filter(|s| !s.is_empty()) {
-        let raw = b64.split(',').last().unwrap_or(b64);
-        base64::engine::general_purpose::STANDARD
-            .decode(raw)
-            .map_err(|e| format!("音频解码失败: {e}"))?
-    } else if let Some(url) = req.audio_url.as_deref().filter(|s| !s.is_empty()) {
-        download_limited(url, MAX_EXPORT_DOWNLOAD_BYTES).await?
-    } else {
-        return Err("没有可导出的音源数据".to_string());
-    };
-
-    let ext = req
-        .ext
-        .as_deref()
-        .map(|s| s.trim_start_matches('.').to_ascii_lowercase())
-        .filter(|s| AUDIO_EXTS.contains(&s.as_str()))
-        .unwrap_or_else(|| {
-            // 简单探测 FLAC 魔数 fLaC
-            if audio_bytes.starts_with(b"fLaC") {
-                "flac".to_string()
-            } else {
-                "mp3".to_string()
-            }
-        });
-
-    let base_name = if req.artist.trim().is_empty() {
-        sanitize_filename(&req.title)
-    } else {
-        sanitize_filename(&format!("{} - {}", req.artist, req.title))
-    };
-
-    let audio_path = dir.join(format!("{base_name}.{ext}"));
-    fs::write(&audio_path, &audio_bytes).map_err(|e| format!("写入音频失败: {e}"))?;
-
-    let mut wrote_lyric = false;
-    if let Some(lrc) = req.lyric.as_deref().filter(|s| !s.trim().is_empty()) {
-        let lrc_path = dir.join(format!("{base_name}.lrc"));
-        if fs::write(&lrc_path, lrc.as_bytes()).is_ok() {
-            wrote_lyric = true;
-        }
-    }
-
-    let mut wrote_cover = false;
-    if let Some(cover_url) = req.cover_url.as_deref().filter(|s| !s.trim().is_empty()) {
-        let https_url = cover_url
-            .strip_prefix("http://")
-            .map(|r| format!("https://{r}"))
-            .unwrap_or_else(|| cover_url.to_string());
-        if let Ok(img_bytes) = download_limited(&https_url, 15 * 1024 * 1024).await {
-            if !img_bytes.is_empty() {
-                let cover_path = dir.join(format!("{base_name}.jpg"));
-                if fs::write(&cover_path, &img_bytes).is_ok() {
-                    wrote_cover = true;
-                }
-            }
-        }
-    }
-
-    Ok(Some(ExportTrackResult {
-        saved_path: audio_path.to_string_lossy().to_string(),
-        wrote_cover,
-        wrote_lyric,
-    }))
 }
 
 #[cfg(test)]

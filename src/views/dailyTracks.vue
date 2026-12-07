@@ -3,12 +3,42 @@
     <div class="special-playlist">
       <div class="title gradient"> 每日歌曲推荐 </div>
       <div class="subtitle">根据你的音乐口味生成 · 每天6:00更新</div>
+      <div v-if="dailyTracks.length" class="buttons">
+        <ButtonTwoTone
+          icon-class="list"
+          :color="selectionMode ? 'blue' : 'grey'"
+          @click="toggleSelectionMode"
+        >
+          {{ selectionMode ? '退出多选' : '多选' }}
+        </ButtonTwoTone>
+      </div>
     </div>
 
     <TrackList
       :tracks="dailyTracks"
       type="playlist"
+      list-name="每日歌曲推荐"
       dbclick-track-func="dailyTracks"
+      :selection-mode="selectionMode"
+      :selected-ids="selectedTrackIds"
+      :allow-quick-select="true"
+      @update:selected-ids="selectedTrackIds = $event"
+      @enter-selection="selectionMode = true"
+    />
+
+    <MultiSelectBar
+      :show="selectionMode"
+      :selected-count="selectedTrackObjects.length"
+      :total-count="downloadableTracks.length"
+      :all-selected="allTracksSelected"
+      :can-download="isTauri"
+      :can-add-to-playlist="true"
+      :can-remove-from-playlist="false"
+      @select-all="selectAllTracks"
+      @clear="clearSelection"
+      @add-to-playlist="addSelectedToPlaylist"
+      @download="downloadSelectedTracks"
+      @cancel="exitSelectionMode"
     />
   </div>
 </template>
@@ -17,21 +47,56 @@
 import { mapMutations, mapState } from 'vuex';
 import NProgress from 'nprogress';
 import { dailyRecommendTracks } from '@/api/playlist';
+import { isAccountLoggedIn } from '@/utils/auth';
+import locale from '@/locale';
 
 import TrackList from '@/components/TrackList.vue';
+import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
+import MultiSelectBar from '@/components/MultiSelectBar.vue';
+import {
+  isDownloadableTrack,
+  openAddTracksToPlaylistModal,
+  openBatchDownloadModal,
+} from '@/utils/downloadClient';
 
 export default {
   name: 'DailyTracks',
   components: {
     TrackList,
+    ButtonTwoTone,
+    MultiSelectBar,
   },
   data() {
     return {
       show: false,
+      selectionMode: false,
+      selectedTrackIds: [],
     };
   },
   computed: {
     ...mapState(['player', 'data', 'dailyTracks']),
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
+    downloadableTracks() {
+      return (this.dailyTracks || []).filter(isDownloadableTrack);
+    },
+    selectedTrackObjects() {
+      const set = new Set((this.selectedTrackIds || []).map(String));
+      if (!set.size) return [];
+      return this.downloadableTracks.filter(t => set.has(String(t.id)));
+    },
+    allTracksSelected() {
+      if (!this.downloadableTracks.length) return false;
+      const set = new Set((this.selectedTrackIds || []).map(String));
+      return this.downloadableTracks.every(t => set.has(String(t.id)));
+    },
+  },
+  beforeUnmount() {
+    this.exitSelectionMode();
+  },
+  deactivated() {
+    this.exitSelectionMode();
   },
   created() {
     if (this.dailyTracks.length === 0) {
@@ -51,6 +116,43 @@ export default {
         this.updateDailyTracks(result.data.dailySongs);
         NProgress.done();
         this.show = true;
+      });
+    },
+    toggleSelectionMode() {
+      if (this.selectionMode) this.exitSelectionMode();
+      else this.selectionMode = true;
+    },
+    exitSelectionMode() {
+      this.selectionMode = false;
+      this.selectedTrackIds = [];
+    },
+    selectAllTracks() {
+      this.selectedTrackIds = this.downloadableTracks.map(t => String(t.id));
+    },
+    clearSelection() {
+      this.selectedTrackIds = [];
+    },
+    addSelectedToPlaylist() {
+      if (!isAccountLoggedIn()) {
+        this.$store.dispatch('showToast', locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!this.selectedTrackObjects.length) {
+        this.$store.dispatch('showToast', '请先勾选至少一首歌曲');
+        return;
+      }
+      openAddTracksToPlaylistModal(
+        this.selectedTrackObjects.map(t => t.id),
+        { onSuccess: () => this.exitSelectionMode() }
+      );
+    },
+    downloadSelectedTracks() {
+      if (!this.selectedTrackObjects.length) {
+        this.$store.dispatch('showToast', '请先勾选至少一首歌曲');
+        return;
+      }
+      openBatchDownloadModal(this.selectedTrackObjects, '每日歌曲推荐', {
+        onSuccess: () => this.exitSelectionMode(),
       });
     },
   },

@@ -70,6 +70,7 @@
                 v-if="qualityBadgeLabel"
                 class="quality-pill"
                 :class="{
+                  lx: isLxSource,
                   unm: isUnmSource,
                   local: isLocalSource,
                   hires: isHiResSource,
@@ -408,6 +409,9 @@ export default {
       };
       return map[q] || '自动';
     },
+    isLxSource() {
+      return (this.player.audioSourceBadge?.source || '').startsWith('lx:');
+    },
     isUnmSource() {
       return (this.player.audioSourceBadge?.source || '').startsWith('unm:');
     },
@@ -415,10 +419,13 @@ export default {
       return this.player.audioSourceBadge?.source === 'local';
     },
     isHiResSource() {
-      return ['FLAC', 'Hi-Res'].includes(this.qualityBadgeLabel);
+      return ['FLAC', 'Hi-Res', 'LX·FLAC', 'LX·Hi-Res'].includes(
+        this.qualityBadgeLabel
+      );
     },
     loadingPillLabel() {
       const s = this.player.loadingStage || '';
+      if (s.includes('LX')) return 'LX 解析中';
       if (s.includes('解灰')) return '解灰中';
       if (s.includes('缓冲')) return '缓冲中';
       if (s.includes('降级')) return '降级中';
@@ -907,6 +914,10 @@ export default {
       &.hires {
         background: rgba(217, 154, 38, 0.18);
         color: #d99a26;
+      }
+      &.lx {
+        background: rgba(124, 58, 237, 0.16);
+        color: #8b5cf6;
       }
       &.unm {
         background: rgba(16, 185, 129, 0.16);

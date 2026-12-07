@@ -92,6 +92,13 @@
         <svg-icon icon-class="settings" />
         应用设置
       </div>
+      <div v-if="isTauri" class="item" @click="openDownloads">
+        <svg-icon icon-class="arrow-down" />
+        下载管理
+        <span v-if="downloadActiveCount > 0" class="menu-dl-badge">{{
+          downloadActiveCount
+        }}</span>
+      </div>
       <div v-if="!isLoggedIn" class="item" @click="goLogin">
         <svg-icon icon-class="login" />
         登录网易云账号
@@ -125,7 +132,13 @@ export default {
   name: 'MobileTopBar',
   components: { ContextMenu, MobileMarquee },
   computed: {
-    ...mapState(['data']),
+    ...mapState(['data', 'downloadState']),
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
+    downloadActiveCount() {
+      return this.downloadState?.summary?.active || 0;
+    },
     isPrimaryRoute() {
       return ['home', 'explore', 'library'].includes(this.$route.name);
     },
@@ -201,6 +214,10 @@ export default {
       if (this.$route.name !== 'settings') {
         this.$router.push({ name: 'settings' });
       }
+    },
+    openDownloads() {
+      triggerHaptic('light');
+      this.$store.commit('setShowDownloadDrawer', true);
     },
     goBack() {
       triggerHaptic('light');

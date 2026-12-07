@@ -20,6 +20,7 @@ import {
 } from '@/utils/db';
 import { isCreateMpris, isCreateTray } from '@/utils/platform';
 import { isAndroidEnv } from '@/utils/mobile';
+import { lxResolveMusicUrl } from '@/utils/downloadClient';
 import { Howl, Howler } from 'howler';
 import { markRaw } from 'vue';
 import shuffle from 'lodash/shuffle';
@@ -1048,7 +1049,7 @@ export default class {
       switchSeq: this._switchSeq,
       trackId,
       track,
-      sourceType: '', // 'cache' | 'netease' | 'netease-outer' | 'unm' | 'local'
+      sourceType: '', // 'cache' | 'netease' | 'netease-outer' | 'lx' | 'unm' | 'local'
       requestedLevel: resolveTrackQualityLevel(
         store.state.settings?.musicQuality,
         track || this._currentTrack
@@ -1061,6 +1062,10 @@ export default class {
       resumeProgress: 0,
       failedLevels: new Set(),
       cacheDeleted: false,
+      lxTried: false,
+      lxRefreshed: false,
+      lxScriptId: '',
+      lxGeneration: 0,
       unmTried: false,
       networkRetries: 0,
       playRetries: 0,
@@ -1209,6 +1214,7 @@ export default class {
         const retried = await this._resolveTrackSource(track, {
           skipCache: ctx.cacheDeleted,
           levelOverride: ctx.actualLevel || null,
+          skipLx: ctx.lxTried,
           skipUnm: ctx.unmTried,
         }).catch(() => null);
         if (isStale()) {
@@ -1229,6 +1235,7 @@ export default class {
         await deleteTrackSource(track.id).catch(() => {});
         const fresh = await this._resolveTrackSource(track, {
           skipCache: true,
+          skipLx: true,
           skipUnm: true,
         }).catch(() => null);
         if (isStale()) {
@@ -1259,6 +1266,7 @@ export default class {
           this._loadingStage = `当前音质不可用，降级尝试 ${nextLabel}…`;
           const downgraded = await this._resolveTrackSource(track, {
             skipCache: true,
+            skipLx: true,
             skipUnm: true,
             levelOverride: nextLevel,
           }).catch(() => null);
@@ -1279,13 +1287,57 @@ export default class {
         }
       }
 
-      // 3. 官方音源耗尽：自动尝试 UNM 解灰源
+      // 3a. LX 代理短期 token / 链失效：允许同源刷新一次重新签发 /audio-proxy?token=...，再回退 UNM
+      if (ctx.sourceType === 'lx' && !ctx.lxRefreshed) {
+        ctx.lxRefreshed = true;
+        ctx.lxTried = true;
+        this._loadingStage = 'LX 音源链接失效，正在刷新…';
+        const lxRefreshed = await this._resolveTrackSource(track, {
+          skipCache: true,
+          skipNetease: true,
+          skipLx: false,
+          skipUnm: true,
+        }).catch(() => null);
+        if (isStale()) {
+          if (lxRefreshed?.blobUrl) URL.revokeObjectURL(lxRefreshed.blobUrl);
+          return;
+        }
+        if (lxRefreshed?.sourceUrl) {
+          ctx.recovering = false;
+          this._bufferPendingHowler(ctx, lxRefreshed);
+          return;
+        }
+      }
+
+      // 3b. 官方音源耗尽：优先尝试 LX 自定义源（QuickJS 兜底）
+      if (!ctx.lxTried) {
+        ctx.lxTried = true;
+        this._loadingStage = '正在通过 LX 自定义源解析…';
+        const lxResolved = await this._resolveTrackSource(track, {
+          skipCache: true,
+          skipNetease: true,
+          skipUnm: true,
+        }).catch(() => null);
+        if (isStale()) {
+          if (lxResolved?.blobUrl) URL.revokeObjectURL(lxResolved.blobUrl);
+          return;
+        }
+        if (lxResolved?.sourceUrl) {
+          store.dispatch('showToast', '官方音源不可用，已通过 LX 自定义源播放');
+          ctx.recovering = false;
+          this._bufferPendingHowler(ctx, lxResolved);
+          return;
+        }
+      }
+
+      // 3b. LX 不可用时再回退 UNM 解灰源
       if (!ctx.unmTried) {
         ctx.unmTried = true;
         this._loadingStage = '正在解灰匹配音源…';
         const unmResolved = await this._resolveTrackSource(track, {
           skipCache: true,
           skipNetease: true,
+          skipLx: true,
         }).catch(() => null);
         if (isStale()) {
           if (unmResolved?.blobUrl) URL.revokeObjectURL(unmResolved.blobUrl);
@@ -1421,7 +1473,55 @@ export default class {
         }
       }
 
-      // 3. 降级无可用源或未登录外链失效：自动回退解灰源（UNM）
+      // 3a. LX 播放中途链接或短期代理 token 失效：允许同源刷新一次重新签发代理令牌，再回退 UNM
+      if (ctx.sourceType === 'lx' && !ctx.lxRefreshed) {
+        ctx.lxRefreshed = true;
+        ctx.lxTried = true;
+        console.warn(
+          `[Player] LX 音源播放失败(code ${errCode})，刷新 LX 代理链接重试 id=${track.id}`
+        );
+        const lxSource = await this._getAudioSourceFromLxSource(track).catch(
+          () => null
+        );
+        if (
+          track.id !== this.currentTrackID ||
+          this._currentPlayContext?.seq !== ctxSeq
+        ) {
+          return;
+        }
+        if (lxSource) {
+          ctx.recovering = false;
+          this._playAudioSource(lxSource, shouldAutoplay);
+          if (resumeProgress > 1) this._howler?.seek(resumeProgress);
+          return;
+        }
+      }
+
+      // 3b. 降级无可用源或未登录外链失效：先尝试 LX 自定义源（QuickJS 兜底）
+      if (!ctx.lxTried) {
+        ctx.lxTried = true;
+        console.warn(
+          `[Player] 官方音源不可用(code ${errCode})，尝试 LX 自定义源 id=${track.id}`
+        );
+        const lxSource = await this._getAudioSourceFromLxSource(track).catch(
+          () => null
+        );
+        if (
+          track.id !== this.currentTrackID ||
+          this._currentPlayContext?.seq !== ctxSeq
+        ) {
+          return;
+        }
+        if (lxSource) {
+          store.dispatch('showToast', '官方音源播放失败，已切换 LX 自定义源');
+          ctx.recovering = false;
+          this._playAudioSource(lxSource, shouldAutoplay);
+          if (resumeProgress > 1) this._howler?.seek(resumeProgress);
+          return;
+        }
+      }
+
+      // 3b. LX 不可用时回退 UNM 解灰源
       if (!ctx.unmTried) {
         ctx.unmTried = true;
         console.warn(
@@ -1846,12 +1946,95 @@ export default class {
       });
     }
   }
+  _isLxCacheStale(cached) {
+    if (!cached || !String(cached.from || '').startsWith('lx:')) return false;
+    const lxCfg = store.state.lxSourceState?.config;
+    const lxRt = store.state.lxSourceState?.runtime;
+    if (!lxCfg?.enabled || !lxCfg?.activeScriptId) return true;
+    if (cached.lxScriptId && cached.lxScriptId !== lxCfg.activeScriptId) {
+      return true;
+    }
+    if (
+      cached.lxScriptVersion &&
+      lxRt?.scriptId === cached.lxScriptId &&
+      lxRt?.scriptVersion &&
+      cached.lxScriptVersion !== lxRt.scriptVersion
+    ) {
+      return true;
+    }
+    return false;
+  }
+  async _getAudioSourceFromLxSource(track, options = {}) {
+    const { levelOverride = null, prefetch = false } = options;
+    if (process.env.IS_TAURI !== true) return null;
+    const lxCfg = store.state.lxSourceState?.config;
+    if (!lxCfg || lxCfg.enabled === false || !lxCfg.activeScriptId) {
+      return null;
+    }
+    const activeOverride =
+      !prefetch &&
+      this._trackQualityOverride &&
+      String(this._trackQualityOverride.trackId) === String(track.id)
+        ? this._trackQualityOverride.level
+        : null;
+    const requestedLevel = levelOverride
+      ? resolveQualityLevel(levelOverride)
+      : activeOverride
+        ? resolveQualityLevel(activeOverride)
+        : resolveTrackQualityLevel(store.state.settings?.musicQuality, track);
+
+    const res = await lxResolveMusicUrl(track, requestedLevel, prefetch).catch(
+      () => null
+    );
+    if (!res?.url) return null;
+
+    // 优先走受控短期 token 同源代理，兼顾 SSRF 校验、nosniff 与 Web Audio EQ 零 CORS 障碍
+    const playUrl = res.proxyUrl || res.url;
+    const lxFrom = `lx:${res.scriptName || 'LX'}`;
+    const ext = normalizeExt(res.ext) || extractExtFromUrl(res.url) || 'mp3';
+    const bitRate = Number(res.bitRate) || 320000;
+    const actualLevel = String(res.level || '').toLowerCase();
+
+    if (store.state.settings.automaticallyCacheSongs) {
+      cacheTrackSource(track, playUrl, bitRate, lxFrom, {
+        ext,
+        level: actualLevel,
+        lxScriptId: res.scriptId || '',
+        lxScriptVersion: res.scriptVersion || '',
+      }).catch(() => {});
+    }
+
+    if (!prefetch) {
+      this._audioSourceMeta = formatQualityBadge(
+        lxFrom,
+        bitRate,
+        ext,
+        actualLevel
+      );
+      if (
+        this._currentPlayContext &&
+        this._currentPlayContext.trackId === track.id
+      ) {
+        this._currentPlayContext.sourceType = 'lx';
+        this._currentPlayContext.requestedLevel = requestedLevel;
+        this._currentPlayContext.actualLevel = actualLevel || requestedLevel;
+        this._currentPlayContext.ext = ext;
+        this._currentPlayContext.lxTried = true;
+        this._currentPlayContext.lxScriptId = res.scriptId || '';
+        this._currentPlayContext.lxGeneration =
+          Number(res.generation) ||
+          Number(store.state.lxSourceState?.runtime?.generation) ||
+          0;
+      }
+    }
+    return playUrl;
+  }
   async _getAudioSourceFromUnblockMusic(track, options = {}) {
     const { prefetch = false } = options;
     console.debug(`[debug][Player.js] _getAudioSourceFromUnblockMusic`);
 
     if (
-      process.env.IS_ELECTRON !== true ||
+      (process.env.IS_ELECTRON !== true && process.env.IS_TAURI !== true) ||
       store.state.settings.enableUnblockNeteaseMusic === false
     ) {
       return null;
@@ -1982,9 +2165,13 @@ export default class {
         return source ?? this._getAudioSourceFromNetease(track, { prefetch });
       })
       .catch(err => {
-        console.warn('[Player] 获取网易云音源失败，尝试解灰', err);
+        console.warn('[Player] 获取网易云音源失败，尝试自定义源与解灰', err);
         return null;
       })
+      .then(source => {
+        return source ?? this._getAudioSourceFromLxSource(track, { prefetch });
+      })
+      .catch(() => null)
       .then(source => {
         return (
           source ?? this._getAudioSourceFromUnblockMusic(track, { prefetch })
@@ -2054,6 +2241,25 @@ export default class {
       ) {
         return false;
       }
+      // LX 预加载条目需与当前启用状态、运行态就绪、脚本 ID 与运行时世代全部严格一致
+      if (
+        entry.contextSnapshot?.sourceType === 'lx' ||
+        entry.contextSnapshot?.lxScriptId
+      ) {
+        const lxCfg = store.state.lxSourceState?.config;
+        const lxRt = store.state.lxSourceState?.runtime;
+        if (!lxCfg?.enabled || !lxCfg?.activeScriptId) return false;
+        if (lxRt?.status !== 'ready' || lxRt?.scriptId !== lxCfg.activeScriptId)
+          return false;
+        if (entry.contextSnapshot.lxScriptId !== lxCfg.activeScriptId) {
+          return false;
+        }
+        const entryGen = Number(entry.contextSnapshot.lxGeneration) || 0;
+        const runtimeGen = Number(lxRt?.generation) || 0;
+        if (entryGen <= 0 || runtimeGen <= 0 || entryGen !== runtimeGen) {
+          return false;
+        }
+      }
     }
     return true;
   }
@@ -2083,6 +2289,9 @@ export default class {
       entry.contextSnapshot?.requestedLevel || ctx.requestedLevel;
     ctx.actualLevel = entry.contextSnapshot?.actualLevel || '';
     ctx.ext = entry.contextSnapshot?.ext || '';
+    ctx.lxTried = Boolean(entry.contextSnapshot?.lxTried);
+    ctx.lxScriptId = entry.contextSnapshot?.lxScriptId || '';
+    ctx.lxGeneration = Number(entry.contextSnapshot?.lxGeneration) || 0;
     ctx.unmTried = Boolean(entry.contextSnapshot?.unmTried);
     this._currentPlayContext = ctx;
 
@@ -2118,6 +2327,7 @@ export default class {
       levelOverride = null,
       skipCache = false,
       skipNetease = false,
+      skipLx = false,
       skipUnm = false,
       prefetch = false,
       onStage = null,
@@ -2137,14 +2347,15 @@ export default class {
         requestedLevel: '',
         actualLevel: '',
         ext,
+        lxTried: false,
         unmTried: false,
       };
     }
 
-    // 1. 优先查 IndexedDB 缓存（不修改当前曲目状态，也不吊销旧歌 Blob URL）
+    // 1. 优先查 IndexedDB 缓存（若来自已停用/切换的 LX 脚本则跳过陈旧缓存）
     if (!skipCache) {
       const cached = await getTrackSource(String(track.id)).catch(() => null);
-      if (cached?.source) {
+      if (cached?.source && !this._isLxCacheStale(cached)) {
         const size =
           cached.source.size ??
           cached.source.byteLength ??
@@ -2179,6 +2390,12 @@ export default class {
             ),
             actualLevel: cached.level || '',
             ext,
+            lxScriptId: String(cached.from || '').startsWith('lx:')
+              ? cached.lxScriptId || ''
+              : '',
+            lxGeneration: String(cached.from || '').startsWith('lx:')
+              ? Number(store.state.lxSourceState?.runtime?.generation) || 0
+              : 0,
             unmTried: false,
           };
         }
@@ -2253,10 +2470,74 @@ export default class {
       }
     }
 
-    // 3. 官方无可用源时解析 UNM 解灰源
+    // 2.5 官方无可用源时优先尝试 LX 自定义音源（QuickJS 沙箱 wy 兜底）
+    const lxCfg = store.state.lxSourceState?.config;
+    if (
+      !skipLx &&
+      process.env.IS_TAURI === true &&
+      lxCfg?.enabled !== false &&
+      lxCfg?.activeScriptId
+    ) {
+      onStage?.('正在通过 LX 自定义源解析…');
+      const activeOverride =
+        !prefetch &&
+        this._trackQualityOverride &&
+        String(this._trackQualityOverride.trackId) === String(track.id)
+          ? this._trackQualityOverride.level
+          : null;
+      const requestedLevel = levelOverride
+        ? resolveQualityLevel(levelOverride)
+        : activeOverride
+          ? resolveQualityLevel(activeOverride)
+          : resolveTrackQualityLevel(store.state.settings?.musicQuality, track);
+      const lxRes = await lxResolveMusicUrl(
+        track,
+        requestedLevel,
+        prefetch
+      ).catch(() => null);
+      if (lxRes?.url) {
+        const sourceUrl = lxRes.proxyUrl || lxRes.url;
+        const lxFrom = `lx:${lxRes.scriptName || 'LX'}`;
+        const ext =
+          normalizeExt(lxRes.ext) || extractExtFromUrl(lxRes.url) || 'mp3';
+        const bitRate = Number(lxRes.bitRate) || 320000;
+        const actualLevel = String(lxRes.level || '').toLowerCase();
+        if (store.state.settings.automaticallyCacheSongs) {
+          cacheTrackSource(track, sourceUrl, bitRate, lxFrom, {
+            ext,
+            level: actualLevel,
+            lxScriptId: lxRes.scriptId || '',
+            lxScriptVersion: lxRes.scriptVersion || '',
+          }).catch(() => {});
+        }
+        return {
+          sourceUrl,
+          blobUrl: null,
+          audioSourceMeta: formatQualityBadge(
+            lxFrom,
+            bitRate,
+            ext,
+            actualLevel
+          ),
+          sourceType: 'lx',
+          requestedLevel,
+          actualLevel: actualLevel || requestedLevel,
+          ext,
+          lxTried: true,
+          lxScriptId: lxRes.scriptId || '',
+          lxGeneration:
+            Number(lxRes.generation) ||
+            Number(store.state.lxSourceState?.runtime?.generation) ||
+            0,
+          unmTried: false,
+        };
+      }
+    }
+
+    // 3. 官方与 LX 均无可用源时解析 UNM 解灰源
     if (
       skipUnm ||
-      process.env.IS_ELECTRON !== true ||
+      (process.env.IS_ELECTRON !== true && process.env.IS_TAURI !== true) ||
       store.state.settings.enableUnblockNeteaseMusic === false
     ) {
       return null;
@@ -2473,6 +2754,9 @@ export default class {
         requestedLevel: resolved.requestedLevel,
         actualLevel: resolved.actualLevel,
         ext: resolved.ext,
+        lxTried: Boolean(resolved.lxTried),
+        lxScriptId: resolved.lxScriptId || '',
+        lxGeneration: Number(resolved.lxGeneration) || 0,
         unmTried: resolved.unmTried,
       },
       qualityKey,
@@ -2518,6 +2802,9 @@ export default class {
     ctx.requestedLevel = resolved.requestedLevel || ctx.requestedLevel;
     ctx.actualLevel = resolved.actualLevel || '';
     ctx.ext = resolved.ext || '';
+    ctx.lxTried = Boolean(ctx.lxTried || resolved.lxTried);
+    if (resolved.lxScriptId) ctx.lxScriptId = resolved.lxScriptId;
+    if (resolved.lxGeneration) ctx.lxGeneration = resolved.lxGeneration;
     ctx.unmTried = Boolean(ctx.unmTried || resolved.unmTried);
 
     const track = ctx.track;
@@ -2838,6 +3125,7 @@ export default class {
         ctx.requestedLevel = resolved.requestedLevel || ctx.requestedLevel;
         ctx.actualLevel = resolved.actualLevel || '';
         ctx.ext = resolved.ext || '';
+        ctx.lxTried = Boolean(resolved.lxTried);
         ctx.unmTried = Boolean(resolved.unmTried);
         this._currentPlayContext = ctx;
         this._audioSourceMeta = resolved.audioSourceMeta;

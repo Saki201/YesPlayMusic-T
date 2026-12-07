@@ -345,6 +345,14 @@ export function initMobileBridge(store, router) {
       });
       return true;
     }
+    if (store?.state?.batchDownloadModal?.show) {
+      store.commit('closeBatchDownloadModal');
+      return true;
+    }
+    if (store?.state?.showDownloadDrawer) {
+      store.commit('setShowDownloadDrawer', false);
+      return true;
+    }
     if (store?.state?.showQueueDrawer) {
       store.commit('setShowQueueDrawer', false);
       return true;

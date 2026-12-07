@@ -1,6 +1,6 @@
 [package]
 name = "yesplaymusic-t"
-version = "1.3.2"
+version = "1.3.7"
 description = "YesPlayMusic 的 Windows Tauri 重构版"
 authors = ["qier222"]
 edition = "2021"
@@ -34,11 +34,26 @@ url = "2"
 rand = "0.8"
 
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "gzip", "deflate"] }
+futures-core = "0.3"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
+# LX 自定义源（QuickJS 嵌入式沙箱 + 协议要求加密/压缩工具，复用 Cargo.lock 既有版本）
+rquickjs = { version = "0.15", features = ["futures", "array-buffer"] }
+aes = "0.8"
+cbc = "0.1"
+ecb = "0.1"
+md-5 = "0.10"
+rsa = "0.9"
+flate2 = "1"
+hex = "0.4"
+
 # 自动更新检查（GitHub Releases）
 semver = "1"
+
+# Android 交叉编译启用 rquickjs bindgen（x86_64 Windows 使用内置预编译绑定，无需 libclang）
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.15", features = ["futures", "array-buffer", "bindgen"] }
 
 # 桌面端专属依赖（Android / iOS 端自动跳过，确保移动构建零 openssl / winapi / 桌面插件冲突）
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

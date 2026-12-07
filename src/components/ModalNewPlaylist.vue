@@ -33,6 +33,10 @@ import Modal from '@/components/Modal.vue';
 import locale from '@/locale';
 import { mapMutations, mapState, mapActions } from 'vuex';
 import { createPlaylist, addOrRemoveTrackFromPlaylist } from '@/api/playlist';
+import {
+  clearAddToPlaylistCallback,
+  notifyAddToPlaylistSubmitted,
+} from '@/utils/downloadClient';
 
 export default {
   name: 'ModalNewPlaylist',
@@ -69,6 +73,7 @@ export default {
     ...mapMutations(['updateModal', 'updateData']),
     ...mapActions(['showToast', 'fetchLikedPlaylist']),
     close() {
+      clearAddToPlaylistCallback();
       this.show = false;
       this.title = '';
       this.privatePlaylist = false;
@@ -76,24 +81,34 @@ export default {
     },
     createPlaylist() {
       let params = { name: this.title };
-      if (this.private) params.type = 10;
+      if (this.privatePlaylist) params.privacy = 10;
+      const pendingTrackIds =
+        this.modals.newPlaylistModal.afterCreateAddTrackID;
       createPlaylist(params).then(data => {
         if (data.code === 200) {
-          if (this.modals.newPlaylistModal.afterCreateAddTrackID !== 0) {
+          if (pendingTrackIds && pendingTrackIds !== 0) {
             addOrRemoveTrackFromPlaylist({
               op: 'add',
               pid: data.id,
-              tracks: this.modals.newPlaylistModal.afterCreateAddTrackID,
-            }).then(data => {
-              if (data.body.code === 200) {
+              tracks: pendingTrackIds,
+            }).then(res => {
+              const code = res?.body?.code ?? res?.code;
+              if (code === 200) {
+                notifyAddToPlaylistSubmitted();
                 this.showToast(locale.t('toast.savedToPlaylist'));
               } else {
-                this.showToast(data.body.message);
+                this.showToast(
+                  res?.body?.message || res?.message || '添加到新歌单失败'
+                );
               }
               this.resetAfterCreateAddTrackID();
             });
+          } else {
+            clearAddToPlaylistCallback();
           }
-          this.close();
+          this.show = false;
+          this.title = '';
+          this.privatePlaylist = false;
           this.showToast('成功创建歌单');
           this.updateData({ key: 'libraryPlaylistFilter', value: 'mine' });
           this.fetchLikedPlaylist();
@@ -103,7 +118,7 @@ export default {
     resetAfterCreateAddTrackID() {
       this.updateModal({
         modalName: 'newPlaylistModal',
-        key: 'AfterCreateAddTrackID',
+        key: 'afterCreateAddTrackID',
         value: 0,
       });
     },

@@ -93,6 +93,8 @@
     </transition>
     <MobileTabBar v-if="isMobile" :show="showNavbar && !showLyrics" />
     <PlayQueueDrawer v-if="enablePlayer" />
+    <DownloadDrawer v-if="isTauri" />
+    <ModalBatchDownload v-if="isTauri" />
     <Toast />
     <ModalAddTrackToPlaylist v-if="isAccountLoggedIn" />
     <ModalNewPlaylist v-if="isAccountLoggedIn" />
@@ -116,7 +118,10 @@ import MobilePlayerBar from './components/mobile/MobilePlayerBar.vue';
 import MobileLyrics from './components/mobile/MobileLyrics.vue';
 import Player from './components/Player.vue';
 import PlayQueueDrawer from './components/PlayQueueDrawer.vue';
+import DownloadDrawer from './components/DownloadDrawer.vue';
+import ModalBatchDownload from './components/ModalBatchDownload.vue';
 import Toast from './components/Toast.vue';
+import { initLxAndDownloadBridge } from '@/utils/downloadClient';
 import { ipcRenderer } from './electron/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import { setBackdropMaskHost } from '@/utils/backdropMask';
@@ -164,6 +169,8 @@ export default {
     MobileLyrics,
     Player,
     PlayQueueDrawer,
+    DownloadDrawer,
+    ModalBatchDownload,
     Toast,
     ModalAddTrackToPlaylist,
     ModalNewPlaylist,
@@ -229,6 +236,9 @@ export default {
     isMobile() {
       return mobileState.isMobile;
     },
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
     hasCustomBackground() {
       return Boolean(String(this.settings?.customBackgroundUrl || '').trim());
     },
@@ -280,6 +290,9 @@ export default {
   },
   created() {
     if (this.isElectron) ipcRenderer(this);
+    if (this.isTauri) {
+      initLxAndDownloadBridge().catch(() => {});
+    }
     window.addEventListener('keydown', this.handleKeydown);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.fetchData();

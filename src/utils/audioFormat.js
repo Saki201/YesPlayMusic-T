@@ -639,6 +639,24 @@ export function formatQualityBadge(source, bitRate, ext = '', level = '') {
     };
   }
 
+  if (source && source.startsWith('lx:')) {
+    const scriptName = source.slice(3) || 'LX';
+    const tierLabel =
+      LEVEL_DISPLAY_LABELS[normLevel] ||
+      (formatUpper === 'FLAC' ? 'FLAC' : kbps >= 300 ? '320K' : '128K');
+    const detailParts = [`LX 自定义源(${scriptName})`];
+    if (formatUpper) detailParts.push(formatUpper);
+    if (kbps > 0) detailParts.push(`${kbps} kbps`);
+    return {
+      label: `LX·${tierLabel}`,
+      source,
+      bitRate: br || 320000,
+      format: formatUpper || (tierLabel === 'FLAC' ? 'FLAC' : 'MP3'),
+      level: normLevel,
+      detail: detailParts.join(' · '),
+    };
+  }
+
   if (source && source.startsWith('unm:')) {
     const provider = source.slice(4);
     const shortMap = {

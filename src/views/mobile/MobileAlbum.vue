@@ -118,6 +118,20 @@
         <span class="desc-more">更多</span>
       </section>
 
+      <!-- 专辑多选轻量条 -->
+      <div v-if="tracks.length" class="album-dl-bar">
+        <span class="album-dl-meta">共 {{ tracks.length }} 首曲目</span>
+        <div class="album-dl-actions">
+          <button
+            class="album-dl-btn ghost"
+            :class="{ active: selectionMode }"
+            @click="toggleSelectionMode"
+          >
+            {{ selectionMode ? '完成' : '多选' }}
+          </button>
+        </div>
+      </div>
+
       <!-- 按光盘分组的缩进 0.5px 发丝线曲目列表 -->
       <section class="tracks-section">
         <template v-for="group in discGroups" :key="group.disc">
@@ -129,10 +143,37 @@
               v-for="track in group.tracks"
               :key="track.id"
               class="track-row"
-              :class="{ playing: isPlayingTrack(track.id) }"
-              @click="playTrack(track.id)"
+              :class="{
+                playing: isPlayingTrack(track.id),
+                selecting: selectionMode,
+                selected: selectionMode && isTrackSelected(track),
+              }"
+              @click="onRowClick(track)"
             >
-              <span v-if="isPlayingTrack(track.id)" class="track-no eq-slot">
+              <span
+                v-if="selectionMode"
+                class="m-check"
+                :class="{
+                  checked: isTrackSelected(track),
+                  disabled: !isTrackSelectable(track),
+                }"
+              >
+                <svg
+                  v-if="isTrackSelected(track)"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3.5 8.2 6.6 11.3 12.5 5" />
+                </svg>
+              </span>
+              <span
+                v-else-if="isPlayingTrack(track.id)"
+                class="track-no eq-slot"
+              >
                 <span
                   class="m-eq-bars"
                   :class="{ paused: !player.playing }"
@@ -154,6 +195,7 @@
               </div>
               <span class="track-dur">{{ formatDuration(track.dt) }}</span>
               <button
+                v-if="!selectionMode"
                 class="row-more-btn"
                 aria-label="歌曲操作"
                 @click.stop="openTrackSheet(track)"
@@ -274,6 +316,13 @@
                 <span>收藏到歌单</span>
               </button>
               <button
+                v-if="isTauri"
+                class="action-item"
+                @click="downloadSingleTrack(activeTrackMenu)"
+              >
+                <span>加入下载队列（按本专辑分目录）</span>
+              </button>
+              <button
                 v-if="activeTrackMenu.ar?.[0]?.id"
                 class="action-item"
                 @click="goArtistFromSheet(activeTrackMenu.ar[0].id)"
@@ -285,6 +334,21 @@
         </div>
       </transition>
     </teleport>
+
+    <MultiSelectBar
+      :show="selectionMode"
+      :selected-count="selectedTrackObjects.length"
+      :total-count="downloadableTracks.length"
+      :all-selected="allTracksSelected"
+      :can-download="isTauri"
+      :can-add-to-playlist="true"
+      :can-remove-from-playlist="false"
+      @select-all="selectAllTracks"
+      @clear="clearSelection"
+      @add-to-playlist="addSelectedToPlaylist"
+      @download="downloadSelectedTracks"
+      @cancel="exitSelectionMode"
+    />
   </div>
 </template>
 
@@ -296,9 +360,17 @@ import { getTrackSubTitle, formatTrackTime } from '@/utils/common';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { mobileState, setMobileHeader, triggerHaptic } from '@/utils/mobile';
 import locale from '@/locale';
+import MultiSelectBar from '@/components/MultiSelectBar.vue';
+import {
+  enqueueDownloadBatch,
+  isDownloadableTrack,
+  openAddTracksToPlaylistModal,
+  openBatchDownloadModal,
+} from '@/utils/downloadClient';
 
 export default {
   name: 'MobileAlbum',
+  components: { MultiSelectBar },
   data() {
     return {
       loading: true,
@@ -309,10 +381,15 @@ export default {
       showDescSheet: false,
       activeTrackMenu: null,
       loadSeq: 0,
+      selectionMode: false,
+      selectedTrackIds: [],
     };
   },
   computed: {
     ...mapState(['player', 'liked', 'settings']),
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
     coverUrl() {
       const raw = this.album?.picUrl || '';
       if (!raw) return '';
@@ -342,6 +419,24 @@ export default {
         .map(s => s.trim())
         .filter(Boolean);
     },
+    selectedIdSet() {
+      return new Set((this.selectedTrackIds || []).map(String));
+    },
+    downloadableTracks() {
+      return (this.tracks || []).filter(isDownloadableTrack);
+    },
+    selectedTrackObjects() {
+      if (!this.selectedIdSet.size) return [];
+      return this.downloadableTracks.filter(t =>
+        this.selectedIdSet.has(String(t.id))
+      );
+    },
+    allTracksSelected() {
+      if (!this.downloadableTracks.length) return false;
+      return this.downloadableTracks.every(t =>
+        this.selectedIdSet.has(String(t.id))
+      );
+    },
   },
   watch: {
     '$route.params.id': {
@@ -360,6 +455,7 @@ export default {
     });
   },
   beforeUnmount() {
+    this.exitSelectionMode();
     this.clearOverlayRegistration();
     setMobileHeader({
       immersive: false,
@@ -374,7 +470,8 @@ export default {
     clearOverlayRegistration() {
       if (
         mobileState.closeTopOverlay === this.closeDescSheet ||
-        mobileState.closeTopOverlay === this.closeTrackSheet
+        mobileState.closeTopOverlay === this.closeTrackSheet ||
+        mobileState.closeTopOverlay === this.exitSelectionMode
       ) {
         mobileState.closeTopOverlay = null;
       }
@@ -382,6 +479,7 @@ export default {
     loadAlbum(id) {
       const seq = ++this.loadSeq;
       this.loading = true;
+      this.exitSelectionMode();
       this.moreAlbums = [];
       this.closeDescSheet();
       this.closeTrackSheet();
@@ -534,6 +632,97 @@ export default {
       this.showToast('已添加到下一首播放');
       this.closeTrackSheet();
     },
+    isTrackSelectable(track) {
+      return isDownloadableTrack(track);
+    },
+    isTrackSelected(track) {
+      return Boolean(
+        track?.id != null && this.selectedIdSet.has(String(track.id))
+      );
+    },
+    toggleSelectionMode() {
+      triggerHaptic('light');
+      if (this.selectionMode) {
+        this.exitSelectionMode();
+      } else {
+        this.selectionMode = true;
+        mobileState.closeTopOverlay = this.exitSelectionMode;
+      }
+    },
+    exitSelectionMode() {
+      const wasActive = this.selectionMode;
+      this.selectionMode = false;
+      this.selectedTrackIds = [];
+      if (mobileState.closeTopOverlay === this.exitSelectionMode) {
+        mobileState.closeTopOverlay = null;
+      }
+      return wasActive;
+    },
+    onRowClick(track) {
+      if (!this.selectionMode) {
+        this.playTrack(track.id);
+        return;
+      }
+      if (!this.isTrackSelectable(track)) {
+        this.showToast('本地曲目无需下载');
+        return;
+      }
+      triggerHaptic('light');
+      const key = String(track.id);
+      const next = new Set(this.selectedIdSet);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      this.selectedTrackIds = Array.from(next);
+    },
+    selectAllTracks() {
+      triggerHaptic('light');
+      this.selectedTrackIds = this.downloadableTracks.map(t => String(t.id));
+    },
+    clearSelection() {
+      triggerHaptic('light');
+      this.selectedTrackIds = [];
+    },
+    addSelectedToPlaylist() {
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      triggerHaptic('light');
+      openAddTracksToPlaylistModal(
+        this.selectedTrackObjects.map(t => t.id),
+        { onSuccess: () => this.exitSelectionMode() }
+      );
+    },
+    downloadSelectedTracks() {
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      triggerHaptic('medium');
+      openBatchDownloadModal(
+        this.selectedTrackObjects,
+        this.album?.name || '专辑下载',
+        { onSuccess: () => this.exitSelectionMode() }
+      );
+    },
+    async downloadSingleTrack(track) {
+      triggerHaptic('light');
+      this.closeTrackSheet();
+      const res = await enqueueDownloadBatch({
+        tracks: [track],
+        listName: this.album?.name || '专辑下载',
+      }).catch(err => {
+        this.showToast(`加入下载队列失败：${err}`);
+        return null;
+      });
+      if (res?.added > 0) this.showToast(`已加入下载队列：${track.name}`);
+      else if (res?.skipped > 0)
+        this.showToast(`已在下载队列中：${track.name}`);
+    },
     toggleLikeTrack(track) {
       this.likeATrack(track.id);
       this.closeTrackSheet();
@@ -544,17 +733,7 @@ export default {
         this.showToast(locale.t('toast.needToLogin'));
         return;
       }
-      this.$store.dispatch('fetchLikedPlaylist');
-      this.updateModal({
-        modalName: 'addTrackToPlaylistModal',
-        key: 'show',
-        value: true,
-      });
-      this.updateModal({
-        modalName: 'addTrackToPlaylistModal',
-        key: 'selectedTrackID',
-        value: track.id,
-      });
+      openAddTracksToPlaylistModal([track.id]);
     },
     goArtistFromSheet(artistId) {
       this.closeTrackSheet();
@@ -811,6 +990,40 @@ export default {
   gap: 10px;
   padding: 11px 2px;
   border-radius: 10px;
+
+  &.selecting {
+    padding-left: 6px;
+    padding-right: 8px;
+  }
+
+  &.selected {
+    background: var(--m-accent-soft);
+  }
+
+  .m-check {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.6px solid var(--m-ink-secondary);
+    opacity: 0.65;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #fff;
+    svg {
+      width: 12px;
+      height: 12px;
+    }
+    &.checked {
+      opacity: 1;
+      border-color: var(--m-accent);
+      background: var(--m-accent);
+    }
+    &.disabled {
+      opacity: 0.22;
+    }
+  }
 
   &::after {
     content: '';
@@ -1128,6 +1341,40 @@ export default {
 
     &:active {
       background: var(--m-surface-muted);
+    }
+  }
+}
+
+.album-dl-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px 10px;
+  .album-dl-meta {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--m-ink-secondary);
+  }
+  .album-dl-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .album-dl-btn {
+    border: none;
+    background: var(--m-accent-soft);
+    color: var(--m-accent);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    &.ghost {
+      background: var(--m-surface-muted);
+      color: var(--m-ink);
+      &.active {
+        background: var(--m-accent);
+        color: #fff;
+      }
     }
   }
 }

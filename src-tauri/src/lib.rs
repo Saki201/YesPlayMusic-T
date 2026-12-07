@@ -1,8 +1,11 @@
 #[cfg(desktop)]
 mod discord;
+mod download;
 mod ipc;
 mod local_music;
+mod lx_source;
 mod ncbl;
+mod net_guard;
 #[cfg(desktop)]
 mod osd;
 mod server;
@@ -199,7 +202,32 @@ pub fn run() {
             local_music::pick_local_music_dir,
             local_music::scan_local_music,
             local_music::get_local_music,
-            local_music::export_track,
+            lx_source::lx_get_state,
+            lx_source::lx_import_file,
+            lx_source::lx_import_url,
+            lx_source::lx_import_text,
+            lx_source::lx_select_script,
+            lx_source::lx_set_enabled,
+            lx_source::lx_reload_active,
+            lx_source::lx_delete_script,
+            lx_source::lx_clear_logs,
+            lx_source::lx_resolve_music_url,
+            lx_source::lx_test_resolve,
+            download::download_get_state,
+            download::download_update_config,
+            download::download_pick_dir,
+            download::download_enqueue,
+            download::download_pause_task,
+            download::download_resume_task,
+            download::download_cancel_task,
+            download::download_remove_task,
+            download::download_pause_all,
+            download::download_resume_all,
+            download::download_retry_failed,
+            download::download_clear_completed,
+            download::download_open_folder,
+            download::download_confirm_android_publish,
+            download::download_set_session_cookie,
         ]);
     }
     #[cfg(not(desktop))]
@@ -215,7 +243,32 @@ pub fn run() {
             local_music::pick_local_music_dir,
             local_music::scan_local_music,
             local_music::get_local_music,
-            local_music::export_track,
+            lx_source::lx_get_state,
+            lx_source::lx_import_file,
+            lx_source::lx_import_url,
+            lx_source::lx_import_text,
+            lx_source::lx_select_script,
+            lx_source::lx_set_enabled,
+            lx_source::lx_reload_active,
+            lx_source::lx_delete_script,
+            lx_source::lx_clear_logs,
+            lx_source::lx_resolve_music_url,
+            lx_source::lx_test_resolve,
+            download::download_get_state,
+            download::download_update_config,
+            download::download_pick_dir,
+            download::download_enqueue,
+            download::download_pause_task,
+            download::download_resume_task,
+            download::download_cancel_task,
+            download::download_remove_task,
+            download::download_pause_all,
+            download::download_resume_all,
+            download::download_retry_failed,
+            download::download_clear_completed,
+            download::download_open_folder,
+            download::download_confirm_android_publish,
+            download::download_set_session_cookie,
         ]);
     }
 
@@ -229,6 +282,10 @@ pub fn run() {
                 eprintln!("[server] {e}");
                 return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, e).into());
             }
+
+            // 启动 LX 自定义音源 QuickJS 沙箱与多线程批量下载队列调度器
+            lx_source::init(app.handle());
+            download::init(app.handle());
 
             let url: tauri::Url = if cfg!(debug_assertions) {
                 "http://localhost:20201".parse().unwrap()

@@ -4,7 +4,8 @@
     :show="show"
     :close="close"
     :show-footer="false"
-    title="添加到歌单"
+    :click-outside-hide="true"
+    :title="modalTitle"
     width="25vw"
   >
     <template #default>
@@ -15,6 +16,7 @@
         v-for="playlist in ownPlaylists"
         :key="playlist.id"
         class="playlist"
+        :class="{ disabled: submitting }"
         @click="addTrackToPlaylist(playlist.id)"
       >
         <img
@@ -35,6 +37,10 @@ import { mapActions, mapMutations, mapState } from 'vuex';
 import Modal from '@/components/Modal.vue';
 import locale from '@/locale';
 import { addOrRemoveTrackFromPlaylist } from '@/api/playlist';
+import {
+  clearAddToPlaylistCallback,
+  notifyAddToPlaylistSubmitted,
+} from '@/utils/downloadClient';
 
 export default {
   name: 'ModalAddTrackToPlaylist',
@@ -44,6 +50,7 @@ export default {
   data() {
     return {
       playlists: [],
+      submitting: false,
     };
   },
   computed: {
@@ -65,8 +72,28 @@ export default {
         }
       },
     },
+    targetTrackIds() {
+      const m = this.modals.addTrackToPlaylistModal || {};
+      if (Array.isArray(m.selectedTrackIDs) && m.selectedTrackIDs.length > 0) {
+        return m.selectedTrackIDs
+          .map(id => String(id ?? '').trim())
+          .filter(Boolean);
+      }
+      if (m.selectedTrackID) {
+        return String(m.selectedTrackID)
+          .split(',')
+          .map(s => s.trim())
+          .filter(Boolean);
+      }
+      return [];
+    },
+    modalTitle() {
+      return this.targetTrackIds.length > 1
+        ? `添加 ${this.targetTrackIds.length} 首歌曲到歌单`
+        : '添加到歌单';
+    },
     ownPlaylists() {
-      return this.liked.playlists.filter(
+      return (this.liked.playlists || []).filter(
         p =>
           p.creator.userId === this.data.user.userId &&
           p.id !== this.data.likedSongPlaylistID
@@ -75,31 +102,71 @@ export default {
   },
   methods: {
     ...mapMutations(['updateModal']),
-    ...mapActions(['showToast']),
-    close() {
-      this.show = false;
-    },
-    addTrackToPlaylist(playlistID) {
-      addOrRemoveTrackFromPlaylist({
-        op: 'add',
-        pid: playlistID,
-        tracks: this.modals.addTrackToPlaylistModal.selectedTrackID,
-      }).then(data => {
-        if (data.body.code === 200) {
-          this.show = false;
-          this.showToast(locale.t('toast.savedToPlaylist'));
-        } else {
-          this.showToast(data.body.message);
-        }
+    ...mapActions(['showToast', 'fetchLikedPlaylist']),
+    resetSelection() {
+      this.updateModal({
+        modalName: 'addTrackToPlaylistModal',
+        key: 'selectedTrackID',
+        value: 0,
+      });
+      this.updateModal({
+        modalName: 'addTrackToPlaylistModal',
+        key: 'selectedTrackIDs',
+        value: [],
       });
     },
+    close() {
+      clearAddToPlaylistCallback();
+      this.show = false;
+      this.resetSelection();
+    },
+    async addTrackToPlaylist(playlistID) {
+      if (this.submitting) return;
+      const ids = this.targetTrackIds;
+      if (!ids.length) {
+        this.showToast('没有可添加的歌曲');
+        return;
+      }
+      this.submitting = true;
+      try {
+        const data = await addOrRemoveTrackFromPlaylist({
+          op: 'add',
+          pid: playlistID,
+          tracks: ids.join(','),
+        });
+        const code = data?.body?.code ?? data?.code;
+        if (code === 200) {
+          this.show = false;
+          this.resetSelection();
+          notifyAddToPlaylistSubmitted();
+          this.fetchLikedPlaylist();
+          this.showToast(
+            ids.length > 1
+              ? `已将 ${ids.length} 首歌曲添加到歌单`
+              : locale.t('toast.savedToPlaylist')
+          );
+        } else {
+          this.showToast(
+            data?.body?.message || data?.message || '添加到歌单失败'
+          );
+        }
+      } catch (err) {
+        this.showToast(
+          err?.response?.data?.message || err?.message || '添加到歌单失败'
+        );
+      } finally {
+        this.submitting = false;
+      }
+    },
     newPlaylist() {
+      const ids = this.targetTrackIds;
       this.updateModal({
         modalName: 'newPlaylistModal',
         key: 'afterCreateAddTrackID',
-        value: this.modals.addTrackToPlaylistModal.selectedTrackID,
+        value: ids.length ? ids.join(',') : 0,
       });
-      this.close();
+      this.show = false;
+      this.resetSelection();
       this.updateModal({
         modalName: 'newPlaylistModal',
         key: 'show',
@@ -141,6 +208,10 @@ export default {
   padding: 6px;
   border-radius: 8px;
   cursor: pointer;
+  &.disabled {
+    opacity: 0.55;
+    pointer-events: none;
+  }
   &:hover {
     background: var(--color-secondary-bg-for-transparent);
   }

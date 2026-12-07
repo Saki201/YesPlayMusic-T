@@ -292,6 +292,54 @@ mod desktop_impl {
 
         serde_json::to_value(&retrieved).unwrap_or(Value::Null)
     }
+
+    pub async fn unblock_stream(
+        source_list_string: Option<String>,
+        ncm_track: Value,
+        context: Value,
+    ) -> Option<UnmStreamTarget> {
+        let sources = parse_sources(source_list_string.as_deref());
+        if sources.is_empty() {
+            return None;
+        }
+        let song = ncm_track_to_song(&ncm_track);
+        let ctx = build_context(&context);
+        let executor = executor();
+        let source_refs: Vec<std::borrow::Cow<'static, str>> = sources
+            .into_iter()
+            .map(std::borrow::Cow::Owned)
+            .collect();
+
+        let matched = tokio::time::timeout(
+            std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
+            executor.search(&source_refs, &song, &ctx),
+        )
+        .await
+        .ok()?
+        .ok()?;
+
+        let retrieved = tokio::time::timeout(
+            std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
+            executor.retrieve(&matched, &ctx),
+        )
+        .await
+        .ok()?
+        .ok()?;
+
+        if retrieved.url.trim().is_empty() {
+            return None;
+        }
+        let mut headers = Vec::new();
+        if retrieved.url.contains("bilivideo.com") || retrieved.url.contains("hdslb.com") {
+            headers.push(("Referer".to_string(), "https://www.bilibili.com/".to_string()));
+            headers.push(("User-Agent".to_string(), "okhttp/3.4.1".to_string()));
+        }
+        Some(UnmStreamTarget {
+            source: retrieved.source.to_string(),
+            url: retrieved.url,
+            headers,
+        })
+    }
 }
 
 #[cfg(not(desktop))]
@@ -568,6 +616,154 @@ mod mobile_impl {
             }
         }
         Value::Null
+    }
+
+    async fn resolve_bilibili_stream(
+        client: &reqwest::Client,
+        keyword: &str,
+        target_name: &str,
+        duration_ms: Option<i64>,
+    ) -> Option<UnmStreamTarget> {
+        let search_url = url::Url::parse_with_params(
+            "https://api.bilibili.com/audio/music-service-c/s",
+            &[
+                ("search_type", "music"),
+                ("page", "1"),
+                ("pagesize", "20"),
+                ("keyword", keyword),
+            ],
+        )
+        .ok()?;
+        let data: Value = tokio::time::timeout(
+            std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
+            async { client.get(search_url).send().await.ok()?.json::<Value>().await.ok() },
+        )
+        .await
+        .ok()??;
+        let list = data.pointer("/data/result").and_then(|v| v.as_array())?;
+        let lower_target = target_name.to_lowercase();
+        let chosen = list
+            .iter()
+            .find(|item| {
+                let title = item
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_lowercase();
+                let dur = item.get("duration").and_then(|v| v.as_i64()).map(|s| s * 1000);
+                (title.contains(&lower_target) || lower_target.contains(&title))
+                    && duration_close(duration_ms, dur)
+            })
+            .or_else(|| list.first())?;
+        let sid = chosen.get("id").and_then(|v| match v {
+            Value::Number(n) => Some(n.to_string()),
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        })?;
+        let track_url = url::Url::parse_with_params(
+            "https://www.bilibili.com/audio/music-service-c/web/url",
+            &[("rivilege", "2"), ("quality", "2"), ("sid", sid.as_str())],
+        )
+        .ok()?;
+        let track_res: Value = tokio::time::timeout(
+            std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
+            async { client.get(track_url).send().await.ok()?.json::<Value>().await.ok() },
+        )
+        .await
+        .ok()??;
+        let raw_url = track_res.pointer("/data/cdns/0").and_then(|v| v.as_str())?.to_string();
+        let mut headers = Vec::new();
+        if raw_url.contains("bilivideo.com") || raw_url.contains("hdslb.com") {
+            headers.push(("Referer".to_string(), "https://www.bilibili.com/".to_string()));
+            headers.push(("User-Agent".to_string(), "okhttp/3.4.1".to_string()));
+        }
+        Some(UnmStreamTarget {
+            source: "bilibili".to_string(),
+            url: raw_url,
+            headers,
+        })
+    }
+
+    pub async fn unblock_stream(
+        source_list_string: Option<String>,
+        ncm_track: Value,
+        context: Value,
+    ) -> Option<UnmStreamTarget> {
+        let proxy_uri = context
+            .get("proxyUri")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty());
+        let enable_flac = context
+            .get("enableFlac")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let client = build_http_client(proxy_uri)?;
+        let (keyword, name, duration_ms) = build_keyword(&ncm_track);
+        if keyword.is_empty() {
+            return None;
+        }
+        let sources: Vec<String> = match source_list_string.as_deref() {
+            Some(s) if !s.trim().is_empty() => {
+                let parsed: Vec<String> = s
+                    .split(',')
+                    .map(|x| x.trim().to_lowercase())
+                    .filter(|x| matches!(x.as_str(), "bilibili" | "kugou"))
+                    .collect();
+                if parsed.is_empty() {
+                    MOBILE_DEFAULT_SOURCES.iter().map(|x| x.to_string()).collect()
+                } else {
+                    parsed
+                }
+            }
+            _ => MOBILE_DEFAULT_SOURCES.iter().map(|x| x.to_string()).collect(),
+        };
+        for src in sources {
+            match src.as_str() {
+                "bilibili" => {
+                    if let Some(t) = resolve_bilibili_stream(&client, &keyword, &name, duration_ms).await {
+                        return Some(t);
+                    }
+                }
+                "kugou" => {
+                    if let Some(val) = resolve_kugou(&client, &keyword, duration_ms, enable_flac).await {
+                        if let Some(url) = val.get("url").and_then(|v| v.as_str()) {
+                            return Some(UnmStreamTarget {
+                                source: "kugou".to_string(),
+                                url: url.to_string(),
+                                headers: Vec::new(),
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct UnmStreamTarget {
+    pub source: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+/// 供批量下载引擎使用的流式 UNM 解灰入口：
+/// 与 `unblock_music` 的区别在于绝不把 Bilibili 等大音频转成 Base64 塞进内存，
+/// 而是返回真实公网 URL 与必要请求头（如 Referer / UA），由下载引擎直接流式落盘。
+pub async fn resolve_stream_target(
+    source_list_string: Option<String>,
+    ncm_track: Value,
+    context: Value,
+) -> Option<UnmStreamTarget> {
+    #[cfg(desktop)]
+    {
+        desktop_impl::unblock_stream(source_list_string, ncm_track, context).await
+    }
+    #[cfg(not(desktop))]
+    {
+        mobile_impl::unblock_stream(source_list_string, ncm_track, context).await
     }
 }
 

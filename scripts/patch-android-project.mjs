@@ -102,6 +102,7 @@ const requiredPermissions = [
   `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />`,
   `<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />`,
   `<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />`,
+  `<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />`,
 ];
 
 const missingPerms = requiredPermissions.filter(line => {

@@ -41,19 +41,25 @@ jobs:
           workspaces: src-tauri
           key: android-aarch64
 
-      - name: 配置 Android SDK / NDK 与 Build-Tools
+      - name: 配置 Android SDK / NDK、Build-Tools 与 libclang（rquickjs bindgen）
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
           ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          if [ ! -d "$ANDROID_HOME/ndk" ] || [ -z "$(ls -A "$ANDROID_HOME/ndk" 2>/dev/null)" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          NDK_VER="27.2.12479018"
+          if [ ! -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VER"
           fi
-          NDK_VER="$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -n 1)"
           NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
+          NDK_LLVM="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
           BUILD_TOOLS_VER="$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$NDK_LLVM/bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$NDK_LLVM/bin/llvm-ar" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS=--target=aarch64-linux-android24 --sysroot=$NDK_LLVM/sysroot" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VER" >> "$GITHUB_PATH"
           echo "SDK=$ANDROID_HOME | NDK=$NDK_HOME | BuildTools=$BUILD_TOOLS_VER"
 

@@ -125,6 +125,8 @@ export function cacheTrackSource(
         mime,
         ext,
         level,
+        lxScriptId: meta.lxScriptId || '',
+        lxScriptVersion: meta.lxScriptVersion || '',
         name,
         artist,
         createTime: new Date().getTime(),

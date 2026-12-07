@@ -61,6 +61,46 @@ export default {
   setShowQueueDrawer(state, show) {
     state.showQueueDrawer = !!show;
   },
+  toggleDownloadDrawer(state) {
+    state.showDownloadDrawer = !state.showDownloadDrawer;
+  },
+  setShowDownloadDrawer(state, show) {
+    state.showDownloadDrawer = !!show;
+  },
+  updateDownloadState(state, payload) {
+    if (!payload || typeof payload !== 'object') return;
+    state.downloadState = {
+      ...state.downloadState,
+      ...payload,
+    };
+  },
+  updateLxSourceState(state, payload) {
+    if (!payload || typeof payload !== 'object') return;
+    state.lxSourceState = {
+      ...state.lxSourceState,
+      ...payload,
+    };
+  },
+  updateLxRuntimeStatus(state, runtime) {
+    if (!runtime || typeof runtime !== 'object') return;
+    state.lxSourceState = {
+      ...state.lxSourceState,
+      runtime,
+    };
+  },
+  openBatchDownloadModal(state, { tracks = [], listName = '' } = {}) {
+    state.batchDownloadModal = {
+      show: true,
+      tracks,
+      listName,
+    };
+  },
+  closeBatchDownloadModal(state) {
+    state.batchDownloadModal = {
+      ...state.batchDownloadModal,
+      show: false,
+    };
+  },
   updateSleepTimer(state, timer) {
     state.sleepTimer = { ...state.sleepTimer, ...timer };
   },

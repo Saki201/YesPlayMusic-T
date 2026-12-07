@@ -902,6 +902,201 @@
 
       <!-- 4. 解灰与网络 -->
       <section v-show="activeSection === 'network'" class="settings-section">
+        <div v-if="isTauri" class="lx-source-section">
+          <div class="section-title-row">
+            <h3>LX 自定义音源（QuickJS 沙箱 · 兜底模式）</h3>
+            <span class="lx-status-pill" :class="lxStatusClass">
+              {{ lxStatusText }}
+            </span>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">启用 LX 自定义音源兜底</div>
+              <div class="description">
+                兼容 LX Music User API v2.0.0（<code>globalThis.lx</code>），在
+                Rust 侧独立 QuickJS 沙箱中隔离运行（64MB 堆上限 + 4s 死循环中断
+                + SSRF 逐跳拦截）。官方无版权或 VIP
+                试听时自动走自定义源解析高音质，再回退 UNM。
+              </div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="lx-source-enabled"
+                  :checked="lxConfig.enabled"
+                  type="checkbox"
+                  @change="onToggleLxEnabled($event.target.checked)"
+                />
+                <label for="lx-source-enabled"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">导入与管理音源脚本</div>
+              <div class="description">
+                支持本地
+                <code>.js</code>
+                文件、在线链接或粘贴源码导入；脚本存于本地配置目录，兼容绿色便携版与
+                Android
+              </div>
+            </div>
+            <div class="right osd-btn-group">
+              <button @click="importLxFromFile">导入本地 .js</button>
+              <button @click="showLxUrlBar = !showLxUrlBar"
+                >在线 URL 导入</button
+              >
+              <button @click="showLxLogsModal = !showLxLogsModal">
+                运行日志 ({{ lxLogs.length }})
+              </button>
+              <button
+                v-if="lxConfig.activeScriptId"
+                :disabled="lxBusy"
+                @click="reloadLxScript"
+              >
+                重载
+              </button>
+            </div>
+          </div>
+
+          <div v-if="showLxUrlBar" class="lx-inline-bar">
+            <input
+              v-model.trim="lxUrlInput"
+              class="text-input lx-url-input"
+              placeholder="输入 LX 自定义音源 .js 完整链接（https://...）"
+              @keydown.enter="importLxFromUrl"
+            />
+            <button :disabled="lxBusy || !lxUrlInput" @click="importLxFromUrl">
+              {{ lxBusy ? '拉取中…' : '下载并启用' }}
+            </button>
+          </div>
+
+          <div
+            v-if="lxRuntime.updateAlert && lxRuntime.updateAlert.log"
+            class="lx-alert-banner"
+          >
+            <div class="alert-body">
+              <strong>音源脚本更新提示：</strong>
+              <span>{{ lxRuntime.updateAlert.log }}</span>
+            </div>
+            <button
+              v-if="lxRuntime.updateAlert.updateUrl"
+              @click="openLxUpdateUrl"
+            >
+              打开更新页
+            </button>
+          </div>
+
+          <div v-if="lxRuntime.error" class="lx-error-banner">
+            <strong>初始化 / 运行异常：</strong>{{ lxRuntime.error }}
+          </div>
+
+          <div v-if="lxScripts.length" class="lx-script-list">
+            <div
+              v-for="s in lxScripts"
+              :key="s.id"
+              class="lx-script-card"
+              :class="{ active: s.id === lxConfig.activeScriptId }"
+              @click="selectLxScript(s.id)"
+            >
+              <div class="script-radio">
+                <span class="radio-dot"></span>
+              </div>
+              <div class="script-main">
+                <div class="script-head">
+                  <span class="script-name">{{ s.name }}</span>
+                  <span class="script-ver">{{
+                    formatLxVersion(s.version)
+                  }}</span>
+                  <span v-if="s.author" class="script-author"
+                    >by {{ s.author }}</span
+                  >
+                </div>
+                <div v-if="s.description" class="script-desc">
+                  {{ s.description }}
+                </div>
+                <div
+                  v-if="
+                    s.id === lxConfig.activeScriptId && lxCapabilityChips.length
+                  "
+                  class="script-caps"
+                >
+                  <span
+                    v-for="chip in lxCapabilityChips"
+                    :key="chip.key"
+                    class="cap-chip"
+                    :class="{ wy: chip.key === 'wy' }"
+                  >
+                    {{ chip.label }}
+                  </span>
+                </div>
+              </div>
+              <button
+                class="danger-btn"
+                title="删除该脚本"
+                @click.stop="deleteLxScript(s.id)"
+              >
+                删除
+              </button>
+            </div>
+          </div>
+          <div v-else class="lx-empty-box">
+            尚未导入任何 LX 自定义音源脚本。点击上方「导入本地 .js」或「在线 URL
+            导入」即可快速接入。
+          </div>
+
+          <div v-if="lxRuntime.status === 'ready'" class="lx-test-bar">
+            <span class="test-label">单曲解析测试</span>
+            <input
+              v-model.trim="lxTestSongId"
+              class="text-input lx-test-id"
+              placeholder="网易云歌曲 ID（例 1901371647）"
+            />
+            <select v-model="lxTestQuality" class="lx-test-select">
+              <option value="hires">Hi-Res</option>
+              <option value="lossless">FLAC</option>
+              <option value="exhigh">320K</option>
+              <option value="standard">128K</option>
+            </select>
+            <button :disabled="lxTesting" @click="runLxTest">
+              {{ lxTesting ? '解析中…' : '测试解析' }}
+            </button>
+          </div>
+          <div v-if="lxTestResult" class="lx-test-output">
+            {{ lxTestResult }}
+          </div>
+
+          <div v-if="showLxLogsModal" class="lx-logs-panel">
+            <div class="logs-head">
+              <span
+                >QuickJS 沙箱控制台日志（最新优先 · 共
+                {{ lxLogs.length }} 条）</span
+              >
+              <div class="logs-actions">
+                <button @click="clearLxLogs">清空</button>
+                <button @click="showLxLogsModal = false">收起</button>
+              </div>
+            </div>
+            <div v-if="!lxLogs.length" class="logs-empty">暂无脚本输出日志</div>
+            <div v-else class="logs-scroll">
+              <div
+                v-for="(entry, i) in reversedLxLogs"
+                :key="`${entry.ts}-${i}`"
+                class="log-line"
+                :class="`lv-${entry.level}`"
+              >
+                <span v-if="entry.ts" class="log-ts">{{
+                  formatLogTime(entry.ts)
+                }}</span>
+                <span class="log-lv">[{{ entry.level }}]</span>
+                <span class="log-msg">{{ entry.message }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div v-if="isElectron" class="unm-configuration">
           <h3>UnblockNeteaseMusic 解灰</h3>
           <div class="item">
@@ -1293,6 +1488,206 @@
           </div>
         </div>
 
+        <div v-if="isTauri" class="download-config-section">
+          <div class="section-title-row">
+            <h3>多线程批量下载管理</h3>
+            <button class="open-queue-btn" @click="openDownloadDrawer">
+              打开下载队列<template v-if="downloadSummary.active > 0">
+                （{{ downloadSummary.active }} 进行中）</template
+              >
+            </button>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">下载根目录</div>
+              <div class="description mono-path">
+                {{ downloadState.effectiveDir || '默认音乐目录' }}
+              </div>
+            </div>
+            <div class="right osd-btn-group">
+              <button v-if="!isAndroid" @click="chooseDownloadDir"
+                >选择目录</button
+              >
+              <button v-if="!isAndroid" @click="openDownloadRoot"
+                >打开目录</button
+              >
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">默认下载音质</div>
+              <div class="description">
+                优先按目标音质拉取网易云官方源，无版权或试听自动降级并走 LX
+                自定义源与 UNM 兜底
+              </div>
+            </div>
+            <div class="right">
+              <select
+                :value="dlConfig.quality"
+                @change="patchDownloadConfig({ quality: $event.target.value })"
+              >
+                <option value="auto">最高可用（自动降级）</option>
+                <option value="hires">Hi-Res 超清无损</option>
+                <option value="lossless">无损 FLAC</option>
+                <option value="exhigh">极高 320K</option>
+                <option value="higher">较高 192K</option>
+                <option value="standard">标准 128K</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title"
+                >并发下载线程数（{{ dlConfig.concurrency }} 线程）</div
+              >
+              <div class="description">
+                多线程并发下载队列上限（1 ~ 8），修改后即时对排队中任务生效
+              </div>
+            </div>
+            <div class="right">
+              <select
+                :value="dlConfig.concurrency"
+                @change="
+                  patchDownloadConfig({
+                    concurrency: Number($event.target.value),
+                  })
+                "
+              >
+                <option v-for="n in [1, 2, 3, 4, 5, 6, 8]" :key="n" :value="n">
+                  {{ n }} 线程并发
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">目录组织方式</div>
+              <div class="description">
+                按歌单 / 专辑 / 每日推荐等来源列表自动分文件夹存放，避免歌曲混堆
+              </div>
+            </div>
+            <div class="right">
+              <select
+                :value="dlConfig.folderMode"
+                @change="
+                  patchDownloadConfig({ folderMode: $event.target.value })
+                "
+              >
+                <option value="list">按列表分目录（推荐）</option>
+                <option value="artist_album">按歌手 / 专辑分目录</option>
+                <option value="flat">全部平铺在根目录</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">文件命名格式</div>
+            </div>
+            <div class="right">
+              <select
+                :value="dlConfig.fileNameFormat"
+                @change="
+                  patchDownloadConfig({ fileNameFormat: $event.target.value })
+                "
+              >
+                <option value="artist-title">歌手 - 歌名</option>
+                <option value="title-artist">歌名 - 歌手</option>
+                <option value="index-artist-title">序号 - 歌手 - 歌名</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">自动写入 ID3 / FLAC 标签并内嵌封面</div>
+              <div class="description">
+                自动写入歌名、歌手、专辑、曲目号与年份，并内嵌标准化高清封面图（兼容
+                MP3 / FLAC / M4A / OGG）
+              </div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="dl-embed-cover"
+                  :checked="dlConfig.embedCover"
+                  type="checkbox"
+                  @change="
+                    patchDownloadConfig({ embedCover: $event.target.checked })
+                  "
+                />
+                <label for="dl-embed-cover"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">自动内嵌歌词（USLT / LYRICS）</div>
+              <div class="description">
+                将标准时间轴歌词写入音频文件内部标签，本地音乐库与常见播放器可直接识别
+              </div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="dl-embed-lyric"
+                  :checked="dlConfig.embedLyric"
+                  type="checkbox"
+                  @change="
+                    patchDownloadConfig({ embedLyric: $event.target.checked })
+                  "
+                />
+                <label for="dl-embed-lyric"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">同时保存同名 .lrc 外挂歌词</div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="dl-save-lrc"
+                  :checked="dlConfig.saveLrcFile"
+                  type="checkbox"
+                  @change="
+                    patchDownloadConfig({ saveLrcFile: $event.target.checked })
+                  "
+                />
+                <label for="dl-save-lrc"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="item">
+            <div class="left">
+              <div class="title">歌词自动合并中文翻译</div>
+            </div>
+            <div class="right">
+              <div class="toggle">
+                <input
+                  id="dl-merge-trans"
+                  :checked="dlConfig.mergeTransLyric"
+                  type="checkbox"
+                  @change="
+                    patchDownloadConfig({
+                      mergeTransLyric: $event.target.checked,
+                    })
+                  "
+                />
+                <label for="dl-merge-trans"></label>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div v-if="isTauri">
           <h3>本地音乐文件夹</h3>
           <div class="item">
@@ -1359,6 +1754,21 @@ import {
 import { countDBSize, clearDB } from '@/utils/db';
 import { EQ_BANDS, EQ_PRESETS } from '@/utils/audioEngine';
 import { isAndroidEnv, requestAndroidAudioPermission } from '@/utils/mobile';
+import {
+  refreshLxState,
+  lxImportFile,
+  lxImportUrl,
+  lxSelectScript,
+  lxSetEnabled,
+  lxReloadActive,
+  lxDeleteScript,
+  lxClearLogs,
+  lxTestResolve,
+  refreshDownloadState,
+  updateDownloadConfig,
+  pickDownloadDir,
+  downloadOpenFolder,
+} from '@/utils/downloadClient';
 import pkg from '../../package.json';
 
 const electron =
@@ -1424,6 +1834,14 @@ export default {
       appFontPresets: APP_FONT_PRESETS,
       customFontMode: false,
       customFontInput: '',
+      showLxUrlBar: false,
+      lxUrlInput: '',
+      showLxLogsModal: false,
+      lxBusy: false,
+      lxTestSongId: '1901371647',
+      lxTestQuality: 'lossless',
+      lxTesting: false,
+      lxTestResult: '',
     };
   },
   computed: {
@@ -1434,7 +1852,85 @@ export default {
       'lastfm',
       'sleepTimer',
       'localMusic',
+      'lxSourceState',
+      'downloadState',
     ]),
+    lxConfig() {
+      return (
+        this.lxSourceState?.config || {
+          enabled: true,
+          activeScriptId: '',
+          scripts: [],
+        }
+      );
+    },
+    lxRuntime() {
+      return this.lxSourceState?.runtime || { status: 'idle', sources: {} };
+    },
+    lxScripts() {
+      return this.lxConfig.scripts || [];
+    },
+    lxLogs() {
+      return this.lxSourceState?.logs || [];
+    },
+    reversedLxLogs() {
+      return this.lxLogs.slice().reverse();
+    },
+    lxStatusClass() {
+      const st = this.lxRuntime.status;
+      if (!this.lxConfig.enabled) return 'idle';
+      if (st === 'ready') return 'ready';
+      if (st === 'loading') return 'loading';
+      if (st === 'error') return 'error';
+      return 'idle';
+    },
+    lxStatusText() {
+      if (!this.lxConfig.enabled) return '已停用';
+      const st = this.lxRuntime.status;
+      if (st === 'ready') {
+        const wy = this.lxRuntime.sources?.wy;
+        if (wy) {
+          return `运行中 · wy(${(wy.qualitys || []).join('/') || 'ok'})`;
+        }
+        return '已加载（无 wy 源）';
+      }
+      if (st === 'loading') return '初始化中…';
+      if (st === 'error') return '加载失败';
+      return '未加载脚本';
+    },
+    lxCapabilityChips() {
+      const sources = this.lxRuntime?.sources || {};
+      return Object.entries(sources).map(([key, cap]) => ({
+        key,
+        label: `${key.toUpperCase()} · ${(cap?.qualitys || []).join('/') || 'musicUrl'}`,
+      }));
+    },
+    dlConfig() {
+      return (
+        this.downloadState?.config || {
+          dir: '',
+          quality: 'lossless',
+          concurrency: 3,
+          folderMode: 'list',
+          fileNameFormat: 'artist-title',
+          embedCover: true,
+          embedLyric: true,
+          saveLrcFile: false,
+          mergeTransLyric: true,
+          autoScanLocal: false,
+        }
+      );
+    },
+    downloadSummary() {
+      return (
+        this.downloadState?.summary || {
+          active: 0,
+          completed: 0,
+          failed: 0,
+          total: 0,
+        }
+      );
+    },
     navTabs() {
       return [
         { id: 'general', label: '常规与外观' },
@@ -1445,7 +1941,7 @@ export default {
           id: 'integrations',
           label: this.isAndroid ? '第三方集成' : '快捷键与集成',
         },
-        { id: 'storage', label: '缓存与本地音乐' },
+        { id: 'storage', label: '下载、缓存与本地' },
       ];
     },
     isAndroid() {
@@ -2082,7 +2578,135 @@ export default {
           this.loadOsdState();
         }
         this.loadLocalMusicInfo();
+        refreshLxState().catch(() => {});
+        refreshDownloadState().catch(() => {});
       }
+    },
+    async onToggleLxEnabled(enabled) {
+      try {
+        await lxSetEnabled(enabled);
+        this.showToast(
+          enabled ? '已启用 LX 自定义音源兜底' : '已停用 LX 自定义音源'
+        );
+      } catch (err) {
+        this.showToast(`切换失败：${err}`);
+      }
+    },
+    async importLxFromFile() {
+      this.lxBusy = true;
+      try {
+        const res = await lxImportFile();
+        if (!res) return;
+        if (res.error) {
+          this.showToast(`脚本已导入但初始化失败：${res.error}`);
+        } else {
+          this.showToast(`已导入并启用：${res.imported?.name || 'LX 音源'}`);
+        }
+      } catch (err) {
+        this.showToast(`导入失败：${err}`);
+      } finally {
+        this.lxBusy = false;
+      }
+    },
+    async importLxFromUrl() {
+      if (!this.lxUrlInput) return;
+      this.lxBusy = true;
+      try {
+        const res = await lxImportUrl(this.lxUrlInput);
+        if (res?.error) {
+          this.showToast(`脚本已下载但初始化失败：${res.error}`);
+        } else {
+          this.lxUrlInput = '';
+          this.showLxUrlBar = false;
+          this.showToast(`已导入并启用：${res?.imported?.name || 'LX 音源'}`);
+        }
+      } catch (err) {
+        this.showToast(`在线导入失败：${err}`);
+      } finally {
+        this.lxBusy = false;
+      }
+    },
+    async selectLxScript(id) {
+      if (id === this.lxConfig.activeScriptId) return;
+      this.lxBusy = true;
+      try {
+        await lxSelectScript(id);
+        this.showToast('已切换激活的 LX 自定义音源');
+      } catch (err) {
+        this.showToast(`切换脚本失败：${err}`);
+      } finally {
+        this.lxBusy = false;
+      }
+    },
+    async reloadLxScript() {
+      this.lxBusy = true;
+      try {
+        await lxReloadActive();
+        this.showToast('已重载 LX 自定义音源沙箱');
+      } catch (err) {
+        this.showToast(`重载失败：${err}`);
+      } finally {
+        this.lxBusy = false;
+      }
+    },
+    async deleteLxScript(id) {
+      try {
+        await lxDeleteScript(id);
+        this.showToast('已删除自定义音源脚本');
+      } catch (err) {
+        this.showToast(`删除失败：${err}`);
+      }
+    },
+    async clearLxLogs() {
+      await lxClearLogs().catch(() => {});
+    },
+    openLxUpdateUrl() {
+      const url = this.lxRuntime?.updateAlert?.updateUrl;
+      if (url) window.open(url);
+    },
+    async runLxTest() {
+      if (!this.lxTestSongId) return;
+      this.lxTesting = true;
+      this.lxTestResult = '';
+      try {
+        const res = await lxTestResolve(this.lxTestSongId, this.lxTestQuality);
+        if (res?.url) {
+          this.lxTestResult = `✓ 解析成功 [${res.quality} / ${(res.ext || '').toUpperCase()}] ${res.url}`;
+        } else {
+          this.lxTestResult = '未返回可用播放链接';
+        }
+      } catch (err) {
+        this.lxTestResult = `✕ 解析失败：${err}`;
+      } finally {
+        this.lxTesting = false;
+      }
+    },
+    openDownloadDrawer() {
+      this.$store.commit('setShowDownloadDrawer', true);
+    },
+    async patchDownloadConfig(patch) {
+      const next = { ...this.dlConfig, ...patch };
+      try {
+        await updateDownloadConfig(next);
+      } catch (err) {
+        this.showToast(`保存下载设置失败：${err}`);
+      }
+    },
+    async chooseDownloadDir() {
+      try {
+        const picked = await pickDownloadDir();
+        if (picked) {
+          await this.patchDownloadConfig({ dir: picked });
+          this.showToast(`下载目录已设为 ${picked}`);
+        }
+      } catch (err) {
+        this.showToast(`选择目录失败：${err}`);
+      }
+    },
+    openDownloadRoot() {
+      downloadOpenFolder(null).catch(err => {
+        this.showToast(String(err));
+      });
     },
     requestAudioPermission() {
       requestAndroidAudioPermission();
@@ -2144,6 +2768,21 @@ export default {
     formatEqDb(v) {
       const n = Number(v) || 0;
       return n > 0 ? `+${n}` : `${n}`;
+    },
+    formatLxVersion(ver) {
+      const cleaned = String(ver || '1.0.0')
+        .trim()
+        .replace(/^[vV]+/, '');
+      return `v${cleaned || '1.0.0'}`;
+    },
+    formatLogTime(ts) {
+      const n = Number(ts);
+      if (!Number.isFinite(n) || n <= 0) return '';
+      const d = new Date(n < 1e12 ? n * 1000 : n);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      return `${hh}:${mm}:${ss}`;
     },
     applyEqPreset(key) {
       const preset = EQ_PRESETS[key];
@@ -2874,6 +3513,314 @@ input.text-input {
   &:focus {
     outline: none;
   }
+}
+
+.section-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  h3 {
+    margin-bottom: 0;
+  }
+}
+
+.lx-source-section {
+  color: var(--color-text);
+  .osd-btn-group {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    button {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+  }
+}
+
+.lx-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--color-secondary-bg);
+  color: var(--color-text);
+  opacity: 0.78;
+  &.ready {
+    opacity: 1;
+    background: rgba(16, 185, 129, 0.16);
+    color: #10b981;
+  }
+  &.loading {
+    opacity: 1;
+    background: rgba(51, 94, 234, 0.16);
+    color: var(--color-primary);
+  }
+  &.error {
+    opacity: 1;
+    background: rgba(239, 68, 68, 0.16);
+    color: #ef4444;
+  }
+}
+
+.lx-inline-bar {
+  display: flex;
+  gap: 10px;
+  margin: 8px 0 14px;
+  .lx-url-input {
+    flex: 1;
+    min-width: 0;
+    margin-right: 0;
+  }
+}
+
+.lx-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(51, 94, 234, 0.12);
+  color: var(--color-text);
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+
+.lx-error-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  font-size: 12px;
+  margin-bottom: 12px;
+  word-break: break-word;
+}
+
+.lx-script-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.lx-script-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--color-secondary-bg);
+  color: var(--color-text);
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  transition:
+    border-color 0.16s,
+    background 0.16s;
+  .script-radio {
+    flex-shrink: 0;
+    .radio-dot {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid rgba(128, 128, 128, 0.45);
+      &::after {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--color-primary);
+        opacity: 0;
+        transform: scale(0.4);
+        transition: 0.15s;
+      }
+    }
+  }
+  &.active {
+    border-color: var(--color-primary);
+    background: var(--color-primary-bg-for-transparent);
+    .script-radio .radio-dot {
+      border-color: var(--color-primary);
+      &::after {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+  }
+  .script-main {
+    flex: 1;
+    min-width: 0;
+  }
+  .script-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    .script-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--color-text);
+    }
+    .script-ver {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--color-body-bg);
+      color: var(--color-text);
+      opacity: 0.85;
+    }
+    .script-author {
+      font-size: 12px;
+      color: var(--color-text);
+      opacity: 0.65;
+    }
+  }
+  .script-desc {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--color-text);
+    opacity: 0.72;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .script-caps {
+    margin-top: 7px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    .cap-chip {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--color-body-bg);
+      color: var(--color-text);
+      opacity: 0.85;
+      &.wy {
+        opacity: 1;
+        background: rgba(139, 92, 246, 0.2);
+        color: #a78bfa;
+      }
+    }
+  }
+}
+
+.lx-empty-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--color-secondary-bg);
+  color: var(--color-text);
+  font-size: 12px;
+  opacity: 0.72;
+  margin-bottom: 14px;
+}
+
+.lx-test-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 10px;
+  color: var(--color-text);
+  .test-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-text);
+    opacity: 0.82;
+  }
+  .lx-test-id {
+    width: 170px;
+    margin-right: 0;
+  }
+  .lx-test-select {
+    min-width: 100px;
+  }
+}
+
+.lx-test-output {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--color-secondary-bg);
+  color: var(--color-text);
+  word-break: break-all;
+  margin-bottom: 14px;
+}
+
+.lx-logs-panel {
+  border-radius: 11px;
+  background: var(--color-secondary-bg);
+  color: var(--color-text);
+  padding: 10px 12px;
+  margin-bottom: 18px;
+  .logs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    .logs-actions {
+      display: flex;
+      gap: 6px;
+    }
+  }
+  .logs-empty {
+    font-size: 12px;
+    opacity: 0.6;
+    padding: 8px 0;
+  }
+  .logs-scroll {
+    max-height: 180px;
+    overflow-y: auto;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .log-line {
+    display: flex;
+    gap: 6px;
+    word-break: break-word;
+    &.lv-error {
+      color: #ef4444;
+    }
+    &.lv-warn {
+      color: #f59e0b;
+    }
+    .log-ts {
+      flex-shrink: 0;
+      opacity: 0.5;
+      font-variant-numeric: tabular-nums;
+    }
+    .log-lv {
+      flex-shrink: 0;
+      font-weight: 700;
+    }
+  }
+}
+
+.open-queue-btn {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(51, 94, 234, 0.14);
+  color: var(--color-primary);
+  white-space: nowrap;
+}
+
+.mono-path {
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
 }
 
 .footer {

@@ -383,7 +383,11 @@ html[data-mobile='true'] {
       .sleep-actions,
       .bg-picker-row {
         flex-wrap: wrap !important;
+        justify-content: flex-start !important;
         gap: 8px !important;
+        button {
+          background: var(--m-surface-muted) !important;
+        }
       }
 
       .eq-panel {
@@ -396,6 +400,27 @@ html[data-mobile='true'] {
 
       .eq-sliders {
         min-width: 310px;
+      }
+
+      .section-title-row {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+        margin-bottom: 10px !important;
+      }
+
+      .lx-inline-bar,
+      .lx-test-bar {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        .lx-test-id,
+        .lx-test-select {
+          width: 100% !important;
+        }
+      }
+
+      .lx-script-card {
+        flex-wrap: wrap !important;
+        align-items: flex-start !important;
       }
     }
   }

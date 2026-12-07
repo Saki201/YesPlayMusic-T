@@ -2,6 +2,18 @@ import Cookies from 'js-cookie';
 import { logout } from '@/api/auth';
 import store from '@/store';
 
+function syncRustDownloadCookie(cookie) {
+  if (
+    process.env.IS_TAURI === true &&
+    typeof window !== 'undefined' &&
+    typeof window.__TAURI__?.core?.invoke === 'function'
+  ) {
+    window.__TAURI__.core
+      .invoke('download_set_session_cookie', { cookie: String(cookie || '') })
+      .catch(() => {});
+  }
+}
+
 export function setCookies(string) {
   const cookies = string.split(';;');
   cookies.map(cookie => {
@@ -9,6 +21,12 @@ export function setCookies(string) {
     const cookieKeyValue = cookie.split(';')[0].split('=');
     localStorage.setItem(`cookie-${cookieKeyValue[0]}`, cookieKeyValue[1]);
   });
+  const pairs = [];
+  for (const key of ['MUSIC_U', '__csrf', 'NMTID', 'JSESSIONID-WYYY']) {
+    const val = getCookie(key);
+    if (val) pairs.push(`${key}=${val}`);
+  }
+  syncRustDownloadCookie(pairs.join('; '));
 }
 
 export function getCookie(key) {
@@ -47,6 +65,9 @@ export function doLogout() {
   logout();
   removeCookie('MUSIC_U');
   removeCookie('__csrf');
+  removeCookie('NMTID');
+  removeCookie('JSESSIONID-WYYY');
+  syncRustDownloadCookie('');
   // 更新状态仓库中的用户信息
   store.commit('updateData', { key: 'user', value: {} });
   // 更新状态仓库中的登录状态

@@ -119,6 +119,15 @@
         <span class="pl-list-meta">{{ displayedTracks.length }} 首曲目</span>
         <div class="pl-list-tools">
           <button
+            v-if="displayedTracks.length"
+            class="pl-tool-btn text-tool"
+            :class="{ active: selectionMode }"
+            aria-label="多选歌曲"
+            @click="toggleSelectionMode"
+          >
+            <span>{{ selectionMode ? '完成' : '多选' }}</span>
+          </button>
+          <button
             class="pl-tool-btn"
             :class="{ active: showFilterBar }"
             aria-label="歌单内筛选"
@@ -168,9 +177,33 @@
           v-for="track in displayedTracks"
           :key="track.id"
           class="track-row"
-          :class="{ playing: isPlayingTrack(track.id) }"
-          @click="playTrack(track.id)"
+          :class="{
+            playing: isPlayingTrack(track.id),
+            selecting: selectionMode,
+            selected: selectionMode && isTrackSelected(track),
+          }"
+          @click="onRowClick(track)"
         >
+          <span
+            v-if="selectionMode"
+            class="m-check"
+            :class="{
+              checked: isTrackSelected(track),
+              disabled: !isTrackSelectable(track),
+            }"
+          >
+            <svg
+              v-if="isTrackSelected(track)"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M3.5 8.2 6.6 11.3 12.5 5" />
+            </svg>
+          </span>
           <div class="row-cover">
             <img :src="trackCoverOf(track)" loading="lazy" alt="" />
             <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
@@ -192,6 +225,7 @@
             <div class="row-sub">{{ artistAlbumOf(track) }}</div>
           </div>
           <button
+            v-if="!selectionMode"
             class="row-more-btn"
             aria-label="歌曲操作"
             @click.stop="openTrackSheet(track)"
@@ -322,6 +356,13 @@
                 <span>收藏到歌单</span>
               </button>
               <button
+                v-if="isTauri"
+                class="action-item"
+                @click="downloadSingleTrack(activeTrackMenu)"
+              >
+                <span>加入下载队列（按本歌单分目录）</span>
+              </button>
+              <button
                 v-if="activeTrackMenu.ar?.[0]?.id"
                 class="action-item"
                 @click="goArtistFromSheet(activeTrackMenu.ar[0].id)"
@@ -340,20 +381,49 @@
         </div>
       </transition>
     </teleport>
+
+    <MultiSelectBar
+      :show="selectionMode"
+      :selected-count="selectedTrackObjects.length"
+      :total-count="downloadableDisplayedTracks.length"
+      :all-selected="allDisplayedSelected"
+      :can-download="isTauri"
+      :can-add-to-playlist="true"
+      :can-remove-from-playlist="canRemoveFromCurrentPlaylist"
+      :removing="removingSelected"
+      @select-all="selectAllDisplayed"
+      @clear="clearSelection"
+      @add-to-playlist="addSelectedToPlaylist"
+      @remove-from-playlist="removeSelectedFromPlaylist"
+      @download="downloadSelectedTracks"
+      @cancel="exitSelectionMode"
+    />
   </div>
 </template>
 
 <script>
 import { mapState, mapMutations, mapActions } from 'vuex';
-import { getPlaylistDetail, subscribePlaylist } from '@/api/playlist';
+import {
+  addOrRemoveTrackFromPlaylist,
+  getPlaylistDetail,
+  subscribePlaylist,
+} from '@/api/playlist';
 import { getTrackDetail } from '@/api/track';
 import { getTrackSubTitle } from '@/utils/common';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { mobileState, setMobileHeader, triggerHaptic } from '@/utils/mobile';
 import locale from '@/locale';
+import MultiSelectBar from '@/components/MultiSelectBar.vue';
+import {
+  enqueueDownloadBatch,
+  isDownloadableTrack,
+  openAddTracksToPlaylistModal,
+  openBatchDownloadModal,
+} from '@/utils/downloadClient';
 
 export default {
   name: 'MobilePlaylist',
+  components: { MultiSelectBar },
   data() {
     return {
       loading: true,
@@ -367,10 +437,16 @@ export default {
       showSortSheet: false,
       activeTrackMenu: null,
       loadSeq: 0,
+      selectionMode: false,
+      selectedTrackIds: [],
+      removingSelected: false,
     };
   },
   computed: {
     ...mapState(['player', 'data', 'liked', 'settings']),
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
     isLikedRoute() {
       return this.$route.name === 'likedSongs';
     },
@@ -415,6 +491,15 @@ export default {
       const uid = this.data?.user?.userId;
       if (uid && this.playlist?.creator?.userId === uid) return false;
       return Boolean(this.playlist?.id);
+    },
+    canRemoveFromCurrentPlaylist() {
+      const uid = this.data?.user?.userId;
+      return (
+        isAccountLoggedIn() &&
+        Boolean(uid) &&
+        Boolean(this.playlist?.id) &&
+        this.playlist?.creator?.userId === uid
+      );
     },
     sortOptions() {
       return [
@@ -467,6 +552,24 @@ export default {
         .map(s => s.trim())
         .filter(Boolean);
     },
+    selectedIdSet() {
+      return new Set((this.selectedTrackIds || []).map(String));
+    },
+    downloadableDisplayedTracks() {
+      return this.displayedTracks.filter(isDownloadableTrack);
+    },
+    selectedTrackObjects() {
+      if (!this.selectedIdSet.size) return [];
+      return this.tracks.filter(
+        t => isDownloadableTrack(t) && this.selectedIdSet.has(String(t.id))
+      );
+    },
+    allDisplayedSelected() {
+      if (!this.downloadableDisplayedTracks.length) return false;
+      return this.downloadableDisplayedTracks.every(t =>
+        this.selectedIdSet.has(String(t.id))
+      );
+    },
   },
   watch: {
     resolvedId: {
@@ -485,6 +588,7 @@ export default {
     });
   },
   beforeUnmount() {
+    this.exitSelectionMode();
     this.clearOverlayRegistration();
     setMobileHeader({
       immersive: false,
@@ -500,7 +604,8 @@ export default {
       if (
         mobileState.closeTopOverlay === this.closeDescSheet ||
         mobileState.closeTopOverlay === this.closeSortSheet ||
-        mobileState.closeTopOverlay === this.closeTrackSheet
+        mobileState.closeTopOverlay === this.closeTrackSheet ||
+        mobileState.closeTopOverlay === this.exitSelectionMode
       ) {
         mobileState.closeTopOverlay = null;
       }
@@ -508,6 +613,7 @@ export default {
     loadPlaylist(id) {
       const seq = ++this.loadSeq;
       this.loading = true;
+      this.exitSelectionMode();
       this.showFilterBar = false;
       this.filterQuery = '';
       this.sortMode = 'default';
@@ -695,6 +801,162 @@ export default {
       this.showToast('已添加到下一首播放');
       this.closeTrackSheet();
     },
+    isTrackSelectable(track) {
+      return isDownloadableTrack(track);
+    },
+    isTrackSelected(track) {
+      return Boolean(
+        track?.id != null && this.selectedIdSet.has(String(track.id))
+      );
+    },
+    toggleSelectionMode() {
+      triggerHaptic('light');
+      if (this.selectionMode) {
+        this.exitSelectionMode();
+      } else {
+        this.selectionMode = true;
+        mobileState.closeTopOverlay = this.exitSelectionMode;
+      }
+    },
+    exitSelectionMode() {
+      const wasActive = this.selectionMode;
+      this.selectionMode = false;
+      this.selectedTrackIds = [];
+      if (mobileState.closeTopOverlay === this.exitSelectionMode) {
+        mobileState.closeTopOverlay = null;
+      }
+      return wasActive;
+    },
+    onRowClick(track) {
+      if (!this.selectionMode) {
+        this.playTrack(track.id);
+        return;
+      }
+      if (!this.isTrackSelectable(track)) {
+        this.showToast('本地曲目不支持此批量操作');
+        return;
+      }
+      triggerHaptic('light');
+      const key = String(track.id);
+      const next = new Set(this.selectedIdSet);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      this.selectedTrackIds = Array.from(next);
+    },
+    selectAllDisplayed() {
+      triggerHaptic('light');
+      const next = new Set(this.selectedIdSet);
+      for (const t of this.downloadableDisplayedTracks) {
+        next.add(String(t.id));
+      }
+      this.selectedTrackIds = Array.from(next);
+    },
+    clearSelection() {
+      triggerHaptic('light');
+      this.selectedTrackIds = [];
+    },
+    addSelectedToPlaylist() {
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      triggerHaptic('light');
+      openAddTracksToPlaylistModal(
+        this.selectedTrackObjects.map(t => t.id),
+        { onSuccess: () => this.exitSelectionMode() }
+      );
+    },
+    async removeSelectedFromPlaylist() {
+      if (this.removingSelected) return;
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!this.canRemoveFromCurrentPlaylist) {
+        this.showToast('只能从自己创建的歌单移除歌曲');
+        return;
+      }
+      const targets = this.selectedTrackObjects;
+      if (!targets.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      if (!confirm(`确定要从当前歌单移除已选的 ${targets.length} 首歌曲？`)) {
+        return;
+      }
+      const ids = targets.map(t => String(t.id));
+      const idSet = new Set(ids);
+      this.removingSelected = true;
+      try {
+        const res = await addOrRemoveTrackFromPlaylist({
+          op: 'del',
+          pid: this.playlist.id,
+          tracks: ids.join(','),
+        });
+        const code = res?.body?.code ?? res?.code;
+        if (code !== 200) {
+          this.showToast(
+            res?.body?.message || res?.message || '移出当前歌单失败'
+          );
+          return;
+        }
+        this.tracks = this.tracks.filter(t => !idSet.has(String(t.id)));
+        if (Array.isArray(this.playlist.trackIds)) {
+          this.playlist.trackIds = this.playlist.trackIds.filter(
+            x => !idSet.has(String(x.id))
+          );
+        }
+        if (typeof this.playlist.trackCount === 'number') {
+          this.playlist.trackCount = Math.max(
+            0,
+            this.playlist.trackCount - ids.length
+          );
+        }
+        this.$store.dispatch('fetchLikedPlaylist');
+        if (this.playlist.id === this.data?.likedSongPlaylistID) {
+          this.$store.dispatch('fetchLikedSongs');
+        }
+        triggerHaptic('medium');
+        this.showToast(`已从当前歌单移除 ${ids.length} 首歌曲`);
+        this.exitSelectionMode();
+      } catch (err) {
+        this.showToast(
+          err?.response?.data?.message || err?.message || '移出当前歌单失败'
+        );
+      } finally {
+        this.removingSelected = false;
+      }
+    },
+    downloadSelectedTracks() {
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      triggerHaptic('medium');
+      openBatchDownloadModal(
+        this.selectedTrackObjects,
+        this.displayTitle || '歌单下载',
+        { onSuccess: () => this.exitSelectionMode() }
+      );
+    },
+    async downloadSingleTrack(track) {
+      triggerHaptic('light');
+      this.closeTrackSheet();
+      const res = await enqueueDownloadBatch({
+        tracks: [track],
+        listName: this.displayTitle || '歌单下载',
+      }).catch(err => {
+        this.showToast(`加入下载队列失败：${err}`);
+        return null;
+      });
+      if (res?.added > 0) this.showToast(`已加入下载队列：${track.name}`);
+      else if (res?.skipped > 0)
+        this.showToast(`已在下载队列中：${track.name}`);
+    },
     toggleLikeTrack(track) {
       this.likeATrack(track.id);
       this.closeTrackSheet();
@@ -705,17 +967,7 @@ export default {
         this.showToast(locale.t('toast.needToLogin'));
         return;
       }
-      this.$store.dispatch('fetchLikedPlaylist');
-      this.updateModal({
-        modalName: 'addTrackToPlaylistModal',
-        key: 'show',
-        value: true,
-      });
-      this.updateModal({
-        modalName: 'addTrackToPlaylistModal',
-        key: 'selectedTrackID',
-        value: track.id,
-      });
+      openAddTracksToPlaylistModal([track.id]);
     },
     goArtistFromSheet(id) {
       this.closeTrackSheet();
@@ -1025,6 +1277,44 @@ export default {
   gap: 12px;
   padding: 8px 2px;
   border-radius: 10px;
+
+  &.selecting {
+    padding-left: 6px;
+    padding-right: 8px;
+  }
+
+  &.selected {
+    background: var(--m-accent-soft);
+  }
+
+  .m-check {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.6px solid var(--m-ink-secondary);
+    opacity: 0.65;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #fff;
+    transition:
+      background 0.14s ease,
+      border-color 0.14s ease,
+      opacity 0.14s ease;
+    svg {
+      width: 12px;
+      height: 12px;
+    }
+    &.checked {
+      opacity: 1;
+      border-color: var(--m-accent);
+      background: var(--m-accent);
+    }
+    &.disabled {
+      opacity: 0.22;
+    }
+  }
 
   &::after {
     content: '';

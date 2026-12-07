@@ -7,6 +7,25 @@
     @mouseover="hover = true"
     @mouseleave="hover = false"
   >
+    <div v-if="selectionMode" class="select-col">
+      <span
+        class="select-box"
+        :class="{ checked: selected, disabled: !selectable }"
+        :title="selectable ? '' : '本地曲目无需下载'"
+      >
+        <svg
+          v-if="selected"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M3.5 8.2 6.6 11.3 12.5 5" />
+        </svg>
+      </span>
+    </div>
     <div v-if="!isAlbum" class="cover-box" @click="goToAlbum($event)">
       <img
         :src="imgUrl"
@@ -126,6 +145,18 @@ export default {
       type: Boolean,
       default: true,
     },
+    selectionMode: {
+      type: Boolean,
+      default: false,
+    },
+    selected: {
+      type: Boolean,
+      default: false,
+    },
+    selectable: {
+      type: Boolean,
+      default: true,
+    },
   },
 
   data() {
@@ -220,6 +251,10 @@ export default {
       if (this.isLoading && !this.isPlaying && this.highlightPlayingTrack)
         trackClass.push('loading');
       if (this.focus) trackClass.push('focus');
+      if (this.selectionMode) trackClass.push('selecting');
+      if (this.selectionMode && this.selected) trackClass.push('selected');
+      if (this.selectionMode && !this.selectable)
+        trackClass.push('unselectable');
       return trackClass;
     },
     isMenuOpened() {
@@ -260,11 +295,13 @@ export default {
       }
     },
     goToAlbum(e) {
+      if (this.selectionMode || e?.ctrlKey || e?.metaKey) return;
       if (!this.track?.al?.id) return;
       e?.stopPropagation?.();
       this.$router.push({ path: '/album/' + this.track.al.id });
     },
     playTrack() {
+      if (this.selectionMode) return;
       this.$parent.playThisList(this.track.id);
     },
     likeThisSong() {
@@ -470,6 +507,65 @@ button {
 
 .track.focus {
   background: var(--color-track-hover-bg, var(--color-secondary-bg));
+}
+
+.select-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 12px 0 4px;
+  flex-shrink: 0;
+}
+
+.select-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid rgba(128, 128, 128, 0.48);
+  background: var(--color-solid-bg, #ffffff);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.12s ease;
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+  &.checked {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+  }
+  &.disabled {
+    opacity: 0.28;
+    cursor: not-allowed;
+  }
+}
+
+.track.selecting {
+  cursor: pointer;
+  a,
+  .actions {
+    pointer-events: none;
+  }
+  .actions {
+    opacity: 0.3;
+  }
+  &.unselectable {
+    cursor: not-allowed;
+  }
+}
+
+.track.selected {
+  background: var(--color-track-playing-bg, rgba(51, 94, 234, 0.11));
+  box-shadow: inset 0 0 0 1px
+    var(--color-track-playing-border, rgba(51, 94, 234, 0.24));
+  &.focus {
+    background: var(--color-track-playing-hover-bg, rgba(51, 94, 234, 0.16));
+  }
 }
 
 .track.playlist {

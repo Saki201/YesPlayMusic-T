@@ -60,6 +60,14 @@
           >
           </ButtonTwoTone>
           <ButtonTwoTone
+            v-if="tracks.length"
+            icon-class="list"
+            :color="selectionMode ? 'blue' : 'grey'"
+            @click="toggleSelectionMode"
+          >
+            {{ selectionMode ? '退出多选' : '多选' }}
+          </ButtonTwoTone>
+          <ButtonTwoTone
             icon-class="more"
             :icon-button="true"
             :horizontal-padding="0"
@@ -77,7 +85,13 @@
           :id="album.id"
           :tracks="item.tracks"
           :type="'album'"
+          :list-name="album.name || ''"
           :album-object="album"
+          :selection-mode="selectionMode"
+          :selected-ids="selectedTrackIds"
+          :allow-quick-select="true"
+          @update:selected-ids="selectedTrackIds = $event"
+          @enter-selection="selectionMode = true"
         />
       </div>
     </div>
@@ -86,9 +100,29 @@
         :id="album.id"
         :tracks="tracks"
         :type="'album'"
+        :list-name="album.name || ''"
         :album-object="album"
+        :selection-mode="selectionMode"
+        :selected-ids="selectedTrackIds"
+        :allow-quick-select="true"
+        @update:selected-ids="selectedTrackIds = $event"
+        @enter-selection="selectionMode = true"
       />
     </div>
+    <MultiSelectBar
+      :show="selectionMode"
+      :selected-count="selectedTrackObjects.length"
+      :total-count="downloadableTracks.length"
+      :all-selected="allTracksSelected"
+      :can-download="isTauri"
+      :can-add-to-playlist="true"
+      :can-remove-from-playlist="false"
+      @select-all="selectAllTracks"
+      @clear="clearSelection"
+      @add-to-playlist="addSelectedToPlaylist"
+      @download="downloadSelectedTracks"
+      @cancel="exitSelectionMode"
+    />
     <div class="extra-info">
       <div class="album-time"></div>
       <div class="release-date">
@@ -155,6 +189,12 @@ import { groupBy, toPairs, sortBy } from 'lodash';
 import ExplicitSymbol from '@/components/ExplicitSymbol.vue';
 import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
+import MultiSelectBar from '@/components/MultiSelectBar.vue';
+import {
+  isDownloadableTrack,
+  openAddTracksToPlaylistModal,
+  openBatchDownloadModal,
+} from '@/utils/downloadClient';
 import TrackList from '@/components/TrackList.vue';
 import CoverRow from '@/components/CoverRow.vue';
 import Cover from '@/components/Cover.vue';
@@ -170,8 +210,10 @@ export default {
     CoverRow,
     Modal,
     ContextMenu,
+    MultiSelectBar,
   },
   beforeRouteUpdate(to, from, next) {
+    this.exitSelectionMode();
     this.show = false;
     this.loadData(to.params.id);
     next();
@@ -192,10 +234,15 @@ export default {
       dynamicDetail: {},
       subtitle: '',
       title: '',
+      selectionMode: false,
+      selectedTrackIds: [],
     };
   },
   computed: {
     ...mapState(['player', 'data']),
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
     albumTime() {
       let time = 0;
       this.tracks.map(t => (time = time + t.dt));
@@ -226,6 +273,25 @@ export default {
         tracks: items[1],
       }));
     },
+    downloadableTracks() {
+      return (this.tracks || []).filter(isDownloadableTrack);
+    },
+    selectedTrackObjects() {
+      const set = new Set((this.selectedTrackIds || []).map(String));
+      if (!set.size) return [];
+      return this.downloadableTracks.filter(t => set.has(String(t.id)));
+    },
+    allTracksSelected() {
+      if (!this.downloadableTracks.length) return false;
+      const set = new Set((this.selectedTrackIds || []).map(String));
+      return this.downloadableTracks.every(t => set.has(String(t.id)));
+    },
+  },
+  beforeUnmount() {
+    this.exitSelectionMode();
+  },
+  deactivated() {
+    this.exitSelectionMode();
   },
   created() {
     this.loadData(this.$route.params.id);
@@ -307,6 +373,47 @@ export default {
     },
     openMenu(e) {
       this.$refs.albumMenu.openMenu(e);
+    },
+    toggleSelectionMode() {
+      if (this.selectionMode) this.exitSelectionMode();
+      else this.selectionMode = true;
+    },
+    exitSelectionMode() {
+      this.selectionMode = false;
+      this.selectedTrackIds = [];
+    },
+    selectAllTracks() {
+      this.selectedTrackIds = this.downloadableTracks.map(t => String(t.id));
+    },
+    clearSelection() {
+      this.selectedTrackIds = [];
+    },
+    addSelectedToPlaylist() {
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      openAddTracksToPlaylistModal(
+        this.selectedTrackObjects.map(t => t.id),
+        { onSuccess: () => this.exitSelectionMode() }
+      );
+    },
+    downloadSelectedTracks() {
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      openBatchDownloadModal(
+        this.selectedTrackObjects,
+        this.album?.name || '专辑下载',
+        {
+          onSuccess: () => this.exitSelectionMode(),
+        }
+      );
     },
     copyUrl(id) {
       let showToast = this.showToast;

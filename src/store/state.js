@@ -13,8 +13,55 @@ updateApp();
 export default {
   showLyrics: false,
   showQueueDrawer: false,
+  showDownloadDrawer: false,
   enableScrolling: true,
   title: 'YesPlayMusic-T',
+  downloadState: {
+    config: {
+      dir: '',
+      quality: 'lossless',
+      concurrency: 3,
+      folderMode: 'list',
+      fileNameFormat: 'artist-title',
+      embedCover: true,
+      embedLyric: true,
+      saveLrcFile: false,
+      mergeTransLyric: true,
+      autoScanLocal: false,
+    },
+    effectiveDir: '',
+    tasks: [],
+    summary: {
+      active: 0,
+      completed: 0,
+      failed: 0,
+      total: 0,
+      totalSpeed: 0,
+    },
+  },
+  lxSourceState: {
+    config: {
+      enabled: true,
+      activeScriptId: '',
+      scripts: [],
+    },
+    runtime: {
+      status: 'idle',
+      scriptId: '',
+      scriptName: '',
+      scriptVersion: '',
+      error: '',
+      sources: {},
+      updateAlert: null,
+      generation: 0,
+    },
+    logs: [],
+  },
+  batchDownloadModal: {
+    show: false,
+    listName: '',
+    tracks: [],
+  },
   sleepTimer: {
     mode: 'off', // off | countdown | afterTrack
     action: 'pause', // pause | exit
@@ -52,6 +99,7 @@ export default {
     addTrackToPlaylistModal: {
       show: false,
       selectedTrackID: 0,
+      selectedTrackIDs: [],
     },
     newPlaylistModal: {
       show: false,

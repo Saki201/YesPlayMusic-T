@@ -55,9 +55,9 @@
       <div
         v-if="isTauri && !rightClickedTrack._local && type !== 'cloudDisk'"
         class="item"
-        @click="exportTrackToLocal"
+        @click="enqueueTrackToDownload"
       >
-        导出单曲到本地（含封面与歌词）
+        加入多线程下载队列
       </div>
       <div
         v-if="extraContextMenuItem.includes('removeTrackFromCloudDisk')"
@@ -97,7 +97,10 @@
             :track-prop="item.track"
             :track-no="item.realIndex + 1"
             :highlight-playing-track="highlightPlayingTrack"
-            @click="onTrackClick($event, item.track.id || item.track.songId)"
+            :selection-mode="selectionMode"
+            :selected="selectionMode && isTrackSelected(item.track)"
+            :selectable="isTrackSelectable(item.track)"
+            @click="onTrackClick($event, item.track, item.realIndex)"
             @click.right="openMenu($event, item.track, item.realIndex)"
           />
         </div>
@@ -121,8 +124,6 @@
 import { mapActions, mapMutations, mapState } from 'vuex';
 import { addOrRemoveTrackFromPlaylist } from '@/api/playlist';
 import { cloudDiskTrackDelete } from '@/api/user';
-import { getLyric, getMP3 } from '@/api/track';
-import { getTrackSource } from '@/utils/db';
 import { isAccountLoggedIn } from '@/utils/auth';
 
 const VIRTUAL_THRESHOLD = 120;
@@ -130,19 +131,13 @@ const VIRTUAL_ROW_HEIGHT = 64;
 const VIRTUAL_OVERSCAN = 28;
 const VIRTUAL_RECOMPUTE_MARGIN = 10;
 
-function arrayBufferToBase64(buf) {
-  const bytes = new Uint8Array(buf);
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
 import TrackListItem from '@/components/TrackListItem.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import locale from '@/locale';
+import {
+  enqueueDownloadBatch,
+  isDownloadableTrack,
+} from '@/utils/downloadClient';
 
 export default {
   name: 'TrackList',
@@ -205,8 +200,24 @@ export default {
       type: Boolean,
       default: false,
     },
+    listName: {
+      type: String,
+      default: '',
+    },
+    selectionMode: {
+      type: Boolean,
+      default: false,
+    },
+    selectedIds: {
+      type: Array,
+      default: () => [],
+    },
+    allowQuickSelect: {
+      type: Boolean,
+      default: false,
+    },
   },
-  emits: ['reorder'],
+  emits: ['reorder', 'update:selectedIds', 'enter-selection'],
   data() {
     return {
       rightClickedTrack: {
@@ -238,6 +249,7 @@ export default {
       dragAutoScrollRaf: 0,
       dragPointerY: 0,
       suppressClickUntil: 0,
+      lastSelectedIndex: -1,
     };
   },
   computed: {
@@ -247,6 +259,9 @@ export default {
     },
     likedSongSet() {
       return new Set(this.liked?.songs || []);
+    },
+    selectedIdSet() {
+      return new Set((this.selectedIds || []).map(id => String(id)));
     },
     // 过滤接口返回的 null/undefined 占位，避免 TrackListItem 渲染崩溃
     validTracks() {
@@ -306,7 +321,11 @@ export default {
     },
   },
   watch: {
+    selectionMode(val) {
+      if (!val) this.lastSelectedIndex = -1;
+    },
     validTracks() {
+      this.lastSelectedIndex = -1;
       if (this.useVirtualScroll) {
         this.$nextTick(() => {
           this.measureRootOffset();
@@ -438,13 +457,68 @@ export default {
       };
       this.rightClickedTrackIndex = -1;
     },
-    onTrackClick(event, trackID) {
+    isTrackSelectable(track) {
+      return isDownloadableTrack(track);
+    },
+    isTrackSelected(track) {
+      if (!track || track.id == null) return false;
+      return this.selectedIdSet.has(String(track.id));
+    },
+    toggleTrackSelection(track, realIndex, event) {
+      if (!this.isTrackSelectable(track)) {
+        this.showToast('本地曲目无需下载');
+        return;
+      }
+      const key = String(track.id);
+      const nextSet = new Set(this.selectedIdSet);
+      const willSelect = !nextSet.has(key);
+
+      if (
+        event?.shiftKey &&
+        this.lastSelectedIndex >= 0 &&
+        this.lastSelectedIndex < this.validTracks.length
+      ) {
+        const start = Math.min(this.lastSelectedIndex, realIndex);
+        const end = Math.max(this.lastSelectedIndex, realIndex);
+        for (let i = start; i <= end; i++) {
+          const t = this.validTracks[i];
+          if (!this.isTrackSelectable(t)) continue;
+          const tk = String(t.id);
+          if (willSelect) nextSet.add(tk);
+          else nextSet.delete(tk);
+        }
+      } else if (willSelect) {
+        nextSet.add(key);
+      } else {
+        nextSet.delete(key);
+      }
+
+      this.lastSelectedIndex = realIndex;
+      this.$emit('update:selectedIds', Array.from(nextSet));
+    },
+    onTrackClick(event, track, realIndex) {
       if (Date.now() < this.suppressClickUntil) return;
+      if (
+        !this.selectionMode &&
+        this.allowQuickSelect &&
+        (event?.ctrlKey || event?.metaKey)
+      ) {
+        if (!this.isTrackSelectable(track)) return;
+        this.$emit('enter-selection');
+        this.toggleTrackSelection(track, realIndex, event);
+        return;
+      }
+      if (this.selectionMode) {
+        this.toggleTrackSelection(track, realIndex, event);
+        return;
+      }
       // 点击歌手/专辑链接或收藏/播放等内部按钮时不触发整行单击播放
       if (event?.target?.closest?.('a, button')) return;
+      const trackID = track?.id || track?.songId;
       this.playThisList(trackID);
     },
     onRowPointerDown(e, index, track) {
+      if (this.selectionMode) return;
       if (!this.sortable || e.button !== 0 || e.pointerType === 'touch') return;
       if (e.target?.closest?.('a, button')) return;
       this.dragState.pending = true;
@@ -613,13 +687,18 @@ export default {
       }
       this.updateModal({
         modalName: 'addTrackToPlaylistModal',
-        key: 'show',
-        value: true,
+        key: 'selectedTrackIDs',
+        value: [],
       });
       this.updateModal({
         modalName: 'addTrackToPlaylistModal',
         key: 'selectedTrackID',
         value: this.rightClickedTrack.id,
+      });
+      this.updateModal({
+        modalName: 'addTrackToPlaylistModal',
+        key: 'show',
+        value: true,
       });
     },
     removeTrackFromPlaylist() {
@@ -654,79 +733,25 @@ export default {
           this.showToast(`${locale.t('toast.copyFailed')}${err}`);
         });
     },
-    async exportTrackToLocal() {
+    async enqueueTrackToDownload() {
       const track = this.rightClickedTrack;
       if (!track || !track.id || !this.isTauri) return;
-      const ipc = window.require && window.require('electron')?.ipcRenderer;
-      if (!ipc?.invoke) return;
-
-      const title = track.name || '未知歌曲';
-      const artist =
-        (track.ar || track.artists || [])
-          .map(a => a?.name)
-          .filter(Boolean)
-          .join(' / ') || '未知歌手';
-      const coverUrl = track.al?.picUrl || track.album?.picUrl || '';
-
-      this.showToast(`正在准备导出：${title}`);
+      const folder =
+        this.listName ||
+        this.albumObject?.name ||
+        (this.type === 'album' ? track.al?.name || '' : '');
       try {
-        let audioBase64 = null;
-        let audioUrl = null;
-        const cached = await getTrackSource(track.id).catch(() => null);
-        if (cached?.source) {
-          const buf =
-            typeof Blob !== 'undefined' && cached.source instanceof Blob
-              ? await cached.source.arrayBuffer()
-              : cached.source;
-          audioBase64 = arrayBufferToBase64(buf);
-        } else {
-          const mp3Res = await getMP3(track.id).catch(() => null);
-          const info = mp3Res?.data?.[0];
-          if (info?.url && !info.freeTrialInfo) {
-            audioUrl = String(info.url).replace(/^http:/, 'https:');
-          } else {
-            const unm = await ipc
-              .invoke(
-                'unblock-music',
-                this.$store.state.settings.unmSource,
-                track,
-                {
-                  enableFlac: this.$store.state.settings.unmEnableFlac || null,
-                  proxyUri: this.$store.state.settings.unmProxyUri || null,
-                }
-              )
-              .catch(() => null);
-            if (unm?.url) {
-              if (unm.source === 'bilibili') audioBase64 = unm.url;
-              else audioUrl = unm.url;
-            }
-          }
-        }
-        if (!audioBase64 && !audioUrl) {
-          this.showToast('未获取到可导出的音源');
-          return;
-        }
-        const lyricData = await getLyric(track.id).catch(() => null);
-        const lyric = lyricData?.lrc?.lyric || '';
-        const res = await ipc.invoke('export_track', {
-          title,
-          artist,
-          audioBase64,
-          audioUrl,
-          coverUrl,
-          lyric,
+        const res = await enqueueDownloadBatch({
+          tracks: [track],
+          listName: folder,
         });
-        if (!res) return; // 用户取消目录选择
-        const extras = [];
-        if (res.wroteCover) extras.push('封面');
-        if (res.wroteLyric) extras.push('.lrc 歌词');
-        this.showToast(
-          `已导出至 ${res.savedPath}${
-            extras.length ? `（含${extras.join('与')}）` : ''
-          }`
-        );
+        if (res?.added > 0) {
+          this.showToast(`已加入下载队列：${track.name}`);
+        } else if (res?.skipped > 0) {
+          this.showToast(`已在下载队列中：${track.name}`);
+        }
       } catch (err) {
-        this.showToast(`导出失败：${err}`);
+        this.showToast(`加入下载队列失败：${err}`);
       }
     },
     removeTrackFromQueue() {

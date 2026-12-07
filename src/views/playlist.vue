@@ -67,6 +67,14 @@
           >
           </ButtonTwoTone>
           <ButtonTwoTone
+            v-if="tracks.length"
+            icon-class="list"
+            :color="selectionMode ? 'blue' : 'grey'"
+            @click="toggleSelectionMode"
+          >
+            {{ selectionMode ? '退出多选' : '多选' }}
+          </ButtonTwoTone>
+          <ButtonTwoTone
             icon-class="more"
             :icon-button="true"
             :horizontal-padding="0"
@@ -128,6 +136,14 @@
         >
         </ButtonTwoTone>
         <ButtonTwoTone
+          v-if="tracks.length"
+          icon-class="list"
+          :color="selectionMode ? 'blue' : 'grey'"
+          @click="toggleSelectionMode"
+        >
+          {{ selectionMode ? '退出多选' : '多选' }}
+        </ButtonTwoTone>
+        <ButtonTwoTone
           icon-class="more"
           :icon-button="true"
           :horizontal-padding="0"
@@ -176,6 +192,14 @@
           命中 {{ filteredTracks.length }} / {{ tracks.length }} 首
         </span>
         <button
+          v-if="filteredTracks.length"
+          class="sort-btn"
+          :class="{ active: selectionMode }"
+          @click="toggleSelectionMode"
+        >
+          {{ selectionMode ? '退出多选' : '多选' }}
+        </button>
+        <button
           v-for="opt in sortOptions"
           :key="opt.key"
           class="sort-btn"
@@ -194,11 +218,34 @@
       :id="playlist.id"
       :tracks="filteredTracks"
       type="playlist"
-      :sortable="canReorderTracks"
+      :list-name="playlistDownloadName"
+      :sortable="canReorderTracks && !selectionMode"
+      :selection-mode="selectionMode"
+      :selected-ids="selectedTrackIds"
+      :allow-quick-select="true"
       :extra-context-menu-item="
         isUserOwnPlaylist ? ['removeTrackFromPlaylist'] : []
       "
+      @update:selected-ids="selectedTrackIds = $event"
+      @enter-selection="selectionMode = true"
       @reorder="onReorderTrack"
+    />
+
+    <MultiSelectBar
+      :show="selectionMode"
+      :selected-count="selectedTrackObjects.length"
+      :total-count="downloadableFilteredTracks.length"
+      :all-selected="allFilteredSelected"
+      :can-download="isTauri"
+      :can-add-to-playlist="true"
+      :can-remove-from-playlist="canRemoveFromCurrentPlaylist"
+      :removing="removingSelected"
+      @select-all="selectAllFiltered"
+      @clear="clearSelection"
+      @add-to-playlist="addSelectedToPlaylist"
+      @remove-from-playlist="removeSelectedFromPlaylist"
+      @download="downloadSelectedTracks"
+      @cancel="exitSelectionMode"
     />
 
     <div class="load-more">
@@ -299,6 +346,7 @@ import {
   updatePlaylistName,
   updatePlaylistDesc,
   updatePlaylistTrackOrder,
+  addOrRemoveTrackFromPlaylist,
 } from '@/api/playlist';
 import { getTrackDetail } from '@/api/track';
 import { isAccountLoggedIn } from '@/utils/auth';
@@ -307,6 +355,12 @@ import locale from '@/locale';
 
 import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
+import MultiSelectBar from '@/components/MultiSelectBar.vue';
+import {
+  isDownloadableTrack,
+  openAddTracksToPlaylistModal,
+  openBatchDownloadModal,
+} from '@/utils/downloadClient';
 import TrackList from '@/components/TrackList.vue';
 import Cover from '@/components/Cover.vue';
 import Modal from '@/components/Modal.vue';
@@ -410,6 +464,7 @@ export default {
     TrackList,
     Modal,
     ContextMenu,
+    MultiSelectBar,
   },
   directives: {
     focus: {
@@ -448,10 +503,22 @@ export default {
       searchInputWidth: '0px', // 搜索框宽度
       sortKey: 'default', // default | name | artist | duration
       sortOrder: 'asc',
+      selectionMode: false,
+      selectedTrackIds: [],
+      removingSelected: false,
     };
   },
   computed: {
     ...mapState(['player', 'data']),
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
+    playlistDownloadName() {
+      if (this.isLikeSongsPage) return '我喜欢的音乐';
+      return (
+        this.specialPlaylistInfo?.name || this.playlist?.name || '歌单下载'
+      );
+    },
     sortOptions() {
       return [
         { key: 'default', label: '默认' },
@@ -472,6 +539,15 @@ export default {
         Boolean(uid) &&
         this.playlist?.creator?.userId === uid &&
         this.playlist.id !== this.data?.likedSongPlaylistID
+      );
+    },
+    canRemoveFromCurrentPlaylist() {
+      const uid = this.data?.user?.userId;
+      return (
+        isAccountLoggedIn() &&
+        Boolean(uid) &&
+        Boolean(this.playlist?.id) &&
+        this.playlist?.creator?.userId === uid
       );
     },
     canReorderTracks() {
@@ -522,6 +598,32 @@ export default {
       }
       return list;
     },
+    downloadableFilteredTracks() {
+      return this.filteredTracks.filter(isDownloadableTrack);
+    },
+    selectedTrackObjects() {
+      const set = new Set((this.selectedTrackIds || []).map(String));
+      if (!set.size) return [];
+      return this.tracks.filter(
+        t => isDownloadableTrack(t) && set.has(String(t.id))
+      );
+    },
+    allFilteredSelected() {
+      if (!this.downloadableFilteredTracks.length) return false;
+      const set = new Set((this.selectedTrackIds || []).map(String));
+      return this.downloadableFilteredTracks.every(t => set.has(String(t.id)));
+    },
+  },
+  watch: {
+    '$route.fullPath'() {
+      this.exitSelectionMode();
+    },
+  },
+  beforeUnmount() {
+    this.exitSelectionMode();
+  },
+  deactivated() {
+    this.exitSelectionMode();
   },
   created() {
     if (this.$route.name === 'likedSongs') {
@@ -579,6 +681,7 @@ export default {
       });
     },
     loadData(id, next = undefined) {
+      this.exitSelectionMode();
       this.id = id;
       // 先显示骨架，避免失败时整页 v-show=false 永久空白
       this.show = true;
@@ -678,6 +781,116 @@ export default {
     },
     openMenu(e) {
       this.$refs.playlistMenu.openMenu(e);
+    },
+    toggleSelectionMode() {
+      if (this.selectionMode) {
+        this.exitSelectionMode();
+      } else {
+        this.selectionMode = true;
+      }
+    },
+    exitSelectionMode() {
+      this.selectionMode = false;
+      this.selectedTrackIds = [];
+    },
+    selectAllFiltered() {
+      const next = new Set((this.selectedTrackIds || []).map(String));
+      for (const t of this.downloadableFilteredTracks) {
+        next.add(String(t.id));
+      }
+      this.selectedTrackIds = Array.from(next);
+    },
+    clearSelection() {
+      this.selectedTrackIds = [];
+    },
+    addSelectedToPlaylist() {
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      openAddTracksToPlaylistModal(
+        this.selectedTrackObjects.map(t => t.id),
+        {
+          onSuccess: () => this.exitSelectionMode(),
+        }
+      );
+    },
+    async removeSelectedFromPlaylist() {
+      if (this.removingSelected) return;
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      if (!this.canRemoveFromCurrentPlaylist) {
+        this.showToast('只能从自己创建的歌单移除歌曲');
+        return;
+      }
+      const targets = this.selectedTrackObjects;
+      if (!targets.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      if (!confirm(`确定要从当前歌单移除已选的 ${targets.length} 首歌曲？`)) {
+        return;
+      }
+      const ids = targets.map(t => String(t.id));
+      const idSet = new Set(ids);
+      this.removingSelected = true;
+      try {
+        const res = await addOrRemoveTrackFromPlaylist({
+          op: 'del',
+          pid: this.playlist.id,
+          tracks: ids.join(','),
+        });
+        const code = res?.body?.code ?? res?.code;
+        if (code !== 200) {
+          this.showToast(
+            res?.body?.message || res?.message || '移出当前歌单失败'
+          );
+          return;
+        }
+        this.tracks = this.tracks.filter(t => !idSet.has(String(t.id)));
+        if (Array.isArray(this.playlist.trackIds)) {
+          this.playlist.trackIds = this.playlist.trackIds.filter(
+            x => !idSet.has(String(x.id))
+          );
+        }
+        if (typeof this.playlist.trackCount === 'number') {
+          this.playlist.trackCount = Math.max(
+            0,
+            this.playlist.trackCount - ids.length
+          );
+        }
+        this.$store.dispatch('fetchLikedPlaylist');
+        if (this.playlist.id === this.data?.likedSongPlaylistID) {
+          this.$store.dispatch('fetchLikedSongs');
+        }
+        this.showToast(`已从当前歌单移除 ${ids.length} 首歌曲`);
+        this.exitSelectionMode();
+      } catch (err) {
+        this.showToast(
+          err?.response?.data?.message || err?.message || '移出当前歌单失败'
+        );
+      } finally {
+        this.removingSelected = false;
+      }
+    },
+    downloadSelectedTracks() {
+      if (!this.selectedTrackObjects.length) {
+        this.showToast('请先勾选至少一首歌曲');
+        return;
+      }
+      openBatchDownloadModal(
+        this.selectedTrackObjects,
+        this.playlistDownloadName,
+        {
+          onSuccess: () => this.exitSelectionMode(),
+        }
+      );
     },
     deletePlaylist() {
       if (!isAccountLoggedIn()) {

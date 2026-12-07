@@ -136,6 +136,25 @@
             </div>
           </transition>
         </div>
+        <button
+          v-if="isTauri"
+          class="download-nav-btn"
+          :class="{
+            active: showDownloadDrawer,
+            'has-active': downloadActiveCount > 0,
+          }"
+          :title="
+            downloadActiveCount > 0
+              ? `下载管理（${downloadActiveCount} 首进行中）`
+              : '下载管理'
+          "
+          @click="toggleDownloadDrawer"
+        >
+          <svg-icon icon-class="arrow-down" />
+          <span v-if="downloadActiveCount > 0" class="dl-badge">{{
+            downloadActiveCount > 99 ? '99+' : downloadActiveCount
+          }}</span>
+        </button>
         <img
           class="avatar"
           :src="avatarUrl"
@@ -244,7 +263,20 @@ export default {
     };
   },
   computed: {
-    ...mapState(['settings', 'data', 'showLyrics', 'player']),
+    ...mapState([
+      'settings',
+      'data',
+      'showLyrics',
+      'player',
+      'showDownloadDrawer',
+      'downloadState',
+    ]),
+    isTauri() {
+      return process.env.IS_TAURI === true;
+    },
+    downloadActiveCount() {
+      return this.downloadState?.summary?.active || 0;
+    },
     suggestGroups() {
       const res = this.suggestResult;
       if (!res) return [];
@@ -563,6 +595,9 @@ export default {
         name: 'search',
         params: { keywords: kw },
       });
+    },
+    toggleDownloadDrawer() {
+      this.$store.commit('toggleDownloadDrawer');
     },
     showUserProfileMenu(e) {
       const rect = e.currentTarget?.getBoundingClientRect?.();
@@ -954,6 +989,55 @@ nav.has-win-controls .right-part {
   align-items: center;
   justify-content: flex-end;
   padding-right: 10vw;
+  .download-nav-btn {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    margin-left: 10px;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+    opacity: 0.72;
+    transition:
+      background 0.16s,
+      color 0.16s,
+      opacity 0.16s;
+    .svg-icon {
+      width: 16px;
+      height: 16px;
+    }
+    &:hover,
+    &.active {
+      opacity: 1;
+      background: var(--color-secondary-bg-for-transparent);
+      color: var(--color-primary);
+    }
+    &.has-active {
+      opacity: 1;
+      color: var(--color-primary);
+    }
+    .dl-badge {
+      position: absolute;
+      top: 1px;
+      right: 0;
+      min-width: 15px;
+      height: 15px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--color-primary);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 15px;
+      text-align: center;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    }
+  }
   .avatar {
     user-select: none;
     height: 30px;

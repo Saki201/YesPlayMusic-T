@@ -50,10 +50,8 @@ if (process.env.IS_TAURI) {
           dirs: args[0] || [],
         });
       }
-      if (channel === 'export_track') {
-        return tauri().core.invoke('export_track', {
-          req: args[0] || {},
-        });
+      if (channel.startsWith('lx_') || channel.startsWith('download_')) {
+        return tauri().core.invoke(channel, args[0] || {});
       }
       return tauri().core.invoke('ipc_send', { channel, args });
     },
