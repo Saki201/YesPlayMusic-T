@@ -60,14 +60,22 @@ export default {
     ButtonTwoTone,
   },
   data() {
-    return { show: false, result: [], hasMore: true };
+    return {
+      show: false,
+      result: [],
+      hasMore: true,
+      searchSeq: 0,
+    };
   },
   computed: {
     keywords() {
       return this.$route.params.keywords;
     },
     type() {
-      return camelCase(this.$route.params.type);
+      return camelCase(this.$route.params.type || '');
+    },
+    searchKey() {
+      return JSON.stringify([this.keywords, this.type]);
     },
     typeNameTable() {
       return {
@@ -79,11 +87,21 @@ export default {
       };
     },
   },
-  created() {
-    this.fetchData();
+  watch: {
+    searchKey: {
+      immediate: true,
+      handler() {
+        this.searchSeq++;
+        this.show = false;
+        this.result = [];
+        this.hasMore = true;
+        if (this.keywords && this.type) this.fetchData();
+      },
+    },
   },
   methods: {
     fetchData() {
+      const searchSeq = this.searchSeq;
       const typeTable = {
         musicVideos: 1004,
         tracks: 1,
@@ -96,6 +114,7 @@ export default {
         type: typeTable[this.type],
         offset: this.result.length,
       }).then(result => {
+        if (searchSeq !== this.searchSeq) return;
         result = result.result;
         this.hasMore = result.hasMore ?? true;
         switch (this.type) {
@@ -114,10 +133,12 @@ export default {
               this.hasMore = false;
             }
             break;
-          case 'tracks':
+          case 'tracks': {
+            const startIndex = this.result.length;
             this.result.push(...result.songs);
-            this.getTracksDetail();
+            this.getTracksDetail(result.songs, startIndex, searchSeq);
             break;
+          }
           case 'playlists':
             this.result.push(...result.playlists);
             break;
@@ -126,12 +147,19 @@ export default {
         this.show = true;
       });
     },
-    getTracksDetail() {
-      const trackIDs = this.result.map(t => t.id);
-      if (trackIDs.length === 0) return;
-      getTrackDetail(trackIDs.join(',')).then(result => {
-        this.result = result.songs;
-      });
+    getTracksDetail(tracks, startIndex, searchSeq) {
+      if (!tracks.length) return;
+      getTrackDetail(tracks.map(track => track.id).join(','))
+        .then(result => {
+          if (searchSeq !== this.searchSeq) return;
+          const details = new Map(result.songs.map(track => [track.id, track]));
+          for (const [index, track] of tracks.entries()) {
+            if (this.result[startIndex + index]?.id === track.id) {
+              this.result[startIndex + index] = details.get(track.id) || track;
+            }
+          }
+        })
+        .catch(() => {});
     },
   },
 };

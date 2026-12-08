@@ -4,8 +4,6 @@
     :class="trackClass"
     :style="trackStyle"
     :title="showUnavailableSongInGreyStyle ? track.reason : ''"
-    @mouseover="hover = true"
-    @mouseleave="hover = false"
   >
     <div v-if="selectionMode" class="select-col">
       <span
@@ -27,12 +25,7 @@
       </span>
     </div>
     <div v-if="!isAlbum" class="cover-box" @click="goToAlbum($event)">
-      <img
-        :src="imgUrl"
-        loading="lazy"
-        decoding="async"
-        :class="{ hover: focus }"
-      />
+      <img :src="imgUrl" loading="lazy" decoding="async" />
       <div v-if="isLoading" class="row-loading-overlay" title="正在加载音源…">
         <span class="row-spinner"></span>
       </div>
@@ -45,7 +38,8 @@
       ></span>
       <template v-else>
         <button
-          v-show="focus && playable && !isPlaying"
+          v-if="playable && !isPlaying"
+          class="hover-play"
           @click.stop="playTrack"
         >
           <svg-icon
@@ -53,7 +47,9 @@
             style="height: 14px; width: 14px"
           ></svg-icon>
         </button>
-        <span v-show="(!focus || !playable) && !isPlaying">{{ trackNo }}</span>
+        <span v-show="!isPlaying" :class="{ 'hide-on-focus': playable }">{{
+          trackNo
+        }}</span>
         <button v-show="isPlaying">
           <svg-icon
             icon-class="volume"
@@ -102,13 +98,8 @@
 
     <div v-if="showLikeButton" class="actions">
       <button @click.stop="likeThisSong">
-        <svg-icon
-          icon-class="heart"
-          :style="{
-            visibility: focus && !isLiked ? 'visible' : 'hidden',
-          }"
-        ></svg-icon>
-        <svg-icon v-show="isLiked" icon-class="heart-solid"></svg-icon>
+        <svg-icon v-if="isLiked" icon-class="heart-solid"></svg-icon>
+        <svg-icon v-else class="hover-heart" icon-class="heart"></svg-icon>
       </button>
     </div>
     <div v-if="showTrackTime" class="time">
@@ -160,7 +151,7 @@ export default {
   },
 
   data() {
-    return { hover: false, trackStyle: {} };
+    return { trackStyle: {} };
   },
 
   computed: {
@@ -180,7 +171,7 @@ export default {
         this.track?.album?.picUrl ||
         'https://p2.music.126.net/UeTuwE7pvjBpypWLudqukA==/3132508627578625.jpg';
       if (image.startsWith('/')) return image;
-      return image + '?param=224y224';
+      return image + '?param=112y112';
     },
     artists() {
       const ar = this.track?.ar;
@@ -250,7 +241,9 @@ export default {
         trackClass.push('playing');
       if (this.isLoading && !this.isPlaying && this.highlightPlayingTrack)
         trackClass.push('loading');
-      if (this.focus) trackClass.push('focus');
+      if (this.isMenuOpened) trackClass.push('focus');
+      else if (!this.$parent.rightClickedTrack?.id)
+        trackClass.push('hover-enabled');
       if (this.selectionMode) trackClass.push('selecting');
       if (this.selectionMode && this.selected) trackClass.push('selected');
       if (this.selectionMode && !this.selectable)
@@ -259,12 +252,6 @@ export default {
     },
     isMenuOpened() {
       return this.$parent.rightClickedTrack?.id === this.track?.id;
-    },
-    focus() {
-      return (
-        (this.hover && (this.$parent.rightClickedTrack?.id ?? 0) === 0) ||
-        this.isMenuOpened
-      );
     },
     showUnavailableSongInGreyStyle() {
       return process.env.IS_ELECTRON
@@ -420,10 +407,6 @@ button {
     }
   }
 
-  img.hover {
-    filter: drop-shadow(100 200 0 black);
-  }
-
   .title-and-artist {
     flex: 1;
     display: flex;
@@ -505,8 +488,25 @@ button {
   }
 }
 
-.track.focus {
-  background: var(--color-track-hover-bg, var(--color-secondary-bg));
+.track {
+  .hover-play {
+    display: none;
+  }
+  .hover-heart {
+    visibility: hidden;
+  }
+  &:is(.focus, .hover-enabled:hover) {
+    background: var(--color-track-hover-bg, var(--color-secondary-bg));
+    .hover-play {
+      display: flex;
+    }
+    .hover-heart {
+      visibility: visible;
+    }
+    .hide-on-focus {
+      display: none;
+    }
+  }
 }
 
 .select-col {
@@ -563,14 +563,18 @@ button {
   background: var(--color-track-playing-bg, rgba(51, 94, 234, 0.11));
   box-shadow: inset 0 0 0 1px
     var(--color-track-playing-border, rgba(51, 94, 234, 0.24));
-  &.focus {
+  &:is(.focus, .hover-enabled:hover) {
     background: var(--color-track-playing-hover-bg, rgba(51, 94, 234, 0.16));
   }
 }
 
-.track.playlist {
+.track.playlist,
+.track.cloudDisk {
   height: 64px;
   box-sizing: border-box;
+}
+
+.track.playlist {
   contain: layout style paint;
 }
 
@@ -592,6 +596,10 @@ button {
 }
 
 .track.tracklist {
+  &.single-column {
+    box-sizing: border-box;
+    height: 54px;
+  }
   .cover-box {
     height: 36px;
     width: 36px;
@@ -607,7 +615,8 @@ button {
 }
 
 .track.album {
-  height: 32px;
+  box-sizing: border-box;
+  height: 48px;
 }
 
 .actions {
@@ -629,7 +638,7 @@ button {
     inset 0 1px 0
       var(--color-track-playing-highlight, rgba(255, 255, 255, 0.35));
   color: var(--color-primary);
-  &.focus {
+  &:is(.focus, .hover-enabled:hover) {
     background: var(--color-track-playing-hover-bg, rgba(51, 94, 234, 0.18));
   }
   .title,

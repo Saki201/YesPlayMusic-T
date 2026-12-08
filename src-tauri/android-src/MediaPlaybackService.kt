@@ -18,15 +18,19 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Android 原生媒体保活与系统媒体中心服务：
@@ -43,6 +47,10 @@ class MediaPlaybackService : Service() {
   companion object {
     private const val CHANNEL_ID = "ypm_playback_channel"
     private const val NOTIFICATION_ID = 27232
+    private const val COVER_SIZE = 256
+    private const val MAX_COVER_BYTES = 8 * 1024 * 1024
+    private const val SEEK_DRIFT_MS = 1500L
+    private const val PLAYBACK_RESYNC_MS = 15_000L
 
     private const val ACTION_UPDATE = "__YPM_PACKAGE__.ACTION_UPDATE"
     private const val ACTION_PLAY_PAUSE = "__YPM_PACKAGE__.ACTION_PLAY_PAUSE"
@@ -57,6 +65,7 @@ class MediaPlaybackService : Service() {
     private const val EXTRA_PLAYING = "playing"
     private const val EXTRA_POSITION_MS = "positionMs"
     private const val EXTRA_DURATION_MS = "durationMs"
+    private const val EXTRA_FORCE_SYNC = "force_sync"
 
     fun update(
       context: Context,
@@ -66,7 +75,8 @@ class MediaPlaybackService : Service() {
       coverUrl: String,
       playing: Boolean,
       positionMs: Long,
-      durationMs: Long
+      durationMs: Long,
+      forceSync: Boolean = false
     ) {
       val intent = Intent(context, MediaPlaybackService::class.java).apply {
         action = ACTION_UPDATE
@@ -77,6 +87,7 @@ class MediaPlaybackService : Service() {
         putExtra(EXTRA_PLAYING, playing)
         putExtra(EXTRA_POSITION_MS, positionMs)
         putExtra(EXTRA_DURATION_MS, durationMs)
+        putExtra(EXTRA_FORCE_SYNC, forceSync)
       }
       try {
         if (playing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -106,12 +117,17 @@ class MediaPlaybackService : Service() {
   private var curArtist: String = ""
   private var curAlbum: String = ""
   private var curCoverUrl: String = ""
-  private var curCoverBitmap: Bitmap? = null
+  // 系统媒体卡片可能仍持有已发布的位图，替换时交由系统回收。
+  private var publishedCoverBitmap: Bitmap? = null
+  private val coverGeneration = AtomicLong()
   private var curPlaying: Boolean = false
   private var curPositionMs: Long = 0L
   private var curDurationMs: Long = 0L
   private var noisyRegistered: Boolean = false
   private var foregroundActive: Boolean = false
+  private var lastPlaybackTimeMs: Long? = null
+  private var lastPlaybackPositionMs = 0L
+  private var lastPlaybackPlaying = false
 
   private val becomingNoisyReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -198,8 +214,13 @@ class MediaPlaybackService : Service() {
         val nextPlaying = intent.getBooleanExtra(EXTRA_PLAYING, false)
         val nextPos = intent.getLongExtra(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L)
         val nextDur = intent.getLongExtra(EXTRA_DURATION_MS, 0L).coerceAtLeast(0L)
+        val forceSync = intent.getBooleanExtra(EXTRA_FORCE_SYNC, false)
 
+        val initial = lastPlaybackTimeMs == null
         val coverChanged = nextCover != curCoverUrl
+        val playingChanged = nextPlaying != curPlaying
+        val metadataChanged = initial || coverChanged || nextTitle != curTitle ||
+          nextArtist != curArtist || nextAlbum != curAlbum || nextDur != curDurationMs
         curTitle = nextTitle
         curArtist = nextArtist
         curAlbum = nextAlbum
@@ -215,14 +236,28 @@ class MediaPlaybackService : Service() {
         }
 
         if (coverChanged) {
-          curCoverBitmap = null
+          val generation = coverGeneration.incrementAndGet()
+          replaceCover(null)
           if (nextCover.isNotBlank()) {
-            loadCoverAsync(nextCover)
+            loadCoverAsync(nextCover, generation)
           }
         }
 
-        syncMediaSession()
-        updateNotification()
+        if (metadataChanged) {
+          syncMetadata()
+        }
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = lastPlaybackTimeMs?.let { (now - it).coerceAtLeast(0L) } ?: 0L
+        val interpolated = lastPlaybackPositionMs + (if (lastPlaybackPlaying) elapsed else 0L)
+        val expected = if (curDurationMs > 0) interpolated.coerceAtMost(curDurationMs) else interpolated
+        if (forceSync || metadataChanged || playingChanged ||
+          kotlin.math.abs(curPositionMs - expected) > SEEK_DRIFT_MS || elapsed >= PLAYBACK_RESYNC_MS
+        ) {
+          syncPlayback(now)
+        }
+        if (metadataChanged || playingChanged) {
+          updateNotification()
+        }
       }
     }
     return START_NOT_STICKY
@@ -239,7 +274,9 @@ class MediaPlaybackService : Service() {
       }
       noisyRegistered = false
     }
+    coverGeneration.incrementAndGet()
     coverExecutor.shutdownNow()
+    replaceCover(null)
     mediaSession.isActive = false
     mediaSession.release()
     super.onDestroy()
@@ -280,17 +317,22 @@ class MediaPlaybackService : Service() {
     }
   }
 
-  private fun syncMediaSession() {
+  private fun syncMetadata() {
     val metaBuilder = MediaMetadataCompat.Builder()
       .putString(MediaMetadataCompat.METADATA_KEY_TITLE, curTitle)
       .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, curArtist)
       .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, curAlbum)
       .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, curDurationMs)
-    curCoverBitmap?.let { bmp ->
+    publishedCoverBitmap?.let { bmp ->
       metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
     }
     mediaSession.setMetadata(metaBuilder.build())
+  }
 
+  private fun syncPlayback(now: Long) {
+    lastPlaybackTimeMs = now
+    lastPlaybackPositionMs = curPositionMs
+    lastPlaybackPlaying = curPlaying
     val actions = PlaybackStateCompat.ACTION_PLAY or
       PlaybackStateCompat.ACTION_PAUSE or
       PlaybackStateCompat.ACTION_PLAY_PAUSE or
@@ -306,7 +348,7 @@ class MediaPlaybackService : Service() {
     mediaSession.setPlaybackState(
       PlaybackStateCompat.Builder()
         .setActions(actions)
-        .setState(state, curPositionMs, speed)
+        .setState(state, curPositionMs, speed, now)
         .build()
     )
   }
@@ -365,7 +407,7 @@ class MediaPlaybackService : Service() {
           .setShowActionsInCompactView(0, 1, 2)
       )
 
-    curCoverBitmap?.let { builder.setLargeIcon(it) }
+    publishedCoverBitmap?.let { builder.setLargeIcon(it) }
     return builder.build()
   }
 
@@ -409,32 +451,69 @@ class MediaPlaybackService : Service() {
     }
   }
 
-  private fun loadCoverAsync(urlStr: String) {
-    val targetUrl = urlStr
+  private fun replaceCover(bitmap: Bitmap?) {
+    publishedCoverBitmap = bitmap
+  }
+
+  private fun readCoverBytes(input: InputStream): ByteArray? {
+    val bytes = ByteArrayOutputStream()
+    val chunk = ByteArray(16 * 1024)
+    while (true) {
+      val count = input.read(chunk)
+      if (count < 0) break
+      if (bytes.size() + count > MAX_COVER_BYTES) return null
+      bytes.write(chunk, 0, count)
+    }
+    return bytes.toByteArray()
+  }
+
+  private fun decodeCover(bytes: ByteArray): Bitmap? {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    val largest = maxOf(options.outWidth, options.outHeight)
+    if (largest <= 0) return null
+    var sample = 1
+    while (largest / sample >= COVER_SIZE * 2) {
+      sample *= 2
+    }
+    options.inSampleSize = sample
+    options.inJustDecodeBounds = false
+    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    if (raw.width <= COVER_SIZE && raw.height <= COVER_SIZE) return raw
+    return try {
+      Bitmap.createScaledBitmap(raw, COVER_SIZE, COVER_SIZE, true)
+    } finally {
+      raw.recycle()
+    }
+  }
+
+  private fun loadCoverAsync(targetUrl: String, generation: Long) {
     coverExecutor.execute {
+      if (generation != coverGeneration.get()) return@execute
       val bmp = try {
         val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
           connectTimeout = 8000
           readTimeout = 8000
           instanceFollowRedirects = true
         }
-        conn.inputStream.use { input ->
-          val raw = BitmapFactory.decodeStream(input)
-          if (raw != null && (raw.width > 512 || raw.height > 512)) {
-            Bitmap.createScaledBitmap(raw, 512, 512, true)
-          } else {
-            raw
+        try {
+          if (conn.contentLength > MAX_COVER_BYTES) null else {
+            conn.inputStream.use { input -> readCoverBytes(input)?.let(::decodeCover) }
           }
+        } finally {
+          conn.disconnect()
         }
-      } catch (_: Throwable) {
+      } catch (_: Exception) {
         null
       }
       if (bmp != null) {
         mainHandler.post {
-          if (targetUrl == curCoverUrl) {
-            curCoverBitmap = bmp
-            syncMediaSession()
+          if (generation == coverGeneration.get()) {
+            replaceCover(bmp)
+            syncMetadata()
             updateNotification()
+          } else {
+            bmp.recycle()
           }
         }
       }

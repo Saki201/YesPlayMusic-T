@@ -12,8 +12,9 @@
  * window.require 调用执行）。
  */
 
+import { toRaw } from 'vue';
 import defaultShortcuts from '@/utils/shortcuts';
-import { isAndroidEnv, syncAndroidPlayback } from '@/utils/mobile';
+import { isAndroidEnv, mobileState, syncAndroidPlayback } from '@/utils/mobile';
 
 if (process.env.IS_TAURI) {
   const tauri = () => window.__TAURI__;
@@ -222,47 +223,77 @@ if (process.env.IS_TAURI) {
   // （对应 Electron 版 background.js 通过 executeJavaScript 拉取的逻辑）
   // 500ms：桌面歌词逐字进度插值更稳，seek 漂移更小；暂停且状态未变时跳过冗余 IPC
   let lastPushKey = '';
-  setInterval(() => {
+  let lastSentTrackJson;
+  let lastSeenSeekGraceUntil = 0;
+  let statePushInFlight = false;
+  const getCurrentTrack = player =>
+    player?._isPersonalFM ? player._personalFMTrack : player?._currentTrack;
+  setInterval(async () => {
     const player = window.yesplaymusic?.player;
     if (!player) return;
     try {
       // store 里的 _progress 本身每秒才刷新一次，取 Howler 实时位置可少一拍
       // 延迟（桌面歌词与 /player 外部工具都受益）；playing 供桌面歌词插值判停
-      const seek = player._howler?.seek();
-      const currentTrack = player._isPersonalFM
-        ? player._personalFMTrack
-        : player._currentTrack;
+      const seek = player._howler ? player.seek(null, false) : player._progress;
+      const currentTrack = getCurrentTrack(player);
       const progress = typeof seek === 'number' ? seek : player._progress;
       const playing = player._playing === true;
-      const pushKey = `${currentTrack?.id ?? ''}|${playing ? 1 : 0}|${Math.round(
-        (progress || 0) * 10
-      )}`;
-      if (!playing && pushKey === lastPushKey) return;
-      lastPushKey = pushKey;
-      tauri()
-        ?.core.invoke('update_player_state', {
-          state: {
-            currentTrack,
-            progress,
-            playing,
-          },
-        })
-        .catch(() => {});
-      if (isAndroidEnv()) {
-        // Android 端同步到原生 MediaPlaybackService（锁屏/通知栏控制、蓝牙线控与前台保活）
-        syncAndroidPlayback(currentTrack, progress, playing);
-      } else {
-        // 桌面任务栏封面：复用页面已加载的封面图，避免 Rust 侧再下 CDN
-        pushTaskbarCover(currentTrack);
+      const loading = player._loading === true;
+      const android = isAndroidEnv();
+      if (android && mobileState.isMobile) {
+        const seekGraceUntil = player._seekGraceUntil || 0;
+        const inSeekGrace = Date.now() < seekGraceUntil;
+        const forceSync =
+          inSeekGrace &&
+          seekGraceUntil !== player._lastAndroidForcedSeekGrace &&
+          seekGraceUntil !== lastSeenSeekGraceUntil;
+        const synced = syncAndroidPlayback(
+          currentTrack,
+          inSeekGrace ? player._progress : progress,
+          playing,
+          forceSync
+        );
+        if (synced) lastSeenSeekGraceUntil = seekGraceUntil;
       }
+
+      const api = tauri()?.core;
+      const track = currentTrack?.name ? toRaw(currentTrack) : null;
+      const cover = android ? null : updateTaskbarCoverTarget(track);
+      if (statePushInFlight || !api) return;
+      const serializedTrack = track ? JSON.stringify(track) : null;
+      const trackChanged = serializedTrack !== lastSentTrackJson;
+      const pushKey = `${playing ? 1 : 0}|${loading ? 1 : 0}|${Math.round((progress || 0) * 10)}`;
+      if (playing || trackChanged || pushKey !== lastPushKey) {
+        const state = { progress, playing, loading };
+        if (trackChanged) {
+          state.currentTrack = track ? JSON.parse(serializedTrack) : null;
+        }
+        statePushInFlight = true;
+        try {
+          await api.invoke('update_player_state', { state });
+          lastPushKey = pushKey;
+          lastSentTrackJson = serializedTrack;
+        } finally {
+          statePushInFlight = false;
+        }
+      }
+      if (cover?.url) pushTaskbarCover(cover);
     } catch (e) {
       /* 播放器未就绪时静默忽略 */
     }
   }, 500);
 
   // ---- 任务栏缩略图封面：前端取图 → base64 → Rust DWM ----
-  let lastCoverKey = '';
-  let coverPushing = false;
+  const trackCoverUrl = track => {
+    const pic = [track?.al?.picUrl, track?.album?.picUrl].find(
+      url => typeof url === 'string' && url.length > 0
+    );
+    if (pic) return pic;
+    const fallback = track?.al?.pic_str;
+    return typeof fallback === 'string' && /^(https?:\/\/|\/)/.test(fallback)
+      ? fallback
+      : '';
+  };
   const normalizeCoverUrl = pic => {
     if (!pic) return '';
     const str = String(pic);
@@ -271,15 +302,86 @@ if (process.env.IS_TAURI) {
     if (base.startsWith('http://')) base = 'https://' + base.slice(7);
     return base + '?param=256y256';
   };
-  const pushTaskbarCover = track => {
-    const pic =
-      track?.al?.picUrl || track?.album?.picUrl || track?.al?.pic_str || '';
-    const url = normalizeCoverUrl(pic);
-    if (!url || url === lastCoverKey || coverPushing) return;
-    coverPushing = true;
+  const coverRetryDelays = [2000, 5000, 15000];
+  let taskbarCoverTarget;
+  let committedCoverUrl = '';
+  let inFlightCoverUrl = '';
+  let coverImage;
+  let coverRetryTimer;
+  let coverAttempts = 0;
+
+  const resetCoverRetries = () => {
+    clearTimeout(coverRetryTimer);
+    coverRetryTimer = undefined;
+    coverAttempts = 0;
+  };
+
+  const updateTaskbarCoverTarget = track => {
+    const url = normalizeCoverUrl(trackCoverUrl(track));
+    const trackId = track?.id;
+    if (
+      taskbarCoverTarget?.trackId === trackId &&
+      taskbarCoverTarget?.url === url
+    ) {
+      return taskbarCoverTarget;
+    }
+    resetCoverRetries();
+    if (coverImage) {
+      coverImage.onload = coverImage.onerror = null;
+      coverImage.removeAttribute('src');
+      coverImage = undefined;
+    }
+    inFlightCoverUrl = '';
+    if (taskbarCoverTarget?.url !== url) committedCoverUrl = '';
+    taskbarCoverTarget = { trackId, url };
+    return taskbarCoverTarget;
+  };
+
+  const isCurrentCover = target => {
+    const track = getCurrentTrack(window.yesplaymusic?.player);
+    return (
+      target === taskbarCoverTarget &&
+      track?.id === target.trackId &&
+      normalizeCoverUrl(trackCoverUrl(track)) === target.url
+    );
+  };
+
+  const pushTaskbarCover = target => {
+    const { url } = target;
+    if (
+      !isCurrentCover(target) ||
+      url === committedCoverUrl ||
+      inFlightCoverUrl ||
+      coverRetryTimer !== undefined ||
+      coverAttempts > coverRetryDelays.length
+    )
+      return;
+
+    inFlightCoverUrl = url;
+    coverAttempts++;
     const img = new Image();
+    coverImage = img;
     img.crossOrigin = 'anonymous';
-    img.onload = () => {
+    const finish = accepted => {
+      if (target !== taskbarCoverTarget) return;
+      coverImage = undefined;
+      inFlightCoverUrl = '';
+      if (!isCurrentCover(target)) return;
+      if (accepted === true) {
+        committedCoverUrl = url;
+        return;
+      }
+      const delay = coverRetryDelays[Math.max(0, coverAttempts - 1)];
+      if (delay === undefined) return;
+      coverRetryTimer = setTimeout(() => {
+        coverRetryTimer = undefined;
+        pushTaskbarCover(target);
+      }, delay);
+    };
+    img.onerror = () => finish(false);
+    img.onload = async () => {
+      if (!isCurrentCover(target)) return finish(false);
+      coverImage = undefined;
       try {
         const size = 256;
         const canvas = document.createElement('canvas');
@@ -293,24 +395,18 @@ if (process.env.IS_TAURI) {
         const sx = (sw - side) / 2;
         const sy = (sh - side) / 2;
         ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-        const b64 = dataUrl.split(',')[1] || '';
-        tauri()
-          ?.core.invoke('set_taskbar_cover', { url, dataBase64: b64 })
-          .then(() => {
-            lastCoverKey = url;
-          })
-          .catch(() => {})
-          .finally(() => {
-            coverPushing = false;
-          });
-      } catch (e) {
-        coverPushing = false;
+        const b64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
+        const accepted = await tauri()?.core.invoke('set_taskbar_cover', {
+          url,
+          dataBase64: b64,
+        });
+        finish(accepted);
+      } catch (_) {
+        finish(false);
       }
-    };
-    img.onerror = () => {
-      coverPushing = false;
     };
     img.src = url;
   };
+
+  window.addEventListener('online', resetCoverRetries);
 }

@@ -74,6 +74,12 @@ export default {
       ...payload,
     };
   },
+  patchDownloadProgress(state, { summary, patches }) {
+    if (summary) state.downloadState.summary = summary;
+    for (const [task, update] of patches) {
+      Object.assign(task, update);
+    }
+  },
   updateLxSourceState(state, payload) {
     if (!payload || typeof payload !== 'object') return;
     state.lxSourceState = {

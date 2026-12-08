@@ -171,12 +171,14 @@ pub fn set_font_size(app: &AppHandle, px: f64) {
 }
 
 /// 合并写入 osdLyrics 若干键，并广播 `osd-config` 给歌词窗口即时生效
-pub fn update_config(app: &AppHandle, patch: &Value) {
-    if let Some(obj) = patch.as_object() {
-        for (k, v) in obj {
-            // 仅允许白名单键，避免污染配置
-            match k.as_str() {
-                "fontSize"
+pub async fn update_config(app: &AppHandle, patch: Value) {
+    let Value::Object(mut patch) = patch else {
+        return;
+    };
+    patch.retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "fontSize"
                 | "fontFamily"
                 | "align"
                 | "layout"
@@ -187,13 +189,26 @@ pub fn update_config(app: &AppHandle, patch: &Value) {
                 | "fontColor2"
                 | "showWordProgress"
                 | "locked"
-                | "enabled" => {
-                    set_config_key(app, k, v.clone());
-                }
-                _ => {}
-            }
-        }
+                | "enabled"
+        )
+    });
+    if patch.is_empty() {
+        return;
     }
+    let config_app = app.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        config_app
+            .state::<Settings>()
+            .update_root_with("osdLyrics", |current| {
+                let mut config = current
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                config.extend(patch);
+                Ok(Value::Object(config))
+            })
+    })
+    .await;
     if app.get_webview_window(LABEL).is_some() {
         let _ = app.emit_to(LABEL, "osd-config", config(app));
     }

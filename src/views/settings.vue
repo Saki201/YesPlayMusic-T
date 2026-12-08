@@ -2563,6 +2563,9 @@ export default {
   activated() {
     this.initSettingsView();
   },
+  beforeUnmount() {
+    clearInterval(this.lastfmChecker);
+  },
   methods: {
     ...mapActions(['showToast']),
     initSettingsView() {
@@ -2896,16 +2899,21 @@ export default {
       });
     },
     lastfmConnect() {
+      clearInterval(this.lastfmChecker);
       lastfmAuth();
-      let lastfmChecker = setInterval(() => {
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+      this.lastfmChecker = setInterval(() => {
         const session = localStorage.getItem('lastfm');
-        if (session) {
-          this.$store.commit('updateLastfm', JSON.parse(session));
-          clearInterval(lastfmChecker);
+        if (session || Date.now() >= expiresAt) {
+          clearInterval(this.lastfmChecker);
+          this.lastfmChecker = null;
+          if (session) this.$store.commit('updateLastfm', JSON.parse(session));
         }
       }, 1000);
     },
     lastfmDisconnect() {
+      clearInterval(this.lastfmChecker);
+      this.lastfmChecker = null;
       localStorage.removeItem('lastfm');
       this.$store.commit('updateLastfm', {});
     },

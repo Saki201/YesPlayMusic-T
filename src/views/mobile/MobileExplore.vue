@@ -31,7 +31,7 @@
         @click="openPlaylist(item.id)"
       >
         <div class="cover-box">
-          <img :src="coverOf(item)" loading="lazy" alt="" />
+          <img decoding="async" :src="coverOf(item)" loading="lazy" alt="" />
         </div>
         <div class="name">{{ item.name }}</div>
         <div v-if="subTextOf(item)" class="sub">{{ subTextOf(item) }}</div>

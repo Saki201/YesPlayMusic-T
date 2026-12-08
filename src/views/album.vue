@@ -3,7 +3,7 @@
     <div class="playlist-info">
       <Cover
         :id="album.id"
-        :image-url="$filters.resizeImage(album.picUrl, 1024)"
+        :image-url="$filters.resizeImage(album.picUrl, 512)"
         :show-play-button="true"
         :always-show-shadow="true"
         :click-cover-to-play="true"
@@ -83,6 +83,7 @@
         <h2 class="disc">Disc {{ item.disc }}</h2>
         <TrackList
           :id="album.id"
+          ref="trackList"
           :tracks="item.tracks"
           :type="'album'"
           :list-name="album.name || ''"
@@ -98,6 +99,7 @@
     <div v-else>
       <TrackList
         :id="album.id"
+        ref="trackList"
         :tracks="tracks"
         :type="'album'"
         :list-name="album.name || ''"
@@ -181,7 +183,11 @@ import { getArtistAlbum } from '@/api/artist';
 import { getTrackDetail } from '@/api/track';
 import { getAlbum, albumDynamicDetail, likeAAlbum } from '@/api/album';
 import locale from '@/locale';
-import { splitSoundtrackAlbumTitle, splitAlbumTitle } from '@/utils/common';
+import {
+  freezeTracks,
+  splitSoundtrackAlbumTitle,
+  splitAlbumTitle,
+} from '@/utils/common';
 import NProgress from 'nprogress';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { groupBy, toPairs, sortBy } from 'lodash';
@@ -290,6 +296,17 @@ export default {
   beforeUnmount() {
     this.exitSelectionMode();
   },
+  activated() {
+    this.$nextTick(() => {
+      this.$root?.$refs?.scrollbar?.restorePosition();
+      const lists = this.$refs.trackList;
+      if (Array.isArray(lists)) {
+        lists.forEach(list => list?.syncVirtualWindow?.(true));
+      } else {
+        lists?.syncVirtualWindow?.(true);
+      }
+    });
+  },
   deactivated() {
     this.exitSelectionMode();
   },
@@ -343,7 +360,7 @@ export default {
       }, 1000);
       getAlbum(id).then(data => {
         this.album = data.album;
-        this.tracks = data.songs;
+        this.tracks = freezeTracks(data.songs);
         this.formatTitle();
         NProgress.done();
         this.show = true;
@@ -351,7 +368,7 @@ export default {
         // to get explicit mark
         let trackIDs = this.tracks.map(t => t.id);
         getTrackDetail(trackIDs.join(',')).then(data => {
-          this.tracks = data.songs;
+          this.tracks = freezeTracks(data.songs);
         });
 
         // get more album by this artist

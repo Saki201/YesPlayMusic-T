@@ -34,7 +34,7 @@ export function setMobileHeader(patch = {}) {
 
 let bridgeInitialized = false;
 let duckRestoreVolume = null;
-let lastAndroidSyncKey = '';
+let lastAndroidSync;
 
 // 从全屏播放页进入艺人/专辑等详情子页时的返回锚点：
 // 逐层返回出子页链后自动回到播放页；手动切底栏 Tab 或再次展开播放页时自动清空
@@ -203,42 +203,57 @@ export function requestAndroidAudioPermission() {
   }
 }
 
-export function syncAndroidPlayback(track, progressSec, playing) {
+export function syncAndroidPlayback(
+  track,
+  progressSec,
+  playing,
+  forceSync = false
+) {
   const bridge = typeof window !== 'undefined' ? window.__YPM_ANDROID__ : null;
-  if (!bridge?.updatePlayback || !track || !track.name) return;
+  if (!bridge?.updatePlayback || !track?.name) return false;
 
+  const isPlaying = playing === true;
+  const now = performance.now();
+  const posMs = Math.max(0, Math.round((Number(progressSec) || 0) * 1000));
+  const durMs = Math.max(
+    0,
+    Math.round(Number(track.dt || track.duration || 0))
+  );
+  const coverUrl = resolveAndroidCoverUrl(track);
   const title = String(track.name || 'YesPlayMusic-T');
   const artist = (track.ar || track.artists || [])
     .map(a => a?.name)
     .filter(Boolean)
     .join(' / ');
   const album = String(track.al?.name || track.album?.name || '');
-  const coverUrl = resolveAndroidCoverUrl(track);
-  const posMs = Math.max(0, Math.round((Number(progressSec) || 0) * 1000));
-  const durMs = Math.max(
-    0,
-    Math.round(Number(track.dt || track.duration || 0))
-  );
-  const isPlaying = playing === true;
-
-  // 节流：相同曲目与播放态且进度变化 < 1s 时不重复发 Intent 唤醒 Service
-  const bucket = Math.floor(posMs / 1000);
-  const key = `${track.id ?? ''}|${isPlaying ? 1 : 0}|${coverUrl}|${bucket}`;
-  if (key === lastAndroidSyncKey) return;
-  lastAndroidSyncKey = key;
+  const key = JSON.stringify([track.id, title, artist, album, coverUrl, durMs]);
+  if (
+    !forceSync &&
+    lastAndroidSync?.key === key &&
+    lastAndroidSync.isPlaying === isPlaying
+  ) {
+    const elapsed = now - lastAndroidSync.time;
+    const interpolated = lastAndroidSync.position + (isPlaying ? elapsed : 0);
+    const expected = durMs ? Math.min(durMs, interpolated) : interpolated;
+    if (elapsed < 15000 && Math.abs(posMs - expected) <= 1500) return true;
+  }
 
   try {
-    bridge.updatePlayback(
-      title,
-      artist,
-      album,
-      coverUrl,
-      isPlaying,
-      posMs,
-      durMs
-    );
+    const args = [title, artist, album, coverUrl, isPlaying, posMs, durMs];
+    if (forceSync) {
+      try {
+        // Android WebView 的桥接函数 length 不代表原生重载的参数个数。
+        bridge.updatePlayback(...args, true);
+      } catch (_) {
+        bridge.updatePlayback(...args);
+      }
+    } else {
+      bridge.updatePlayback(...args);
+    }
+    lastAndroidSync = { key, isPlaying, time: now, position: posMs };
+    return true;
   } catch (_) {
-    /* ignore */
+    return false;
   }
 }
 

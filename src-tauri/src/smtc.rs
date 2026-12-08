@@ -17,7 +17,7 @@ mod win {
 
     struct SmtcState {
         controls: MediaControls,
-        last_track_key: String,
+        last_track_id: Value,
         last_playing: Option<bool>,
         last_sync_at: Instant,
         last_sync_progress: f64,
@@ -29,10 +29,9 @@ mod win {
     static SMTC: Mutex<Option<SmtcState>> = Mutex::new(None);
 
     fn eval_player(app: &AppHandle, js: &str) {
-        let app2 = app.clone();
         let js = js.to_string();
-        let _ = app2.clone().run_on_main_thread(move || {
-            if let Some(win) = app2.get_webview_window("main") {
+        crate::dispatch_after_resume(app, move |app| {
+            if let Some(win) = app.get_webview_window("main") {
                 let _ = win.eval(&js);
             }
         });
@@ -106,7 +105,7 @@ mod win {
         let _ = controls.set_playback(MediaPlayback::Stopped);
         *SMTC.lock().unwrap() = Some(SmtcState {
             controls,
-            last_track_key: String::new(),
+            last_track_id: Value::Null,
             last_playing: None,
             last_sync_at: Instant::now(),
             last_sync_progress: 0.0,
@@ -128,7 +127,7 @@ mod win {
         format!("{base}?param=512y512")
     }
 
-    pub fn update(state: &Value) {
+    pub fn update(state: &Value, metadata_changed: bool) {
         let mut guard = SMTC.lock().unwrap();
         let Some(st) = guard.as_mut() else { return };
 
@@ -143,58 +142,49 @@ mod win {
             .max(0.0);
         let track = state.get("currentTrack").unwrap_or(&Value::Null);
 
-        let title = track
+        let Some(title) = track
             .get("name")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if title.is_empty() {
-            if st.last_playing.is_some() {
+            .filter(|title| !title.is_empty())
+        else {
+            if st.last_playing.take().is_some() {
                 let _ = st.controls.set_playback(MediaPlayback::Stopped);
-                st.last_playing = None;
             }
+            st.last_track_id = Value::Null;
             return;
-        }
-
-        let artist = track
-            .get("ar")
-            .or_else(|| track.get("artists"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|a| a.get("name").and_then(Value::as_str))
-                    .collect::<Vec<_>>()
-                    .join(" / ")
-            })
-            .unwrap_or_default();
-        let album = track
-            .get("al")
-            .or_else(|| track.get("album"))
-            .and_then(|al| al.get("name"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let raw_cover = track
-            .get("al")
-            .or_else(|| track.get("album"))
-            .and_then(|al| al.get("picUrl"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let cover = normalize_cover(raw_cover);
-        let dt_ms = track.get("dt").and_then(Value::as_u64).unwrap_or(0);
-        let id_key = track
-            .get("id")
-            .map(|v| v.to_string())
-            .unwrap_or_default();
-        let track_key = format!("{id_key}|{title}|{cover}");
-
-        let track_changed = st.last_track_key != track_key;
+        };
+        let track_id = track.get("id").unwrap_or(&Value::Null);
+        let track_changed =
+            metadata_changed || &st.last_track_id != track_id || st.last_playing.is_none();
         if track_changed {
-            st.last_track_key = track_key;
+            st.last_track_id = track_id.clone();
+            let artist = track
+                .get("ar")
+                .or_else(|| track.get("artists"))
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|artist| artist.get("name").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                })
+                .unwrap_or_default();
+            let album = track.get("al").or_else(|| track.get("album"));
+            let album_name = album
+                .and_then(|album| album.get("name"))
+                .and_then(Value::as_str);
+            let cover = normalize_cover(
+                album
+                    .and_then(|album| album.get("picUrl"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            );
+            let dt_ms = track.get("dt").and_then(Value::as_u64).unwrap_or(0);
             let meta = MediaMetadata {
-                title: Some(&title),
+                title: Some(title),
                 artist: (!artist.is_empty()).then_some(artist.as_str()),
-                album: (!album.is_empty()).then_some(album.as_str()),
+                album: album_name.filter(|name| !name.is_empty()),
                 cover_url: (!cover.is_empty()).then_some(cover.as_str()),
                 duration: (dt_ms > 0).then(|| Duration::from_millis(dt_ms)),
             };
@@ -236,9 +226,9 @@ pub fn init(app: &AppHandle) {
     let _ = app;
 }
 
-pub fn update(state: &Value) {
+pub fn update(state: &Value, metadata_changed: bool) {
     #[cfg(windows)]
-    win::update(state);
+    win::update(state, metadata_changed);
     #[cfg(not(windows))]
-    let _ = state;
+    let _ = (state, metadata_changed);
 }

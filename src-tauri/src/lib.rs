@@ -24,7 +24,7 @@ mod update;
 #[cfg(desktop)]
 use serde_json::Value;
 #[cfg(desktop)]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(desktop)]
 use tauri::{Emitter, Manager};
 #[cfg(not(desktop))]
@@ -51,6 +51,27 @@ const BASE_WEBVIEW_ARGS: &str = "\
 
 #[cfg(desktop)]
 static FOCUS_GEN: AtomicU64 = AtomicU64::new(0);
+#[cfg(desktop)]
+static LAST_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static HIDDEN_TO_TRAY: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static WEBVIEW_SUSPENDED: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static WEBVIEW_SUSPEND_PENDING: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static SUSPEND_GENERATION: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "windows")]
+type WakeAction = Box<dyn FnOnce(&tauri::AppHandle) + Send>;
+#[cfg(target_os = "windows")]
+static PENDING_WAKE_ACTIONS: std::sync::Mutex<Vec<WakeAction>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(desktop)]
+fn emit_maximized(win: &tauri::WebviewWindow, maximized: bool) {
+    if LAST_MAXIMIZED.swap(maximized, Ordering::Relaxed) != maximized {
+        let _ = win.emit("isMaximized", serde_json::json!([maximized]));
+    }
+}
 
 /// 整理 Rust 宿主进程默认堆并修剪冷工作集，释放启动期/临时页的常驻私有工作集（不丢数据）。
 #[cfg(target_os = "windows")]
@@ -133,12 +154,204 @@ pub fn set_webview_memory_low(win: &tauri::WebviewWindow, low: bool) {
     });
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(all(desktop, not(target_os = "windows")))]
 pub fn set_webview_memory_low(_win: &tauri::WebviewWindow, _low: bool) {}
+
+/// 从主线程调用，确保在发送播放指令前同步恢复 WebView2。
+#[cfg(target_os = "windows")]
+fn resume_webview(app: &tauri::AppHandle) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use windows_core::Interface;
+
+    SUSPEND_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    let visible = !HIDDEN_TO_TRAY.load(Ordering::Relaxed) || win.is_visible().unwrap_or(false);
+    if visible {
+        HIDDEN_TO_TRAY.store(false, Ordering::Relaxed);
+    }
+    // 正在挂起时，只恢复可见性；完成回调会根据世代号恢复 WebView。
+    let resume = WEBVIEW_SUSPENDED.load(Ordering::Relaxed);
+    if resume || visible {
+        let _ = win.with_webview(move |webview| unsafe {
+            let controller = webview.controller();
+            if resume {
+                if let Ok(core) = controller
+                    .CoreWebView2()
+                    .and_then(|core| core.cast::<ICoreWebView2_3>())
+                {
+                    if core.Resume().is_ok() {
+                        WEBVIEW_SUSPENDED.store(false, Ordering::Relaxed);
+                    }
+                }
+            }
+            if visible {
+                let _ = controller.SetIsVisible(true);
+            }
+        });
+        if !visible {
+            schedule_tray_suspend(app);
+        }
+    }
+}
+
+#[cfg(all(desktop, not(target_os = "windows")))]
+fn resume_webview(_app: &tauri::AppHandle) {}
+
+#[cfg(desktop)]
+fn dispatch_after_resume(
+    app: &tauri::AppHandle,
+    action: impl FnOnce(&tauri::AppHandle) + Send + 'static,
+) {
+    let main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        #[cfg(target_os = "windows")]
+        if WEBVIEW_SUSPEND_PENDING.load(Ordering::Relaxed) {
+            PENDING_WAKE_ACTIONS.lock().unwrap().push(Box::new(action));
+            return;
+        }
+        resume_webview(&main);
+        action(&main);
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn drain_pending_wake_actions(app: &tauri::AppHandle) {
+    let actions = std::mem::take(&mut *PENDING_WAKE_ACTIONS.lock().unwrap());
+    if !actions.is_empty() {
+        for action in actions {
+            action(app);
+        }
+        schedule_tray_suspend(app);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn can_suspend_webview() -> bool {
+    HIDDEN_TO_TRAY.load(Ordering::Relaxed)
+        && !download::has_active_tasks()
+        && !ipc::player_is_busy(&server::PLAYER_STATE.lock().unwrap())
+}
+
+#[cfg(target_os = "windows")]
+fn try_suspend_webview(app: &tauri::AppHandle, generation: u64) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows_core::Interface;
+
+    if SUSPEND_GENERATION.load(Ordering::Relaxed) != generation
+        || !can_suspend_webview()
+        || WEBVIEW_SUSPENDED.load(Ordering::Relaxed)
+        || WEBVIEW_SUSPEND_PENDING.load(Ordering::Relaxed)
+    {
+        return;
+    }
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    if !matches!(win.is_visible(), Ok(false)) {
+        return;
+    }
+    let main = app.clone();
+    let window = win.clone();
+    let _ = win.with_webview(move |webview| unsafe {
+        let controller = webview.controller();
+        let Ok(core) = controller
+            .CoreWebView2()
+            .and_then(|core| core.cast::<ICoreWebView2_3>())
+        else {
+            return;
+        };
+        if controller.SetIsVisible(false).is_err() {
+            return;
+        }
+        let on_complete = TrySuspendCompletedHandler::create(Box::new({
+            let core = core.clone();
+            let controller = controller.clone();
+            let main = main.clone();
+            let window = window.clone();
+            move |result, suspended| {
+                let visible = !HIDDEN_TO_TRAY.load(Ordering::Relaxed)
+                    || window.is_visible().unwrap_or(false);
+                let needs_wake = visible
+                    || SUSPEND_GENERATION.load(Ordering::Relaxed) != generation
+                    || !can_suspend_webview()
+                    || !PENDING_WAKE_ACTIONS.lock().unwrap().is_empty();
+                let mut suspended = result.is_ok() && suspended;
+                if needs_wake {
+                    if core.Resume().is_ok() {
+                        suspended = false;
+                    }
+                    if visible {
+                        let _ = controller.SetIsVisible(true);
+                    }
+                }
+                WEBVIEW_SUSPENDED.store(suspended, Ordering::Relaxed);
+                WEBVIEW_SUSPEND_PENDING.store(false, Ordering::Relaxed);
+                drain_pending_wake_actions(&main);
+                Ok(())
+            }
+        }));
+        WEBVIEW_SUSPEND_PENDING.store(true, Ordering::Relaxed);
+        if core.TrySuspend(&on_complete).is_err() {
+            if !HIDDEN_TO_TRAY.load(Ordering::Relaxed) || window.is_visible().unwrap_or(false) {
+                let _ = controller.SetIsVisible(true);
+            }
+            WEBVIEW_SUSPENDED.store(false, Ordering::Relaxed);
+            WEBVIEW_SUSPEND_PENDING.store(false, Ordering::Relaxed);
+            drain_pending_wake_actions(&main);
+        }
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn schedule_tray_suspend(app: &tauri::AppHandle) {
+    if !HIDDEN_TO_TRAY.load(Ordering::Relaxed) {
+        return;
+    }
+    let generation = SUSPEND_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        let main = app.clone();
+        let _ = app.run_on_main_thread(move || try_suspend_webview(&main, generation));
+    });
+}
+
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        #[cfg(target_os = "windows")]
+        HIDDEN_TO_TRAY.store(false, Ordering::Relaxed);
+        let _ = win.show();
+        resume_webview(app);
+        set_webview_memory_low(&win, false);
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+#[cfg(desktop)]
+fn hide_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        if win.hide().is_ok() {
+            #[cfg(target_os = "windows")]
+            HIDDEN_TO_TRAY.store(true, Ordering::Relaxed);
+            set_webview_memory_low(&win, true);
+            tauri::async_runtime::spawn_blocking(trim_host_memory);
+            #[cfg(target_os = "windows")]
+            schedule_tray_suspend(app);
+        }
+    }
+}
 
 #[cfg(not(desktop))]
 #[tauri::command]
-fn set_taskbar_cover(_url: String, _data_base64: String) {}
+async fn set_taskbar_cover(url: String, data_base64: String) -> bool {
+    let _ = (url, data_base64);
+    true
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -162,12 +375,7 @@ pub fn run() {
         builder = builder
             // 单实例：再次启动时唤起已有窗口
             .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-                if let Some(win) = app.get_webview_window("main") {
-                    set_webview_memory_low(&win, false);
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
-                }
+                show_main_window(app);
             }))
             // 窗口大小/位置持久化（排除 FULLSCREEN 标志，避免退出全屏后下次启动还原为全屏状态）
             .plugin(
@@ -227,6 +435,7 @@ pub fn run() {
             download::download_clear_completed,
             download::download_open_folder,
             download::download_confirm_android_publish,
+            download::download_replay_android_publishes,
             download::download_set_session_cookie,
         ]);
     }
@@ -268,6 +477,7 @@ pub fn run() {
             download::download_clear_completed,
             download::download_open_folder,
             download::download_confirm_android_publish,
+            download::download_replay_android_publishes,
             download::download_set_session_cookie,
         ]);
     }
@@ -325,20 +535,26 @@ pub fn run() {
                 enable_local_notifications(&win);
 
                 let w = win.clone();
+                let minimized = AtomicBool::new(false);
                 win.on_window_event(move |event| match event {
                     tauri::WindowEvent::Resized(_) => {
-                        if w.is_minimized().unwrap_or(false) {
+                        let is_minimized = w.is_minimized().unwrap_or(false);
+                        if is_minimized && !minimized.swap(is_minimized, Ordering::Relaxed) {
                             set_webview_memory_low(&w, true);
-                            trim_host_memory();
+                            tauri::async_runtime::spawn_blocking(trim_host_memory);
+                        } else if !is_minimized {
+                            minimized.store(false, Ordering::Relaxed);
                         }
-                        let _ = w.emit(
-                            "isMaximized",
-                            serde_json::json!([w.is_maximized().unwrap_or(false)]),
-                        );
+                        if let Ok(maximized) = w.is_maximized() {
+                            emit_maximized(&w, maximized);
+                        }
                     }
                     tauri::WindowEvent::Focused(true) => {
                         FOCUS_GEN.fetch_add(1, Ordering::Relaxed);
+                        resume_webview(w.app_handle());
                         set_webview_memory_low(&w, false);
+                        #[cfg(target_os = "windows")]
+                        taskbar::refresh_visible_progress(w.app_handle());
                     }
                     tauri::WindowEvent::Focused(false) => {
                         let gen = FOCUS_GEN.fetch_add(1, Ordering::Relaxed) + 1;
@@ -348,9 +564,12 @@ pub fn run() {
                             if FOCUS_GEN.load(Ordering::Relaxed) != gen {
                                 return;
                             }
-                            if !w_bg.is_focused().unwrap_or(true) {
+                            if !w_bg.is_focused().unwrap_or(true)
+                                && w_bg.is_visible().unwrap_or(false)
+                                && !w_bg.is_minimized().unwrap_or(true)
+                            {
                                 set_webview_memory_low(&w_bg, true);
-                                trim_host_memory();
+                                let _ = tokio::task::spawn_blocking(trim_host_memory).await;
                             }
                         });
                     }
@@ -361,18 +580,6 @@ pub fn run() {
                         }
                     }
                     _ => {}
-                });
-
-                tauri::async_runtime::spawn(async {
-                    tokio::time::sleep(std::time::Duration::from_secs(12)).await;
-                    trim_host_memory();
-                    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(180));
-                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                    ticker.tick().await;
-                    loop {
-                        ticker.tick().await;
-                        trim_host_memory();
-                    }
                 });
 
                 taskbar::init(app.handle());

@@ -41,11 +41,19 @@ const routes = [
     path: '/playlist/:id',
     name: 'playlist',
     component: () => import('@/views/playlist.vue'),
+    meta: {
+      keepAlive: true,
+      savePosition: true,
+    },
   },
   {
     path: '/album/:id',
     name: 'album',
     component: () => import('@/views/album.vue'),
+    meta: {
+      keepAlive: true,
+      savePosition: true,
+    },
   },
   {
     path: '/artist/:id',
@@ -62,6 +70,7 @@ const routes = [
     component: () => import('@/views/artistMV.vue'),
     meta: {
       keepAlive: true,
+      savePosition: true,
     },
   },
   {
@@ -84,6 +93,7 @@ const routes = [
     component: () => import('@/views/search.vue'),
     meta: {
       keepAlive: true,
+      savePosition: true,
     },
   },
   {
@@ -121,6 +131,8 @@ const routes = [
     component: () => import('@/views/playlist.vue'),
     meta: {
       requireLogin: true,
+      keepAlive: true,
+      savePosition: true,
     },
   },
   {
@@ -134,6 +146,8 @@ const routes = [
     component: () => import('@/views/dailyTracks.vue'),
     meta: {
       requireAccountLogin: true,
+      keepAlive: true,
+      savePosition: true,
     },
   },
   {
@@ -143,6 +157,19 @@ const routes = [
   },
 ];
 
+// 必须早于 createRouter 注册 popstate，确保在 Vue Router 触发 beforeEach 之前感知前进/后退
+let pendingPopNavigation = false;
+let lastNavigationWasPop = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    pendingPopNavigation = true;
+  });
+}
+
+export function isPopNavigation() {
+  return lastNavigationWasPop;
+}
+
 const router = createRouter({
   history: process.env.IS_ELECTRON
     ? createWebHashHistory()
@@ -151,6 +178,8 @@ const router = createRouter({
 });
 
 router.beforeEach((to, from, next) => {
+  lastNavigationWasPop = pendingPopNavigation;
+  pendingPopNavigation = false;
   if (to.meta.requireAccountLogin) {
     if (isAccountLoggedIn()) {
       next();

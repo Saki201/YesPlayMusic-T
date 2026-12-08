@@ -24,6 +24,9 @@ use crate::{osd, shortcuts, tray};
 /// 记录进入全屏前窗口是否处于最大化状态，退出全屏时恢复
 #[cfg(desktop)]
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+#[cfg(desktop)]
+static PLAYER_SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static SETTINGS_SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// 校验并规范化代理 URL（白名单协议 + 合法 host:port，拒绝空白/控制字符，
 /// 防止恶意配置注入 WebView2 `--proxy-server=` 启动参数）。
@@ -103,7 +106,7 @@ async fn set_fullscreen_serialized(
                     let _ = win.maximize();
                 }
                 crate::taskbar::set_fullscreen_frame(&win, false);
-                let _ = win.emit("isMaximized", serde_json::json!([restore_max]));
+                crate::emit_maximized(&win, restore_max);
             }
         }
         let actual_fs = win.is_fullscreen().unwrap_or(target);
@@ -145,11 +148,8 @@ pub fn handle_close(app: &AppHandle) -> bool {
             false
         }
         "minimizeToTray" => {
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.hide();
-                crate::set_webview_memory_low(&win, true);
-                crate::trim_host_memory();
-            }
+            let main = app.clone();
+            let _ = app.run_on_main_thread(move || crate::hide_main_window(&main));
             true
         }
         _ => {
@@ -163,11 +163,8 @@ pub fn handle_close(app: &AppHandle) -> bool {
                 ))
                 .show(move |minimize| {
                     if minimize {
-                        if let Some(win) = app2.get_webview_window("main") {
-                            let _ = win.hide();
-                            crate::set_webview_memory_low(&win, true);
-                            crate::trim_host_memory();
-                        }
+                        let main = app2.clone();
+                        let _ = app2.run_on_main_thread(move || crate::hide_main_window(&main));
                     } else {
                         app2.exit(0);
                     }
@@ -192,8 +189,6 @@ pub async fn ipc_send(
         #[cfg(desktop)]
         "minimize" => {
             let _ = window.minimize();
-            crate::set_webview_memory_low(&window, true);
-            crate::trim_host_memory();
         }
         #[cfg(desktop)]
         "maximizeOrUnmaximize" => {
@@ -212,7 +207,7 @@ pub async fn ipc_send(
                         let _ = win.maximize();
                     }
                     let next = win.is_maximized().unwrap_or(!maximized);
-                    let _ = win.emit("isMaximized", serde_json::json!([next]));
+                    crate::emit_maximized(&win, next);
                     let _ = tx.send(next);
                 })
                 .is_ok()
@@ -265,12 +260,8 @@ pub async fn ipc_send(
         }
         #[cfg(desktop)]
         "restoreWindow" => {
-            if let Some(win) = app.get_webview_window("main") {
-                crate::set_webview_memory_low(&win, false);
-                let _ = win.show();
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            }
+            let main = app.clone();
+            let _ = app.run_on_main_thread(move || crate::show_main_window(&main));
         }
         // Win11 Snap Layouts：上报自绘最大化按钮物理像素矩形
         #[cfg(desktop)]
@@ -322,23 +313,34 @@ pub async fn ipc_send(
 
         // ---- 设置同步（store/plugins/sendSettings.js → ipcMain.js 'settings'）----
         "settings" => {
-            if let Some(settings) = args.first() {
-                app.state::<Settings>().update_settings(settings.clone());
+            if let Some(settings) = args.first().cloned() {
+                let _sync = SETTINGS_SYNC.lock().await;
+                let settings_app = app.clone();
+                #[cfg(desktop)]
+                let incoming = settings.clone();
+                let _previous = tokio::task::spawn_blocking(move || {
+                    settings_app.state::<Settings>().update_settings(settings)
+                })
+                .await
+                .map_err(|err| err.to_string())?;
                 #[cfg(desktop)]
                 {
-                    let enable_shortcut = settings
-                        .get("enableGlobalShortcut")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(true);
-                    let enable_tb_progress = settings
-                        .get("enableTaskbarProgress")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(true);
-                    crate::taskbar::set_progress_enabled(&app, enable_tb_progress);
-                    if enable_shortcut {
-                        shortcuts::re_register(&app);
-                    } else {
-                        shortcuts::unregister_all(&app);
+                    let enabled = |value: &Value, key: &str| {
+                        value.get(key).and_then(Value::as_bool).unwrap_or(true)
+                    };
+                    let shortcuts_on = enabled(&incoming, "enableGlobalShortcut");
+                    let progress_on = enabled(&incoming, "enableTaskbarProgress");
+                    if progress_on != enabled(&_previous, "enableTaskbarProgress") {
+                        crate::taskbar::set_progress_enabled(&app, progress_on);
+                    }
+                    if shortcuts_on != enabled(&_previous, "enableGlobalShortcut")
+                        || incoming.get("shortcuts") != _previous.get("shortcuts")
+                    {
+                        if shortcuts_on {
+                            shortcuts::re_register(&app);
+                        } else {
+                            shortcuts::unregister_all(&app);
+                        }
                     }
                 }
             }
@@ -551,7 +553,7 @@ pub async fn ipc_send(
         #[cfg(desktop)]
         "osdUpdateConfig" => {
             if let Some(patch) = args.first() {
-                osd::update_config(&app, patch);
+                osd::update_config(&app, patch.clone()).await;
             }
         }
 
@@ -573,23 +575,26 @@ pub async fn ipc_send(
 /// release 为 windows_subsystem 无控制台，借此把排查线索留存到
 /// `%APPDATA%/com.qier222.yesplaymusic-t/error.log`。
 #[tauri::command]
-pub fn log_error(app: AppHandle, message: String) {
-    use std::fs::OpenOptions;
-    use std::io::Write;
-    use std::time::{SystemTime, UNIX_EPOCH};
+pub async fn log_error(app: AppHandle, message: String) {
+    let _ = tokio::task::spawn_blocking(move || {
+        use std::fs::OpenOptions;
+        use std::io::Write;
+        use std::time::{SystemTime, UNIX_EPOCH};
 
-    let dir = crate::settings::app_data_dir(&app);
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    if let Ok(mut f) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("error.log"))
-    {
-        let _ = writeln!(f, "[{stamp}] {message}");
-    }
+        let dir = crate::settings::app_data_dir(&app);
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if let Ok(mut f) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("error.log"))
+        {
+            let _ = writeln!(f, "[{stamp}] {message}");
+        }
+    })
+    .await;
 }
 
 const CUSTOM_BG_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
@@ -720,23 +725,55 @@ pub async fn clear_custom_background(app: AppHandle) -> Result<Value, String> {
     Ok(Value::Bool(true))
 }
 
-/// 前端每秒推送播放状态，缓存给 /player 对外接口；
-/// 桌面歌词窗口开着时顺带以 osd-state 事件转发（页面据此插值进度、检测切歌）
+fn merge_player_state(previous: &mut Value, incoming: Value) {
+    let Value::Object(incoming) = incoming else {
+        return;
+    };
+    if !previous.is_object() {
+        *previous = Value::Object(incoming);
+        return;
+    }
+    previous.as_object_mut().expect("播放状态为对象").extend(incoming);
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn player_is_busy(state: &Value) -> bool {
+    state.get("playing") == Some(&Value::Bool(true))
+        || state.get("loading") == Some(&Value::Bool(true))
+}
+
+/// 保存增量播放状态供 /player 查询，桌面媒体控件和歌词窗口使用合并后的状态。
 #[tauri::command]
 pub async fn update_player_state(app: AppHandle, state: Value) {
     #[cfg(desktop)]
+    let _sync = PLAYER_SYNC.lock().await;
+    let mut previous = crate::server::PLAYER_STATE.lock().unwrap();
+    #[cfg(desktop)]
+    let track_changed = state
+        .get("currentTrack")
+        .is_some_and(|track| previous.get("currentTrack") != Some(track));
+    #[cfg(target_os = "windows")]
+    let was_busy = player_is_busy(&previous);
+    merge_player_state(&mut previous, state);
+    #[cfg(desktop)]
     {
+        let state = previous.clone();
+        drop(previous);
+        #[cfg(target_os = "windows")]
+        {
+            let is_busy = player_is_busy(&state);
+            if was_busy && !is_busy {
+                crate::schedule_tray_suspend(&app);
+            }
+        }
         if app.get_webview_window("lyrics").is_some() {
             let _ = app.emit_to("lyrics", "osd-state", &state);
         }
-        // 任务栏缩略图 + 进度条：播放按钮图标 + 封面 + 标题 + 进度
-        crate::taskbar::update_track(&app, &state);
-        // Windows 原生 SMTC 媒体卡片与系统多媒体按键
-        crate::smtc::update(&state);
+        crate::taskbar::update_track(&app, &state, track_changed);
+        crate::smtc::update(&state, track_changed);
     }
     #[cfg(not(desktop))]
     let _ = &app;
-    *crate::server::PLAYER_STATE.lock().unwrap() = state;
 }
 
 #[cfg(target_os = "windows")]
@@ -782,6 +819,44 @@ mod tests {
         assert_eq!(sanitize_proxy_url("file:///etc/passwd"), None);
         assert_eq!(sanitize_proxy_url("http://127.0.0.1"), None);
         assert_eq!(sanitize_proxy_url(""), None);
+    }
+
+    #[test]
+    fn player_state_preserves_omitted_track_and_clears_explicit_null() {
+        use serde_json::json;
+        let mut state = serde_json::Value::Null;
+        super::merge_player_state(
+            &mut state,
+            json!({"progress": 1, "currentTrack": {"id": 1}}),
+        );
+        super::merge_player_state(&mut state, json!({"progress": 2, "playing": true}));
+        assert_eq!(state["currentTrack"]["id"], 1);
+        assert_eq!(state["progress"], 2);
+        assert_eq!(state["playing"], true);
+        super::merge_player_state(&mut state, json!({"currentTrack": null, "playing": false}));
+        assert_eq!(state.get("currentTrack"), Some(&serde_json::Value::Null));
+        assert_eq!(state["progress"], 2);
+        assert_eq!(state["playing"], false);
+        super::merge_player_state(&mut state, json!({"currentTrack": {"id": 2}}));
+        assert_eq!(state["currentTrack"]["id"], 2);
+    }
+
+    #[test]
+    fn player_state_preserves_loading_until_explicitly_cleared() {
+        use super::{merge_player_state, player_is_busy};
+        use serde_json::json;
+
+        let mut state = json!({"playing": true});
+        merge_player_state(&mut state, json!({"playing": false, "loading": true}));
+        assert!(player_is_busy(&state));
+        merge_player_state(&mut state, json!({"progress": 2}));
+        assert_eq!(state["loading"], true);
+        assert!(player_is_busy(&state));
+        merge_player_state(&mut state, json!({"loading": false}));
+        assert!(!player_is_busy(&state));
+        merge_player_state(&mut state, json!({"playing": true, "loading": null}));
+        assert!(state["loading"].is_null());
+        assert!(player_is_busy(&state));
     }
 
     #[test]

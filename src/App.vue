@@ -67,12 +67,15 @@
         @scroll="handleScroll"
       >
         <router-view v-slot="{ Component, route }">
-          <keep-alive :include="keepAliveComponents" :max="1">
+          <keep-alive
+            :include="
+              isMobile ? mobileKeepAliveComponents : keepAliveComponents
+            "
+            :max="isMobile ? 1 : 6"
+          >
             <component
               :is="resolveSecondaryComponent(Component, route)"
-              :key="
-                !isMobile && route.meta.keepAlive ? route.name : route.fullPath
-              "
+              :key="route.fullPath"
             />
           </keep-alive>
         </router-view>
@@ -192,7 +195,17 @@ export default {
         explore: false,
         library: false,
       },
-      keepAliveComponents: ['Artist', 'ArtistMV', 'Next', 'Search', 'Login'],
+      keepAliveComponents: [
+        'Playlist',
+        'Album',
+        'DailyTracks',
+        'Artist',
+        'ArtistMV',
+        'Next',
+        'Search',
+        'Login',
+      ],
+      mobileKeepAliveComponents: ['Next', 'Login'],
       lyricsMounted: false,
       hiddenTrimTimer: null,
     };
@@ -274,8 +287,13 @@ export default {
       },
     },
     '$route.fullPath'() {
-      if (this.isMobile && !this.isPrimaryRoute) {
+      if (this.isPrimaryRoute) return;
+      if (this.isMobile) {
         mobileState.header.scrolled = false;
+        this.$nextTick(() => {
+          this.$refs.scrollerSecondary?.scrollTo(0, 0);
+        });
+      } else if (!this.$route.meta?.savePosition) {
         this.$nextTick(() => {
           this.$refs.scrollerSecondary?.scrollTo(0, 0);
         });

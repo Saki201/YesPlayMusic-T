@@ -1,6 +1,6 @@
 import request from '@/utils/request';
 import { mapTrackPlayableStatus } from '@/utils/common';
-import { cacheAlbum, getAlbumFromCache } from '@/utils/db';
+import { cacheAlbum, getAlbumFromCache, getCacheClearEpoch } from '@/utils/db';
 
 /**
  * 获取专辑内容
@@ -9,6 +9,7 @@ import { cacheAlbum, getAlbumFromCache } from '@/utils/db';
  */
 export function getAlbum(id) {
   const fetchLatest = () => {
+    const clearEpoch = getCacheClearEpoch();
     return request({
       url: '/album',
       method: 'get',
@@ -16,16 +17,19 @@ export function getAlbum(id) {
         id,
       },
     }).then(data => {
-      cacheAlbum(id, data);
+      cacheAlbum(id, data, clearEpoch);
       data.songs = mapTrackPlayableStatus(data.songs);
       return data;
     });
   };
-  fetchLatest();
-
-  return getAlbumFromCache(id).then(result => {
-    return result ?? fetchLatest();
-  });
+  const latest = fetchLatest();
+  latest.catch(() => {});
+  return getAlbumFromCache(id)
+    .catch(() => undefined)
+    .then(result => {
+      if (result) result.songs = mapTrackPlayableStatus(result.songs);
+      return result ?? latest;
+    });
 }
 
 /**

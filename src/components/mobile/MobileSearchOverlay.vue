@@ -72,6 +72,7 @@
             >
               <img
                 v-if="item.cover"
+                decoding="async"
                 :src="item.cover"
                 class="thumb"
                 :class="{ round: item.kind === 'artist' }"

@@ -28,7 +28,7 @@
           :aria-label="isLoggedIn ? '账号菜单' : '登录'"
           @click="openAccountSheet"
         >
-          <img :src="avatarUrl" alt="" loading="lazy" />
+          <img decoding="async" :src="avatarUrl" alt="" loading="lazy" />
         </button>
       </div>
     </template>
@@ -79,7 +79,7 @@
 
     <ContextMenu ref="accountMenu">
       <div v-if="isLoggedIn" class="item-info">
-        <img :src="avatarUrl" loading="lazy" />
+        <img decoding="async" :src="avatarUrl" loading="lazy" />
         <div class="info">
           <div class="title">{{ data?.user?.nickname || '网易云用户' }}</div>
           <div class="subtitle">

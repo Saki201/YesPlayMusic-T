@@ -1,4 +1,5 @@
 import router from '@/router';
+import store from '@/store';
 import { doLogout, getCookie } from '@/utils/auth';
 import axios from 'axios';
 
@@ -42,13 +43,7 @@ service.interceptors.request.use(function (config) {
     config.params.realIP = '211.161.244.70';
   }
 
-  // Force real_ip（settings 损坏时不阻断请求）
-  let settings = {};
-  try {
-    settings = JSON.parse(localStorage.getItem('settings') || '{}') || {};
-  } catch (e) {
-    settings = {};
-  }
+  const settings = store.state.settings;
   const enableRealIP = settings.enableRealIP;
   const realIP = settings.realIP;
   if (process.env.VUE_APP_REAL_IP) {

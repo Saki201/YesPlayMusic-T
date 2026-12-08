@@ -5,14 +5,20 @@
       <div
         v-if="coverUrl"
         class="hero-aura"
-        :style="{ backgroundImage: `url(${coverUrl})` }"
+        :style="{ backgroundImage: `url(${coverAuraUrl})` }"
         aria-hidden="true"
       ></div>
       <div class="hero-aura-fade" aria-hidden="true"></div>
 
       <div class="hero-content">
         <div class="cover-frame">
-          <img v-if="coverUrl" :src="coverUrl" loading="eager" alt="" />
+          <img
+            v-if="coverUrl"
+            decoding="async"
+            :src="coverUrl"
+            loading="eager"
+            alt=""
+          />
           <div v-else class="cover-fallback">♪</div>
         </div>
 
@@ -21,6 +27,7 @@
         <div class="pl-creator">
           <img
             v-if="playlist.creator?.avatarUrl"
+            decoding="async"
             :src="avatarUrl"
             class="creator-avatar"
             alt=""
@@ -172,15 +179,21 @@
         正在加载歌单曲目…
       </div>
 
-      <div v-else-if="displayedTracks.length" class="track-rows">
+      <div
+        v-else-if="displayedTracks.length"
+        ref="trackRows"
+        class="track-rows"
+        :style="virtualPadding"
+      >
         <div
-          v-for="track in displayedTracks"
+          v-for="(track, idx) in visibleTracks"
           :key="track.id"
           class="track-row"
           :class="{
             playing: isPlayingTrack(track.id),
             selecting: selectionMode,
             selected: selectionMode && isTrackSelected(track),
+            'is-last-row': firstTrackIndex + idx === displayedTracks.length - 1,
           }"
           @click="onRowClick(track)"
         >
@@ -205,7 +218,12 @@
             </svg>
           </span>
           <div class="row-cover">
-            <img :src="trackCoverOf(track)" loading="lazy" alt="" />
+            <img
+              decoding="async"
+              :src="trackCoverOf(track)"
+              loading="lazy"
+              alt=""
+            />
             <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
               <span
                 class="m-eq-bars"
@@ -328,7 +346,11 @@
           <div class="bottom-sheet action-sheet">
             <div class="sheet-grab" @click="closeTrackSheet"></div>
             <div class="action-track-head">
-              <img :src="trackCoverOf(activeTrackMenu)" alt="" />
+              <img
+                decoding="async"
+                :src="trackCoverOf(activeTrackMenu)"
+                alt=""
+              />
               <div class="at-meta">
                 <div class="at-name">{{ activeTrackMenu.name }}</div>
                 <div class="at-sub">{{ artistAlbumOf(activeTrackMenu) }}</div>
@@ -409,7 +431,8 @@ import {
   subscribePlaylist,
 } from '@/api/playlist';
 import { getTrackDetail } from '@/api/track';
-import { getTrackSubTitle } from '@/utils/common';
+import { freezeTracks, getTrackSubTitle, trackCollator } from '@/utils/common';
+import { getVirtualRows, virtualRowPadding } from '@/utils/virtualRows';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { mobileState, setMobileHeader, triggerHaptic } from '@/utils/mobile';
 import locale from '@/locale';
@@ -420,6 +443,8 @@ import {
   openAddTracksToPlaylistModal,
   openBatchDownloadModal,
 } from '@/utils/downloadClient';
+
+const TRACK_ROW_HEIGHT = 60;
 
 export default {
   name: 'MobilePlaylist',
@@ -432,6 +457,9 @@ export default {
       tracks: [],
       showFilterBar: false,
       filterQuery: '',
+      appliedFilterQuery: '',
+      virtualStart: 0,
+      virtualEnd: 24,
       sortMode: 'default',
       showDescSheet: false,
       showSortSheet: false,
@@ -468,6 +496,9 @@ export default {
       if (!raw) return '';
       if (raw.startsWith('/')) return raw;
       return `${raw.replace(/^http:/, 'https:')}?param=512y512`;
+    },
+    coverAuraUrl() {
+      return this.coverUrl.replace('?param=512y512', '?param=64y64');
     },
     avatarUrl() {
       const raw = this.playlist?.creator?.avatarUrl || '';
@@ -515,8 +546,8 @@ export default {
       );
     },
     displayedTracks() {
-      let list = this.tracks.slice();
-      const q = this.filterQuery.trim().toLowerCase();
+      const q = this.appliedFilterQuery.trim().toLowerCase();
+      let list = this.tracks;
       if (q) {
         list = list.filter(t => {
           const name = String(t?.name || '').toLowerCase();
@@ -528,21 +559,40 @@ export default {
           return name.includes(q) || ar.includes(q) || al.includes(q);
         });
       }
-      if (this.sortMode === 'name') {
-        list.sort((a, b) =>
-          String(a?.name || '').localeCompare(String(b?.name || ''), 'zh-CN')
-        );
-      } else if (this.sortMode === 'artist') {
-        list.sort((a, b) =>
-          String(a?.ar?.[0]?.name || '').localeCompare(
-            String(b?.ar?.[0]?.name || ''),
-            'zh-CN'
-          )
-        );
-      } else if (this.sortMode === 'duration') {
-        list.sort((a, b) => (b?.dt || 0) - (a?.dt || 0));
-      }
-      return list;
+      if (this.sortMode === 'default') return list;
+      return list.slice().sort((a, b) => {
+        if (this.sortMode === 'name') {
+          return trackCollator.compare(a?.name || '', b?.name || '');
+        }
+        if (this.sortMode === 'artist') {
+          return trackCollator.compare(
+            a?.ar?.[0]?.name || '',
+            b?.ar?.[0]?.name || ''
+          );
+        }
+        return (b?.dt || 0) - (a?.dt || 0);
+      });
+    },
+    virtualRows() {
+      return mobileState.isMobile && this.displayedTracks.length > 80;
+    },
+    visibleTracks() {
+      return this.virtualRows
+        ? this.displayedTracks.slice(this.virtualStart, this.virtualEnd)
+        : this.displayedTracks;
+    },
+    firstTrackIndex() {
+      return this.virtualRows ? this.virtualStart : 0;
+    },
+    virtualPadding() {
+      if (!this.virtualRows) return undefined;
+      const count = this.displayedTracks.length;
+      return virtualRowPadding(
+        Math.min(this.virtualStart, count),
+        Math.min(this.virtualEnd, count),
+        count,
+        TRACK_ROW_HEIGHT
+      );
     },
     descParagraphs() {
       const raw = String(this.playlist?.description || '').trim();
@@ -572,6 +622,20 @@ export default {
     },
   },
   watch: {
+    filterQuery(query) {
+      clearTimeout(this.filterTimer);
+      if (!query) {
+        this.applyTrackFilter(query);
+        return;
+      }
+      this.filterTimer = setTimeout(() => this.applyTrackFilter(query), 160);
+    },
+    displayedTracks() {
+      this.$nextTick(this.updateTrackWindow);
+    },
+    sortMode() {
+      this.resetTrackScroll();
+    },
     resolvedId: {
       immediate: true,
       handler(id) {
@@ -580,6 +644,7 @@ export default {
     },
   },
   mounted() {
+    this.attachTrackScroller();
     setMobileHeader({
       immersive: true,
       lightOnHero: false,
@@ -587,7 +652,15 @@ export default {
       title: this.displayTitle,
     });
   },
+  activated() {
+    this.attachTrackScroller();
+  },
+  deactivated() {
+    this.detachTrackScroller();
+  },
   beforeUnmount() {
+    this.detachTrackScroller();
+    clearTimeout(this.filterTimer);
     this.exitSelectionMode();
     this.clearOverlayRegistration();
     setMobileHeader({
@@ -600,6 +673,61 @@ export default {
   methods: {
     ...mapMutations(['updateModal']),
     ...mapActions(['showToast', 'likeATrack']),
+    attachTrackScroller() {
+      const host = this.$el.closest('.tab-scroller');
+      if (!host || host === this.trackScrollHost) return;
+      this.trackScrollHost = host;
+      host.addEventListener('scroll', this.scheduleTrackWindow, {
+        passive: true,
+      });
+      window.addEventListener('resize', this.scheduleTrackWindow);
+      this.updateTrackWindow();
+    },
+    detachTrackScroller() {
+      this.trackScrollHost?.removeEventListener(
+        'scroll',
+        this.scheduleTrackWindow
+      );
+      window.removeEventListener('resize', this.scheduleTrackWindow);
+      this.trackScrollHost = null;
+      cancelAnimationFrame(this.trackWindowFrame);
+      this.trackWindowFrame = 0;
+    },
+    scheduleTrackWindow() {
+      if (!this.virtualRows || this.trackWindowFrame) return;
+      this.trackWindowFrame = requestAnimationFrame(() => {
+        this.trackWindowFrame = 0;
+        this.updateTrackWindow();
+      });
+    },
+    updateTrackWindow() {
+      const host = this.trackScrollHost;
+      const rows = this.$refs.trackRows;
+      if (!this.virtualRows || !host || !rows) return;
+      const top =
+        host.getBoundingClientRect().top - rows.getBoundingClientRect().top;
+      const { start, end } = getVirtualRows(
+        this.displayedTracks.length,
+        TRACK_ROW_HEIGHT,
+        host.clientHeight,
+        top
+      );
+      this.virtualStart = start;
+      this.virtualEnd = end;
+    },
+    resetTrackScroll() {
+      const host = this.trackScrollHost;
+      const rows = this.$refs.trackRows;
+      if (!host || !rows) return;
+      const offset =
+        rows.getBoundingClientRect().top - host.getBoundingClientRect().top;
+      if (offset < 0) host.scrollTop += offset;
+    },
+    applyTrackFilter(query) {
+      if (query === this.appliedFilterQuery) return;
+      this.resetTrackScroll();
+      this.appliedFilterQuery = query;
+    },
     clearOverlayRegistration() {
       if (
         mobileState.closeTopOverlay === this.closeDescSheet ||
@@ -632,9 +760,7 @@ export default {
         .then(data => {
           if (seq !== this.loadSeq) return;
           this.playlist = data?.playlist || {};
-          this.tracks = Array.isArray(this.playlist.tracks)
-            ? this.playlist.tracks.slice()
-            : [];
+          this.tracks = freezeTracks(data?.playlist?.tracks);
           setMobileHeader({
             immersive: true,
             lightOnHero: false,
@@ -659,7 +785,9 @@ export default {
         .then(res => {
           const extra = res?.songs || [];
           if (extra.length) {
-            this.tracks = this.tracks.concat(extra);
+            this.tracks = Object.freeze(
+              this.tracks.concat(freezeTracks(extra))
+            );
           }
         })
         .catch(() => {
@@ -695,7 +823,7 @@ export default {
     playAll(shuffleMode) {
       const allIds =
         this.sortMode === 'default' &&
-        !this.filterQuery &&
+        !this.appliedFilterQuery &&
         this.playlist?.trackIds?.length
           ? this.playlist.trackIds.map(t => t.id)
           : this.displayedTracks.map(t => t.id);
@@ -712,7 +840,7 @@ export default {
     playTrack(trackId) {
       const ids =
         this.sortMode === 'default' &&
-        !this.filterQuery &&
+        !this.appliedFilterQuery &&
         this.playlist?.trackIds?.length
           ? this.playlist.trackIds.map(t => t.id)
           : this.displayedTracks.map(t => t.id);
@@ -1265,6 +1393,11 @@ export default {
   color: var(--m-ink-secondary);
 }
 
+html[data-mobile='true'] .track-rows .track-row {
+  box-sizing: border-box;
+  height: 60px;
+}
+
 .track-rows {
   display: flex;
   flex-direction: column;
@@ -1327,7 +1460,7 @@ export default {
     pointer-events: none;
   }
 
-  &:last-child::after {
+  &.is-last-row::after {
     display: none;
   }
 

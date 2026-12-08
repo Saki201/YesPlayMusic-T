@@ -84,7 +84,12 @@
             @click="playTrackFromPopular(track.id)"
           >
             <div class="row-cover">
-              <img :src="trackCoverOf(track)" loading="lazy" alt="" />
+              <img
+                decoding="async"
+                :src="trackCoverOf(track)"
+                loading="lazy"
+                alt=""
+              />
               <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
                 <span
                   class="m-eq-bars"
@@ -125,6 +130,7 @@
         </div>
         <div class="latest-card" @click="openAlbum(latestRelease.id)">
           <img
+            decoding="async"
             :src="coverOf(latestRelease, 260)"
             class="latest-cover"
             loading="lazy"
@@ -158,7 +164,12 @@
             @click="openAlbum(al.id)"
           >
             <div class="album-cover">
-              <img :src="coverOf(al, 320)" loading="lazy" alt="" />
+              <img
+                decoding="async"
+                :src="coverOf(al, 320)"
+                loading="lazy"
+                alt=""
+              />
             </div>
             <div class="album-name">{{ al.name }}</div>
             <div class="album-sub">
@@ -181,7 +192,12 @@
             @click="openMv(mv.id)"
           >
             <div class="mv-cover">
-              <img :src="mvCoverOf(mv)" loading="lazy" alt="" />
+              <img
+                decoding="async"
+                :src="mvCoverOf(mv)"
+                loading="lazy"
+                alt=""
+              />
             </div>
             <div class="mv-name">{{ mv.name }}</div>
             <div class="mv-sub">{{ mv.publishTime || '' }}</div>
@@ -202,7 +218,12 @@
             @click="openArtist(sim.id)"
           >
             <div class="sim-avatar">
-              <img :src="coverOf(sim, 220)" loading="lazy" alt="" />
+              <img
+                decoding="async"
+                :src="coverOf(sim, 220)"
+                loading="lazy"
+                alt=""
+              />
             </div>
             <div class="sim-name">{{ sim.name }}</div>
           </div>
@@ -238,6 +259,7 @@
               <div class="bio-profile-strip">
                 <img
                   v-if="heroImageUrl"
+                  decoding="async"
                   :src="heroImageUrl"
                   class="bio-avatar"
                   alt=""
@@ -273,7 +295,11 @@
           <div class="bottom-sheet action-sheet">
             <div class="sheet-grab" @click="closeTrackSheet"></div>
             <div class="action-track-head">
-              <img :src="trackCoverOf(activeTrackMenu)" alt="" />
+              <img
+                decoding="async"
+                :src="trackCoverOf(activeTrackMenu)"
+                alt=""
+              />
               <div class="at-meta">
                 <div class="at-name">{{ activeTrackMenu.name }}</div>
                 <div class="at-sub">

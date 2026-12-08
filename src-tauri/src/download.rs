@@ -12,7 +12,7 @@
 //!   避免挤占 Tokio 工作线程；全部写入并校验通过后再原子重命名发布（Windows 严防保留设备名与目录穿越；
 //!   Android 先在应用私有目录打标签，再发事件由 Kotlin MediaStore `IS_PENDING` 发布至系统公共音乐目录）。
 
-use lofty::config::WriteOptions;
+use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{FileType, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
@@ -22,9 +22,9 @@ use md5::{Digest, Md5};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
-use std::io::{Cursor, Read, Write};
+use std::io::{self, Cursor, ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -32,7 +32,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{watch, Notify, Semaphore};
 
 use crate::lx_source::{self, RequestPriority};
@@ -43,7 +43,7 @@ const MAX_AUDIO_DOWNLOAD_BYTES: u64 = 350 * 1024 * 1024;
 const MAX_COVER_DOWNLOAD_BYTES: usize = 10 * 1024 * 1024;
 const MAX_COVER_DIMENSION: u32 = 1200;
 const CONTAINER_PROBE_MIN_BYTES: usize = 16 * 1024;
-const PROGRESS_EMIT_INTERVAL_MS: u64 = 180;
+const PROGRESS_EMIT_INTERVAL_MS: u64 = 350;
 const QUEUE_FILE_NAME: &str = "download-queue.json";
 
 const WINDOWS_RESERVED_NAMES: &[&str] = &[
@@ -206,12 +206,31 @@ pub struct DownloadTask {
     pub finished_at: u64,
     #[serde(default)]
     pub run_gen: u64,
-    /// 桌面发布 WAL（Write-Ahead Log）：先落盘待发布路径再原子创建目标文件；
-    /// 若在创建目标文件与最终提交之间崩溃，启动恢复会自动清理未提交产物避免残留孤儿/重复文件
+    /// 发布日志记录路径及文件身份，恢复时仅清理仍属于本次发布的文件。
     #[serde(default)]
     pub pending_publish_audio: String,
     #[serde(default)]
+    pub pending_publish_audio_len: u64,
+    #[serde(default)]
+    pub pending_publish_audio_id: String,
+    #[serde(default)]
+    pub pending_publish_audio_md5: String,
+    #[serde(default)]
+    pending_publish_audio_source: PathBuf,
+    #[serde(default)]
     pub pending_publish_lrc: String,
+    #[serde(default)]
+    pub pending_publish_lrc_len: u64,
+    #[serde(default)]
+    pub pending_publish_lrc_id: String,
+    #[serde(default)]
+    pub pending_publish_lrc_md5: String,
+    #[serde(default)]
+    pending_publish_audio_temp: Option<PublishTemp>,
+    #[serde(default)]
+    pending_publish_lrc_temp: Option<PublishTemp>,
+    #[serde(default)]
+    pending_publish_root: PathBuf,
     /// 断点续传校验元信息（仅同 URL + 同重定向落地 URL + 强 ETag + 总长一致且严格 206 时续传）
     #[serde(default)]
     pub resume_url: String,
@@ -225,6 +244,145 @@ pub struct DownloadTask {
     pub resume_part_file: String,
     #[serde(default)]
     pub raw_track: Value,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PublishTemp {
+    path: PathBuf,
+    id: String,
+    #[serde(default)]
+    pre_create: bool,
+    #[serde(default)]
+    len: Option<u64>,
+    #[serde(default)]
+    md5: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadTaskView<'a> {
+    id: &'a str,
+    track_id: &'a str,
+    title: &'a str,
+    artist: &'a str,
+    album: &'a str,
+    track_number: Option<u32>,
+    year: Option<u32>,
+    duration_ms: u64,
+    cover_url: &'a str,
+    list_name: &'a str,
+    list_index: Option<u32>,
+    folder_mode: &'a str,
+    requested_quality: &'a str,
+    actual_quality: &'a str,
+    source_label: &'a str,
+    status: &'a str,
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    speed_bytes_per_sec: u64,
+    percent: f32,
+    saved_path: &'a str,
+    relative_dir: &'a str,
+    ext: &'a str,
+    error: &'a str,
+    wrote_cover: bool,
+    wrote_lyric: bool,
+    wrote_lrc_file: bool,
+    android_uri: &'a str,
+    android_publish_state: &'a str,
+    android_publish_mime: &'a str,
+    android_publish_name: &'a str,
+    android_publish_token: &'a str,
+    created_at: u64,
+    finished_at: u64,
+    run_gen: u64,
+}
+
+impl<'a> From<&'a DownloadTask> for DownloadTaskView<'a> {
+    fn from(task: &'a DownloadTask) -> Self {
+        Self {
+            id: &task.id,
+            track_id: &task.track_id,
+            title: &task.title,
+            artist: &task.artist,
+            album: &task.album,
+            track_number: task.track_number,
+            year: task.year,
+            duration_ms: task.duration_ms,
+            cover_url: &task.cover_url,
+            list_name: &task.list_name,
+            list_index: task.list_index,
+            folder_mode: &task.folder_mode,
+            requested_quality: &task.requested_quality,
+            actual_quality: &task.actual_quality,
+            source_label: &task.source_label,
+            status: &task.status,
+            downloaded_bytes: task.downloaded_bytes,
+            total_bytes: task.total_bytes,
+            speed_bytes_per_sec: task.speed_bytes_per_sec,
+            percent: task.percent,
+            saved_path: &task.saved_path,
+            relative_dir: &task.relative_dir,
+            ext: &task.ext,
+            error: &task.error,
+            wrote_cover: task.wrote_cover,
+            wrote_lyric: task.wrote_lyric,
+            wrote_lrc_file: task.wrote_lrc_file,
+            android_uri: &task.android_uri,
+            android_publish_state: &task.android_publish_state,
+            android_publish_mime: &task.android_publish_mime,
+            android_publish_name: &task.android_publish_name,
+            android_publish_token: &task.android_publish_token,
+            created_at: task.created_at,
+            finished_at: task.finished_at,
+            run_gen: task.run_gen,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadStatePayload<'a> {
+    #[serde(rename = "rev")]
+    rev: u64,
+    #[serde(rename = "progressRev")]
+    progress_rev: u64,
+    config: DownloadConfig,
+    effective_dir: String,
+    summary: DownloadSummary,
+    tasks: Vec<DownloadTaskView<'a>>,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadSummary {
+    active: usize,
+    completed: usize,
+    failed: usize,
+    total: usize,
+    total_speed: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgressDelta<'a> {
+    #[serde(rename = "rev")]
+    rev: u64,
+    #[serde(rename = "baseStateRev")]
+    base_state_rev: u64,
+    summary: DownloadSummary,
+    updates: Vec<DownloadProgressUpdate<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgressUpdate<'a> {
+    id: &'a str,
+    status: &'a str,
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    speed_bytes_per_sec: u64,
+    percent: f32,
 }
 
 #[derive(Deserialize)]
@@ -265,6 +423,8 @@ pub struct EnqueueBatchRequest {
 }
 
 struct CoordinatorState {
+    state_rev: u64,
+    progress_rev: u64,
     tasks: Vec<DownloadTask>,
     running_count: usize,
     active_workers: HashSet<String>,
@@ -276,6 +436,8 @@ struct CoordinatorState {
 impl CoordinatorState {
     fn new() -> Self {
         Self {
+            state_rev: 0,
+            progress_rev: 0,
             tasks: Vec::new(),
             running_count: 0,
             active_workers: HashSet::new(),
@@ -311,6 +473,7 @@ fn generate_publish_token() -> String {
 
 static COORDINATOR: LazyLock<Mutex<CoordinatorState>> =
     LazyLock::new(|| Mutex::new(CoordinatorState::new()));
+static PROGRESS_ACTIVE: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::channel(false).0);
 static SCHEDULER_NOTIFY: LazyLock<Arc<Notify>> = LazyLock::new(|| Arc::new(Notify::new()));
 // Android 端限制并发写标签为 1，避免多首大体积无损 FLAC 同时在 lofty 中展开造成内存峰值过高
 #[cfg(target_os = "android")]
@@ -319,13 +482,23 @@ static TAGGING_SEM: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semapho
 static TAGGING_SEM: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(2)));
 static ACTIVE_COOKIE: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 static APP_CELL: OnceLock<AppHandle> = OnceLock::new();
-static LAST_EMIT_MS: LazyLock<Mutex<u64>> = LazyLock::new(|| Mutex::new(0));
+// 序列化结构变更与 WAL 事务，COORDINATOR 仅保护短时内存访问。
+static QUEUE_TRANSACTION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static RECOVERY: LazyLock<watch::Sender<Option<Result<(), String>>>> =
+    LazyLock::new(|| watch::channel(None).0);
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+async fn ensure_recovered() -> Result<(), String> {
+    let mut ready = RECOVERY.subscribe();
+    let ready = ready
+        .wait_for(Option::is_some)
+        .await
+        .map_err(|err| format!("下载队列恢复状态不可用: {err}"))?;
+    ready.as_ref().expect("已等待恢复结果").clone()
+}
+
+async fn queue_transaction() -> Result<tokio::sync::MutexGuard<'static, ()>, String> {
+    ensure_recovered().await?;
+    Ok(QUEUE_TRANSACTION.lock().await)
 }
 
 fn now_secs() -> u64 {
@@ -353,9 +526,7 @@ fn queue_file_path(app: &AppHandle) -> PathBuf {
 }
 
 fn staging_dir(app: &AppHandle) -> PathBuf {
-    let dir = settings::app_data_dir(app).join("download-staging");
-    let _ = fs::create_dir_all(&dir);
-    dir
+    settings::app_data_dir(app).join("download-staging")
 }
 
 pub fn resolve_download_root(app: &AppHandle, cfg: &DownloadConfig) -> PathBuf {
@@ -383,64 +554,153 @@ pub fn resolve_download_root(app: &AppHandle, cfg: &DownloadConfig) -> PathBuf {
 }
 
 fn persist_queue_snapshot(app: &AppHandle, tasks: &[DownloadTask]) -> Result<(), String> {
-    let path = queue_file_path(app);
-    let text = serde_json::to_string_pretty(tasks)
-        .map_err(|e| format!("序列化下载队列失败: {e}"))?;
-    settings::atomic_write_bytes(&path, text.as_bytes())
+    let bytes = serde_json::to_vec(tasks).map_err(|e| format!("序列化下载队列失败: {e}"))?;
+    settings::atomic_write_bytes(&queue_file_path(app), &bytes)
 }
 
-fn persist_queue_best_effort(app: &AppHandle, tasks: &[DownloadTask]) {
-    if let Err(e) = persist_queue_snapshot(app, tasks) {
+async fn persist_queue(app: &AppHandle) -> Result<(), String> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let tasks = COORDINATOR.lock().unwrap().tasks.clone();
+        persist_queue_snapshot(&app, &tasks)
+    })
+    .await
+    .map_err(|err| format!("下载队列写入线程异常退出: {err}"))?
+}
+
+async fn persist_queue_best_effort(app: &AppHandle) {
+    if let Err(e) = persist_queue(app).await {
         eprintln!("[download] 持久化下载队列失败: {e}");
     }
 }
 
-fn build_state_payload(app: &AppHandle) -> Value {
-    let cfg = load_config(app);
-    let effective_dir = resolve_download_root(app, &cfg).to_string_lossy().to_string();
-    let tasks = COORDINATOR.lock().unwrap().tasks.clone();
-    let mut active_count = 0usize;
-    let mut completed_count = 0usize;
-    let mut failed_count = 0usize;
-    let mut total_speed = 0u64;
-    for t in &tasks {
-        match t.status.as_str() {
-            "queued" | "resolving" | "downloading" | "tagging" | "publishing" => {
-                active_count += 1;
-                total_speed = total_speed.saturating_add(t.speed_bytes_per_sec);
+fn is_active(status: &str) -> bool {
+    matches!(
+        status,
+        "queued" | "resolving" | "downloading" | "tagging" | "publishing"
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn has_active_tasks() -> bool {
+    COORDINATOR
+        .lock()
+        .unwrap()
+        .tasks
+        .iter()
+        .any(|task| is_active(&task.status))
+}
+
+fn summarize(tasks: &[DownloadTask]) -> DownloadSummary {
+    let mut summary = DownloadSummary {
+        total: tasks.len(),
+        ..Default::default()
+    };
+    for task in tasks {
+        match task.status.as_str() {
+            "completed" => summary.completed += 1,
+            "failed" => summary.failed += 1,
+            status if is_active(status) => {
+                summary.active += 1;
+                summary.total_speed = summary.total_speed.saturating_add(task.speed_bytes_per_sec);
             }
-            "completed" => completed_count += 1,
-            "failed" => failed_count += 1,
             _ => {}
         }
     }
-    json!({
-        "config": cfg,
-        "effectiveDir": effective_dir,
-        "tasks": tasks,
-        "summary": {
-            "active": active_count,
-            "completed": completed_count,
-            "failed": failed_count,
-            "total": tasks.len(),
-            "totalSpeed": total_speed,
-        }
-    })
+    summary
 }
 
-fn emit_state(app: &AppHandle, force: bool) {
-    let now = now_ms();
-    if !force {
-        let mut last = LAST_EMIT_MS.lock().unwrap();
-        if now.saturating_sub(*last) < PROGRESS_EMIT_INTERVAL_MS {
-            return;
-        }
-        *last = now;
-    } else {
-        *LAST_EMIT_MS.lock().unwrap() = now;
+fn build_state_payload(app: &AppHandle, advance: bool) -> Value {
+    let config = load_config(app);
+    let effective_dir = resolve_download_root(app, &config)
+        .to_string_lossy()
+        .into_owned();
+    let mut coord = COORDINATOR.lock().unwrap();
+    if advance {
+        coord.state_rev += 1;
     }
-    let payload = build_state_payload(app);
+    serde_json::to_value(state_payload(&coord, config, effective_dir))
+        .expect("下载队列 IPC 数据可序列化")
+}
+
+fn state_payload(
+    coord: &CoordinatorState,
+    config: DownloadConfig,
+    effective_dir: String,
+) -> DownloadStatePayload<'_> {
+    DownloadStatePayload {
+        rev: coord.state_rev,
+        progress_rev: coord.progress_rev,
+        config,
+        effective_dir,
+        summary: summarize(&coord.tasks),
+        tasks: coord.tasks.iter().map(DownloadTaskView::from).collect(),
+    }
+}
+
+fn emit_state(app: &AppHandle) -> Value {
+    let payload = build_state_payload(app, true);
     let _ = app.emit("download-state", &payload);
+    let active = payload["summary"]["active"].as_u64().unwrap_or(0) > 0;
+    PROGRESS_ACTIVE.send_if_modified(|current| {
+        if *current == active {
+            return false;
+        }
+        *current = active;
+        true
+    });
+    #[cfg(target_os = "windows")]
+    if !active {
+        crate::schedule_tray_suspend(app);
+    }
+    payload
+}
+
+fn progress_delta(rev: u64, base_state_rev: u64, tasks: &[DownloadTask]) -> DownloadProgressDelta<'_> {
+    DownloadProgressDelta {
+        rev,
+        base_state_rev,
+        summary: summarize(tasks),
+        updates: tasks
+            .iter()
+            .filter(|task| {
+                matches!(
+                    task.status.as_str(),
+                    "resolving" | "downloading" | "tagging" | "publishing"
+                )
+            })
+            .map(|task| DownloadProgressUpdate {
+                id: &task.id,
+                status: &task.status,
+                downloaded_bytes: task.downloaded_bytes,
+                total_bytes: task.total_bytes,
+                speed_bytes_per_sec: task.speed_bytes_per_sec,
+                percent: task.percent,
+            })
+            .collect(),
+    }
+}
+
+fn emit_progress(app: &AppHandle) {
+    // 确保增量引用的结构版本与任务列表属于同一个队列事务。
+    let Ok(_transaction) = QUEUE_TRANSACTION.try_lock() else {
+        return;
+    };
+    let payload = next_progress_payload(&mut COORDINATOR.lock().unwrap());
+    if let Some(payload) = payload {
+        let _ = app.emit("download-progress", payload);
+    }
+}
+
+fn next_progress_payload(coord: &mut CoordinatorState) -> Option<Value> {
+    let rev = coord.progress_rev + 1;
+    let delta = progress_delta(rev, coord.state_rev, &coord.tasks);
+    if delta.updates.is_empty() {
+        return None;
+    }
+    let payload = serde_json::to_value(delta).ok()?;
+    coord.progress_rev = rev;
+    Some(payload)
 }
 
 fn current_cookie() -> String {
@@ -580,126 +840,330 @@ fn ensure_safe_target_dir(root: &Path, rel_parts: &[String]) -> Result<PathBuf, 
     Ok(cur)
 }
 
+#[derive(Debug)]
 enum ExactPublishErr {
     AlreadyExists,
     Fatal(String),
 }
 
-/// 在已通过 WAL 预登记的精确目标路径上执行原子无覆盖发布：
-/// - 优先使用 `fs::hard_link(pub_stage_path, audio_dest)`（内核级 O_EXCL，绝不覆盖外部文件/符号链接）；
-/// - 若目标文件系统不支持硬链接（如 FAT32/exFAT），回退至 `OpenOptions::create_new(true)` 流式写入 + `sync_all()`；
-/// - 可选 `.lrc` 同样通过 `create_new(true)` 独占句柄写入 + `sync_all()`。
-fn publish_exact_dest_pair_atomic(
-    pub_stage_path: &Path,
-    audio_dest: &Path,
-    lrc_dest: Option<&Path>,
-    lrc_text: Option<&str>,
-) -> Result<bool, ExactPublishErr> {
-    let opt_lrc: Option<(PathBuf, fs::File)> = if let (Some(lp), Some(_)) = (lrc_dest, lrc_text) {
-        match OpenOptions::new().write(true).create_new(true).open(lp) {
-            Ok(f) => Some((lp.to_path_buf(), f)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(ExactPublishErr::AlreadyExists);
-            }
-            Err(e) => return Err(ExactPublishErr::Fatal(format!("创建歌词文件失败: {e}"))),
-        }
-    } else {
-        None
-    };
+#[cfg(windows)]
+fn rename_without_overwrite(source: &Path, dest: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
 
-    match fs::hard_link(pub_stage_path, audio_dest) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            if let Some((lp, lf)) = opt_lrc {
-                drop(lf);
-                let _ = fs::remove_file(lp);
-            }
-            return Err(ExactPublishErr::AlreadyExists);
-        }
-        Err(_) => match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(audio_dest)
-        {
-            Ok(mut dst) => {
-                let copy_ok: std::io::Result<()> = (|| {
-                    let mut src = fs::File::open(pub_stage_path)?;
-                    std::io::copy(&mut src, &mut dst)?;
-                    dst.sync_all()?;
-                    Ok(())
-                })();
-                if let Err(ce) = copy_ok {
-                    drop(dst);
-                    let _ = fs::remove_file(audio_dest);
-                    if let Some((lp, lf)) = opt_lrc {
-                        drop(lf);
-                        let _ = fs::remove_file(lp);
-                    }
-                    return Err(ExactPublishErr::Fatal(format!("写入目标音频文件失败: {ce}")));
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if let Some((lp, lf)) = opt_lrc {
-                    drop(lf);
-                    let _ = fs::remove_file(lp);
-                }
-                return Err(ExactPublishErr::AlreadyExists);
-            }
-            Err(e) => {
-                if let Some((lp, lf)) = opt_lrc {
-                    drop(lf);
-                    let _ = fs::remove_file(lp);
-                }
-                return Err(ExactPublishErr::Fatal(format!("创建目标音频文件失败: {e}")));
-            }
-        },
+    let wide = |path: &Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let source = wide(source);
+    let dest = wide(dest);
+    // 两个路径均为有效的零结尾字符串。标志为零，禁止覆盖目标和跨盘隐式复制。
+    unsafe {
+        MoveFileExW(
+            PCWSTR(source.as_ptr()),
+            PCWSTR(dest.as_ptr()),
+            MOVE_FILE_FLAGS(0),
+        )
     }
-
-    let mut wrote_lrc = false;
-    if let (Some(text), Some((lp, mut lf))) = (lrc_text, opt_lrc) {
-        if lf.write_all(text.as_bytes()).is_ok() && lf.sync_all().is_ok() {
-            wrote_lrc = true;
-        } else {
-            drop(lf);
-            let _ = fs::remove_file(lp);
-        }
-    }
-    Ok(wrote_lrc)
+    .map_err(|err| io::Error::from_raw_os_error(err.code().0 & 0xffff))
 }
 
-#[cfg(test)]
-fn publish_unique_dest_pair_atomic(
-    pub_stage_path: &Path,
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+fn rename_without_overwrite(source: &Path, dest: &Path) -> io::Result<()> {
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    renameat_with(CWD, source, CWD, dest, RenameFlags::NOREPLACE).map_err(Into::into)
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "android", target_vendor = "apple")))]
+fn rename_without_overwrite(_source: &Path, _dest: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        ErrorKind::Unsupported,
+        "文件系统不支持无覆盖发布",
+    ))
+}
+
+#[cfg(windows)]
+fn windows_file_info(
+    file: &fs::File,
+) -> io::Result<windows::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::GetFileInformationByHandle};
+
+    let mut info = Default::default();
+    // 文件仍持有有效句柄，输出缓冲区与 Win32 结构一致。
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(|err| io::Error::from_raw_os_error(err.code().0 & 0xffff))?;
+    Ok(info)
+}
+
+#[cfg(windows)]
+fn windows_identity(info: &windows::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION) -> String {
+    let vol = info.dwVolumeSerialNumber;
+    let idx = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    format!("win:{vol:08x}:{idx:016x}")
+}
+
+#[cfg(windows)]
+fn path_file_info(
+    path: &Path,
+) -> io::Result<windows::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT};
+
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(path)?;
+    windows_file_info(&file)
+}
+
+#[cfg(unix)]
+fn unix_identity(meta: &fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt;
+
+    format!("unix:{:016x}:{:016x}", meta.dev(), meta.ino())
+}
+
+fn file_identity(path: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        path_file_info(path).ok().map(|info| windows_identity(&info))
+    }
+    #[cfg(unix)]
+    {
+        fs::symlink_metadata(path).ok().map(|meta| unix_identity(&meta))
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+fn volume_identity(path: &Path) -> io::Result<u64> {
+    #[cfg(windows)]
+    {
+        Ok(u64::from(path_file_info(path)?.dwVolumeSerialNumber))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(fs::metadata(path)?.dev())
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = path;
+        Err(io::Error::from(ErrorKind::Unsupported))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum TempKind {
+    Audio,
+    Lrc,
+}
+
+impl TempKind {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Audio => ".ypm-pub-",
+            Self::Lrc => ".ypm-lrc-",
+        }
+    }
+}
+
+fn file_md5_stream(file: &mut fs::File) -> io::Result<String> {
+    std::io::Seek::seek(file, std::io::SeekFrom::Start(0))?;
+    let mut hasher = Md5::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn file_md5_path(path: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    file_md5_stream(&mut file)
+}
+
+fn is_owned_publish_temp_name(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let rest = name
+        .strip_prefix(".ypm-pub-")
+        .or_else(|| name.strip_prefix(".ypm-lrc-"));
+    let Some(stem) = rest.and_then(|s| s.strip_suffix(".tmp")) else {
+        return false;
+    };
+    stem.len() == 32 && stem.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// 在创建文件之前先预登记随机暂存路径，并在拿到句柄后登记稳定身份，杜绝崩溃残留。
+fn stage_publish_file(
     dir: &Path,
-    stem: &str,
-    ext: &str,
-    lrc_text: Option<&str>,
-) -> Result<(PathBuf, Option<PathBuf>), String> {
-    for idx in 0..=999usize {
-        let base_stem = if idx == 0 {
+    kind: TempKind,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+    mut register: impl FnMut(&PublishTemp) -> Result<(), String>,
+) -> Result<PublishTemp, String> {
+    #[cfg(windows)]
+    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
+    #[cfg(windows)]
+    use windows::Win32::Storage::FileSystem::{
+        SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+    };
+
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    options.attributes(FILE_ATTRIBUTE_HIDDEN.0);
+    let (target_tmp, mut file) = loop {
+        let mut random = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut random);
+        let path = dir.join(format!("{}{}.tmp", kind.prefix(), hex::encode(random)));
+        register(&PublishTemp {
+            path: path.clone(),
+            id: String::new(),
+            pre_create: true,
+            len: None,
+            md5: String::new(),
+        })?;
+        match options.open(&path) {
+            Ok(file) => break (path, file),
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(format!("创建发布暂存文件失败: {err}")),
+        }
+    };
+    #[cfg(windows)]
+    let id = windows_file_info(&file).ok().map(|info| windows_identity(&info));
+    #[cfg(unix)]
+    let id = file.metadata().ok().map(|meta| unix_identity(&meta));
+    #[cfg(not(any(windows, unix)))]
+    let id: Option<String> = None;
+    let id = id.ok_or_else(|| "无法验证发布暂存文件的身份".to_string())?;
+    let mut temp = PublishTemp {
+        path: target_tmp,
+        id,
+        pre_create: false,
+        len: None,
+        md5: String::new(),
+    };
+    if let Err(err) = register(&temp) {
+        drop(file);
+        recover_publish_temp(&temp, Some(dir));
+        return Err(err);
+    }
+    write(&mut file).map_err(|err| format!("写入发布暂存文件失败: {err}"))?;
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        // 硬链接共享文件属性，发布前去掉临时文件的隐藏标记。
+        let wide = temp.path.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        if file_identity(&temp.path).as_deref() != Some(&temp.id) {
+            return Err("发布暂存文件已被替换".to_string());
+        }
+        unsafe { SetFileAttributesW(PCWSTR(wide.as_ptr()), FILE_ATTRIBUTE_NORMAL) }
+            .map_err(|err| format!("更新发布暂存文件属性失败: {err}"))?;
+    }
+    file.sync_all().map_err(|err| format!("刷盘发布暂存文件失败: {err}"))?;
+    drop(file);
+    if let (Ok(meta), Ok(md5)) = (fs::symlink_metadata(&temp.path), file_md5_path(&temp.path)) {
+        temp.len = Some(meta.len());
+        temp.md5 = md5;
+    }
+    Ok(temp)
+}
+
+/// 返回是否通过重命名消耗了暂存路径。
+fn publish_file(source: &Path, dest: &Path, expected_id: &str) -> io::Result<bool> {
+    if file_identity(source).as_deref() != Some(expected_id) {
+        return Err(io::Error::new(ErrorKind::InvalidData, "待发布文件已被替换"));
+    }
+    match fs::hard_link(source, dest) {
+        Ok(()) => Ok(false),
+        Err(err) if err.kind() == ErrorKind::AlreadyExists => Err(err),
+        Err(_) => rename_without_overwrite(source, dest).map(|()| true),
+    }
+}
+
+/// 在 WAL 预登记的路径上发布。音频冲突时恢复已发布的歌词，以便重用原暂存文件。
+fn publish_exact_dest_pair_atomic(
+    audio_source: &Path,
+    mut lrc_temp: Option<&mut PublishTemp>,
+    task: &DownloadTask,
+    root: &Path,
+) -> Result<(), ExactPublishErr> {
+    let classify = |err: io::Error, label| {
+        if err.kind() == ErrorKind::AlreadyExists {
+            ExactPublishErr::AlreadyExists
+        } else {
+            ExactPublishErr::Fatal(format!("原子发布{label}失败: {err}"))
+        }
+    };
+    let lrc_dest = Path::new(&task.pending_publish_lrc);
+    let lrc_moved = if let Some(temp) = lrc_temp.as_deref() {
+        publish_file(&temp.path, lrc_dest, &temp.id).map_err(|err| classify(err, "歌词"))?
+    } else {
+        false
+    };
+    if let Err(err) = publish_file(
+        audio_source,
+        Path::new(&task.pending_publish_audio),
+        &task.pending_publish_audio_id,
+    ) {
+        if let Some(temp) = lrc_temp.as_deref_mut().filter(|_| err.kind() == ErrorKind::AlreadyExists) {
+            let restored = if lrc_moved {
+                let owns_lrc = file_identity(lrc_dest).as_deref() == Some(&temp.id)
+                    || (!task.pending_publish_lrc_md5.is_empty()
+                        && fs::symlink_metadata(lrc_dest)
+                            .is_ok_and(|m| m.is_file() && m.len() == task.pending_publish_lrc_len)
+                        && file_md5_path(lrc_dest).ok().as_deref()
+                            == Some(task.pending_publish_lrc_md5.as_str()));
+                if owns_lrc && rename_without_overwrite(lrc_dest, &temp.path).is_ok() {
+                    if let Some(new_id) = file_identity(&temp.path) {
+                        temp.id = new_id;
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                recover_pending_file(
+                    lrc_dest,
+                    Some(root),
+                    task.pending_publish_lrc_len,
+                    &temp.id,
+                    &task.pending_publish_lrc_md5,
+                )
+            };
+            if !restored {
+                return Err(ExactPublishErr::Fatal("音频同名冲突后无法恢复歌词暂存".to_string()));
+            }
+        }
+        return Err(classify(err, "音频"));
+    }
+    Ok(())
+}
+
+fn publish_destinations<'a>(
+    dir: &'a Path,
+    stem: &'a str,
+    ext: &'a str,
+    with_lrc: bool,
+) -> impl Iterator<Item = (PathBuf, Option<PathBuf>)> + 'a {
+    (0..=999).map(move |idx| {
+        let stem = if idx == 0 {
             stem.to_string()
         } else {
             format!("{stem} ({})", idx + 1)
         };
-        let audio_candidate = dir.join(format!("{base_stem}.{ext}"));
-        let lrc_candidate = lrc_text.map(|_| dir.join(format!("{base_stem}.lrc")));
-        match publish_exact_dest_pair_atomic(
-            pub_stage_path,
-            &audio_candidate,
-            lrc_candidate.as_deref(),
-            lrc_text,
-        ) {
-            Ok(wrote_lrc) => {
-                return Ok((
-                    audio_candidate,
-                    if wrote_lrc { lrc_candidate } else { None },
-                ));
-            }
-            Err(ExactPublishErr::AlreadyExists) => continue,
-            Err(ExactPublishErr::Fatal(e)) => return Err(e),
-        }
-    }
-    Err("同名文件数量超过上限".to_string())
+        let audio = dir.join(format!("{stem}.{ext}"));
+        let lrc = with_lrc.then(|| dir.join(format!("{stem}.lrc")));
+        (audio, lrc)
+    })
 }
 
 // =========================================================================
@@ -994,10 +1458,12 @@ async fn fetch_track_lyric(
 // 封面拉取标准化 + lofty 0.22 标签写入（ID3v2 / FLAC / M4A / Ogg）
 // =========================================================================
 
-async fn fetch_cover_image(
-    cover_url: &str,
-    proxy: Option<&str>,
-) -> Option<(Vec<u8>, MimeType)> {
+type CoverArt = Arc<(Vec<u8>, MimeType)>;
+type CoverCacheEntry = Arc<tokio::sync::Mutex<Option<CoverArt>>>;
+type CoverCache = VecDeque<(String, CoverCacheEntry)>;
+static COVER_CACHE: Mutex<CoverCache> = Mutex::new(VecDeque::new());
+
+async fn fetch_cover_image(cover_url: &str, proxy: Option<&str>) -> Option<CoverArt> {
     let trimmed = cover_url.trim();
     if trimmed.is_empty() || trimmed.starts_with('/') {
         return None;
@@ -1013,7 +1479,34 @@ async fn fetch_cover_image(
         https_url
     };
 
-    let spec = SafeRequestSpec::short(final_url, Duration::from_secs(20), proxy.map(String::from));
+    // 合并同一专辑封面的并发请求，只缓存成功的标准化结果。
+    let entry = {
+        let mut cache = COVER_CACHE.lock().unwrap();
+        let entry = cache
+            .iter()
+            .position(|(url, _)| url == &final_url)
+            .and_then(|index| cache.remove(index))
+            .unwrap_or_else(|| (final_url.clone(), Arc::default()));
+        let result = entry.1.clone();
+        cache.push_back(entry);
+        if cache.len() > 8 {
+            cache.pop_front();
+        }
+        result
+    };
+    let mut cached = entry.lock().await;
+    if cached.is_none() {
+        *cached = download_cover(&final_url, proxy).await.map(Arc::new);
+    }
+    cached.clone()
+}
+
+async fn download_cover(url: &str, proxy: Option<&str>) -> Option<(Vec<u8>, MimeType)> {
+    let spec = SafeRequestSpec::short(
+        url.to_owned(),
+        Duration::from_secs(20),
+        proxy.map(String::from),
+    );
     let (mut resp, _) = net_guard::execute_safe_request(spec).await.ok()?;
     if !resp.status().is_success() {
         return None;
@@ -1084,7 +1577,7 @@ pub struct AudioTagInput {
     pub album: String,
     pub track_number: Option<u32>,
     pub year: Option<u32>,
-    pub cover: Option<(Vec<u8>, MimeType)>,
+    pub cover: Option<CoverArt>,
     pub lyric: Option<String>,
 }
 
@@ -1095,12 +1588,12 @@ pub struct AudioTagOutcome {
 }
 
 /// 仅读取文件前 `max_bytes` 字节，避免大无损 FLAC 续传探测整文件进内存
-fn read_file_prefix(path: &Path, max_bytes: usize) -> Vec<u8> {
-    let Ok(f) = fs::File::open(path) else {
+async fn read_file_prefix(path: &Path, max_bytes: usize) -> Vec<u8> {
+    let Ok(f) = tokio::fs::File::open(path).await else {
         return Vec::new();
     };
     let mut buf = Vec::with_capacity(max_bytes.min(CONTAINER_PROBE_MIN_BYTES));
-    let _ = f.take(max_bytes as u64).read_to_end(&mut buf);
+    let _ = f.take(max_bytes as u64).read_to_end(&mut buf).await;
     buf
 }
 
@@ -1204,7 +1697,7 @@ pub fn write_audio_tags_blocking(
             outcome.wrote_lyric = true;
         }
     }
-    if let Some((bytes, mime)) = &input.cover {
+    if let Some((bytes, mime)) = input.cover.as_deref() {
         if !bytes.is_empty() {
             tag.remove_picture_type(PictureType::CoverFront);
             let pic = Picture::new_unchecked(
@@ -1228,6 +1721,11 @@ pub fn write_audio_tags_blocking(
         .map_err(|e| format!("标签回读校验打开失败: {e}"))?
         .guess_file_type()
         .map_err(|e| format!("标签回读校验识别失败: {e}"))?
+        .options(
+            ParseOptions::new()
+                .read_properties(false)
+                .read_cover_art(false),
+        )
         .read()
         .map_err(|e| format!("标签回读校验解析失败: {e}"))?;
     Ok(outcome)
@@ -1537,6 +2035,7 @@ async fn run_download_task(
     mut cancel_rx: watch::Receiver<bool>,
 ) {
     let outcome = execute_download_pipeline(&app, &task_id, run_gen, &mut cancel_rx).await;
+    let _transaction = QUEUE_TRANSACTION.lock().await;
 
     let mut need_persist = false;
     let mut should_scan_local = false;
@@ -1562,7 +2061,7 @@ async fn run_download_task(
             if task.run_gen == run_gen {
                 match outcome {
                     Ok(done) => {
-                        // 状态与文件发布已在 COORDINATOR 锁内原子提交，此处仅接手后置动作
+                        // 文件发布与队列已提交，此处仅处理发布后的动作
                         should_scan_local = done.auto_scan_local;
                         #[cfg(target_os = "android")]
                         {
@@ -1614,16 +2113,18 @@ async fn run_download_task(
                 }
             }
         }
-        if need_persist {
-            persist_queue_best_effort(&app, &coord.tasks);
-        }
+    }
+    if need_persist {
+        persist_queue_best_effort(&app).await;
     }
 
     if let Some(p) = stale_part_to_clean {
-        let _ = fs::remove_file(p);
+        let _ = tokio::fs::remove_file(p).await;
     }
 
-    emit_state(&app, true);
+    if need_persist {
+        emit_state(&app);
+    }
     SCHEDULER_NOTIFY.notify_one();
 
     #[cfg(target_os = "android")]
@@ -1671,21 +2172,24 @@ async fn stream_candidate_to_part(
         && !task_snapshot.resume_final_url.is_empty()
         && is_strong_etag(&task_snapshot.resume_etag)
         && task_snapshot.resume_total_bytes > 0
-        && Path::new(&task_snapshot.resume_part_file).is_file();
+        && tokio::fs::try_exists(&task_snapshot.resume_part_file)
+            .await
+            .unwrap_or(false);
 
     let part_path = if can_reuse_part {
         PathBuf::from(&task_snapshot.resume_part_file)
     } else {
-        if !task_snapshot.resume_part_file.is_empty()
-            && task_snapshot.resume_url != resolved.url
-        {
-            let _ = fs::remove_file(&task_snapshot.resume_part_file);
+        if !task_snapshot.resume_part_file.is_empty() && task_snapshot.resume_url != resolved.url {
+            let _ = tokio::fs::remove_file(&task_snapshot.resume_part_file).await;
         }
         stage_root.join(format!(".ypm-dl-{stage_key}-g{run_gen}-s{stage_idx}.part"))
     };
 
     let initial_offset = if can_reuse_part {
-        let len = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+        let len = tokio::fs::metadata(&part_path)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
         if len > 0 && len < task_snapshot.resume_total_bytes && len <= MAX_AUDIO_DOWNLOAD_BYTES {
             len
         } else {
@@ -1704,31 +2208,34 @@ async fn stream_candidate_to_part(
 
         // 在 COORDINATOR 锁内同时核验取消令牌与当前合法状态，杜绝覆盖并发 cancel/pause
         {
-            let mut coord = COORDINATOR.lock().unwrap();
-            let valid = !*cancel_rx.borrow()
-                && coord.tasks.iter().any(|t| {
-                    t.id == task_id
-                        && t.run_gen == run_gen
-                        && matches!(t.status.as_str(), "resolving" | "downloading")
-                });
-            if !valid {
-                drop(coord);
-                return Err(CandidateDownloadErr::Stop(current_stop_reason(task_id)));
-            }
-            if let Some(t) = coord
-                .tasks
-                .iter_mut()
-                .find(|t| t.id == task_id && t.run_gen == run_gen)
+            let _transaction = QUEUE_TRANSACTION.lock().await;
             {
-                t.status = "downloading".to_string();
-                t.actual_quality = resolved.actual_quality.clone();
-                t.source_label = resolved.source_label.clone();
-                t.resume_url = resolved.url.clone();
-                t.resume_part_file = part_path.to_string_lossy().to_string();
-                persist_queue_best_effort(app, &coord.tasks);
+                let mut coord = COORDINATOR.lock().unwrap();
+                let valid = !*cancel_rx.borrow()
+                    && coord.tasks.iter().any(|t| {
+                        t.id == task_id
+                            && t.run_gen == run_gen
+                            && matches!(t.status.as_str(), "resolving" | "downloading")
+                    });
+                if !valid {
+                    drop(coord);
+                    return Err(CandidateDownloadErr::Stop(current_stop_reason(task_id)));
+                }
+                if let Some(t) = coord
+                    .tasks
+                    .iter_mut()
+                    .find(|t| t.id == task_id && t.run_gen == run_gen)
+                {
+                    t.status = "downloading".to_string();
+                    t.speed_bytes_per_sec = 0;
+                    t.actual_quality = resolved.actual_quality.clone();
+                    t.source_label = resolved.source_label.clone();
+                    t.resume_url = resolved.url.clone();
+                    t.resume_part_file = part_path.to_string_lossy().to_string();
+                }
             }
+            emit_state(app);
         }
-        emit_state(app, true);
 
         let mut headers = resolved.headers.clone();
         if attempt_range {
@@ -1745,7 +2252,7 @@ async fn stream_candidate_to_part(
                     Err(e) => {
                         last_attempt_err = format!("请求音频流失败: {e}");
                         if attempt_range {
-                            let _ = fs::remove_file(&part_path);
+                            let _ = tokio::fs::remove_file(&part_path).await;
                             continue;
                         }
                         return Err(CandidateDownloadErr::TryNext(last_attempt_err));
@@ -1798,13 +2305,13 @@ async fn stream_candidate_to_part(
             } else {
                 // 206 响应头/落地 URL/区间/ETag 不一致：丢弃响应并进入 attempt 1 做同源全量 GET
                 drop(resp);
-                let _ = fs::remove_file(&part_path);
+                let _ = tokio::fs::remove_file(&part_path).await;
                 last_attempt_err = "服务端 206 续传区间或 ETag 不一致".to_string();
                 continue;
             }
         } else {
             if status_code != 200 {
-                let _ = fs::remove_file(&part_path);
+                let _ = tokio::fs::remove_file(&part_path).await;
                 last_attempt_err = format!("音频源返回异常状态码 HTTP {status_code}");
                 if attempt_range {
                     continue;
@@ -1817,7 +2324,7 @@ async fn stream_candidate_to_part(
         }
 
         if total_bytes > MAX_AUDIO_DOWNLOAD_BYTES {
-            let _ = fs::remove_file(&part_path);
+            let _ = tokio::fs::remove_file(&part_path).await;
             return Err(CandidateDownloadErr::TryNext(
                 "音频文件体积超出 350MB 安全限制".to_string(),
             ));
@@ -1849,7 +2356,7 @@ async fn stream_candidate_to_part(
 
         // 若为续传，仅读取文件前 16KB 参与容器校验，不将大文件整份读入内存
         let mut header_probe_buf: Vec<u8> = if resumed {
-            read_file_prefix(&part_path, CONTAINER_PROBE_MIN_BYTES)
+            read_file_prefix(&part_path, CONTAINER_PROBE_MIN_BYTES).await
         } else {
             Vec::with_capacity(CONTAINER_PROBE_MIN_BYTES)
         };
@@ -1870,32 +2377,31 @@ async fn stream_candidate_to_part(
         };
 
         {
-            let mut coord = COORDINATOR.lock().unwrap();
-            let valid = !*cancel_rx.borrow()
-                && coord.tasks.iter().any(|t| {
-                    t.id == task_id && t.run_gen == run_gen && t.status == "downloading"
-                });
-            if !valid {
-                drop(coord);
-                drop(file);
-                let stop = current_stop_reason(task_id);
-                if matches!(stop, PipelineStop::Cancelled) {
-                    let _ = fs::remove_file(&part_path);
-                }
-                return Err(CandidateDownloadErr::Stop(stop));
-            }
-            if let Some(t) = coord
-                .tasks
-                .iter_mut()
-                .find(|t| t.id == task_id && t.run_gen == run_gen)
+            let _transaction = QUEUE_TRANSACTION.lock().await;
             {
-                t.total_bytes = total_bytes;
-                t.downloaded_bytes = downloaded;
-                t.resume_final_url = final_url_str.clone();
-                t.resume_etag = persist_etag;
-                t.resume_total_bytes = total_bytes;
-                persist_queue_best_effort(app, &coord.tasks);
+                let mut coord = COORDINATOR.lock().unwrap();
+                let valid = !*cancel_rx.borrow()
+                    && coord.tasks.iter().any(|t| {
+                        t.id == task_id && t.run_gen == run_gen && t.status == "downloading"
+                    });
+                if !valid {
+                    drop(coord);
+                    drop(file);
+                    let stop = current_stop_reason(task_id);
+                    return Err(CandidateDownloadErr::Stop(stop));
+                }
+                if let Some(task) = coord.tasks.iter_mut().find(|task| {
+                    task.id == task_id && task.run_gen == run_gen
+                }) {
+                    task.total_bytes = total_bytes;
+                    task.downloaded_bytes = downloaded;
+                    task.resume_final_url = final_url_str.clone();
+                    task.resume_etag = persist_etag;
+                    task.resume_total_bytes = total_bytes;
+                }
             }
+            // 记录强 ETag 与可续传路径。字节级进度只更新内存。
+            persist_queue_best_effort(app).await;
         }
 
         let mut stream_err: Option<String> = None;
@@ -1906,7 +2412,7 @@ async fn stream_candidate_to_part(
                     drop(file);
                     let stop = current_stop_reason(task_id);
                     if matches!(stop, PipelineStop::Cancelled) {
-                        let _ = fs::remove_file(&part_path);
+                        let _ = tokio::fs::remove_file(&part_path).await;
                     }
                     return Err(CandidateDownloadErr::Stop(stop));
                 }
@@ -1929,7 +2435,7 @@ async fn stream_candidate_to_part(
             let clen = chunk.len() as u64;
             if downloaded.saturating_add(clen) > MAX_AUDIO_DOWNLOAD_BYTES {
                 drop(file);
-                let _ = fs::remove_file(&part_path);
+                let _ = tokio::fs::remove_file(&part_path).await;
                 return Err(CandidateDownloadErr::TryNext(
                     "音频流体积超出 350MB 上限".to_string(),
                 ));
@@ -1950,7 +2456,7 @@ async fn stream_candidate_to_part(
                         Ok(c) => container_verified = Some(c),
                         Err(e) if e.contains("HTML") || e.contains("JSON") => {
                             drop(file);
-                            let _ = fs::remove_file(&part_path);
+                            let _ = tokio::fs::remove_file(&part_path).await;
                             return Err(CandidateDownloadErr::TryNext(e));
                         }
                         Err(_) => {}
@@ -1987,14 +2493,13 @@ async fn stream_candidate_to_part(
                         }
                     }
                 }
-                emit_state(app, false);
                 window_start = Instant::now();
                 window_bytes = 0;
             }
         }
 
         let flush_res = file.flush().await;
-        let sync_res = if flush_res.is_ok() {
+        let sync_res = if flush_res.is_ok() && stream_err.is_none() {
             file.sync_data().await
         } else {
             Ok(())
@@ -2004,23 +2509,26 @@ async fn stream_candidate_to_part(
         if let Some(err) = stream_err {
             last_attempt_err = err;
             if resumed {
-                let _ = fs::remove_file(&part_path);
+                let _ = tokio::fs::remove_file(&part_path).await;
                 continue;
             }
             return Err(CandidateDownloadErr::TryNext(last_attempt_err));
         }
 
         if let Err(e) = flush_res.and(sync_res) {
-            let _ = fs::remove_file(&part_path);
+            let _ = tokio::fs::remove_file(&part_path).await;
             return Err(CandidateDownloadErr::Stop(PipelineStop::Failed(format!(
                 "暂存音频刷盘失败: {e}"
             ))));
         }
 
         // 严格核对实际落盘字节数与接收字节数完全一致，防止后台缓冲写入失败导致截断文件通过校验
-        let disk_len = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+        let disk_len = tokio::fs::metadata(&part_path)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
         if disk_len != downloaded {
-            let _ = fs::remove_file(&part_path);
+            let _ = tokio::fs::remove_file(&part_path).await;
             return Err(CandidateDownloadErr::Stop(PipelineStop::Failed(format!(
                 "暂存音频落盘校验不一致（磁盘 {disk_len} / 接收 {downloaded} 字节）"
             ))));
@@ -2032,7 +2540,7 @@ async fn stream_candidate_to_part(
                     "音频流未完整接收（本段已收 {received_this_resp} / 声明 {exp} 字节）"
                 );
                 if resumed {
-                    let _ = fs::remove_file(&part_path);
+                    let _ = tokio::fs::remove_file(&part_path).await;
                     continue;
                 }
                 return Err(CandidateDownloadErr::TryNext(last_attempt_err));
@@ -2044,14 +2552,14 @@ async fn stream_candidate_to_part(
                 "音频流未完整接收（已接收 {downloaded} / 共 {total_bytes} 字节）"
             );
             if resumed {
-                let _ = fs::remove_file(&part_path);
+                let _ = tokio::fs::remove_file(&part_path).await;
                 continue;
             }
             return Err(CandidateDownloadErr::TryNext(last_attempt_err));
         }
 
         if downloaded < 16 * 1024 {
-            let _ = fs::remove_file(&part_path);
+            let _ = tokio::fs::remove_file(&part_path).await;
             last_attempt_err = "下载到的音频文件过小，疑似无效试听或报错页".to_string();
             if resumed {
                 continue;
@@ -2059,20 +2567,20 @@ async fn stream_candidate_to_part(
             return Err(CandidateDownloadErr::TryNext(last_attempt_err));
         }
 
-        let probed = match container_verified.or_else(|| probe_audio_container(&header_probe_buf).ok())
-        {
-            Some(c) => c,
-            None => {
-                let _ = fs::remove_file(&part_path);
-                last_attempt_err = probe_audio_container(&header_probe_buf)
-                    .err()
-                    .unwrap_or_else(|| "音频文件头校验未通过".to_string());
-                if resumed {
-                    continue;
+        let probed =
+            match container_verified.or_else(|| probe_audio_container(&header_probe_buf).ok()) {
+                Some(c) => c,
+                None => {
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                    last_attempt_err = probe_audio_container(&header_probe_buf)
+                        .err()
+                        .unwrap_or_else(|| "音频文件头校验未通过".to_string());
+                    if resumed {
+                        continue;
+                    }
+                    return Err(CandidateDownloadErr::TryNext(last_attempt_err));
                 }
-                return Err(CandidateDownloadErr::TryNext(last_attempt_err));
-            }
-        };
+            };
 
         let final_ext = if !probed.ext.is_empty() {
             probed.ext.to_string()
@@ -2117,6 +2625,9 @@ async fn execute_download_pipeline(
 
     let proxy = current_proxy_uri(app);
     let stage_root = staging_dir(app);
+    tokio::fs::create_dir_all(&stage_root)
+        .await
+        .map_err(|err| PipelineStop::Failed(format!("创建下载暂存目录失败: {err}")))?;
     let stage_key = stage_key_for_task(task_id);
 
     // ---- 阶段 1 & 2：按 官方各档位（或未登录匿名外链）→ LX → UNM 顺序懒解析并流式校验 ----
@@ -2187,35 +2698,36 @@ async fn execute_download_pipeline(
     let downloaded = streamed.downloaded;
     let total_bytes = streamed.total_bytes;
 
-    // ---- 阶段 3：在 COORDINATOR 锁内核验状态后切入 tagging + 拉取封面与歌词 + 副本写标签 ----
+    // ---- 阶段 3：核验状态后切入 tagging，拉取封面与歌词并写入标签副本 ----
     {
-        let mut coord = COORDINATOR.lock().unwrap();
-        let valid = !*cancel_rx.borrow()
-            && coord.tasks.iter().any(|t| {
-                t.id == task_id && t.run_gen == run_gen && t.status == "downloading"
-            });
-        if !valid {
-            drop(coord);
-            let stop = current_stop_reason(task_id);
-            if matches!(stop, PipelineStop::Cancelled) {
-                let _ = fs::remove_file(&part_path);
-            }
-            return Err(stop);
-        }
-        if let Some(t) = coord
-            .tasks
-            .iter_mut()
-            .find(|t| t.id == task_id && t.run_gen == run_gen)
+        let _transaction = QUEUE_TRANSACTION.lock().await;
         {
-            t.status = "tagging".to_string();
-            t.downloaded_bytes = downloaded;
-            t.total_bytes = total_bytes.max(downloaded);
-            t.percent = 99.0;
-            t.speed_bytes_per_sec = 0;
-            t.ext = final_ext.clone();
+            let mut coord = COORDINATOR.lock().unwrap();
+            let valid = !*cancel_rx.borrow()
+                && coord
+                    .tasks
+                    .iter()
+                    .any(|t| t.id == task_id && t.run_gen == run_gen && t.status == "downloading");
+            if !valid {
+                drop(coord);
+                let stop = current_stop_reason(task_id);
+                return Err(stop);
+            }
+            if let Some(t) = coord
+                .tasks
+                .iter_mut()
+                .find(|t| t.id == task_id && t.run_gen == run_gen)
+            {
+                t.status = "tagging".to_string();
+                t.downloaded_bytes = downloaded;
+                t.total_bytes = total_bytes.max(downloaded);
+                t.percent = 99.0;
+                t.speed_bytes_per_sec = 0;
+                t.ext = final_ext.clone();
+            }
         }
+        emit_state(app);
     }
-    emit_state(app, true);
 
     // 发起歌词鉴权请求前实时读取当前会话 Cookie，确保登出后不再使用旧凭据
     let lyric_cookie = current_cookie();
@@ -2245,316 +2757,309 @@ async fn execute_download_pipeline(
     if !check_still_active(task_id, run_gen, cancel_rx) {
         let stop = current_stop_reason(task_id);
         if matches!(stop, PipelineStop::Cancelled) {
-            let _ = fs::remove_file(&part_path);
+            let _ = tokio::fs::remove_file(&part_path).await;
         }
         return Err(stop);
     }
 
-    // 拷贝原始 .part 到独立副本再打标签；若 lofty 失败、panic 或回读校验失败，均丢弃副本并安全回退至未改动的原始音频
+    // 保留原始 .part 供恢复。成功写标签的副本在发布前完成刷盘。
     let tagged_temp_path = stage_root.join(format!(".ypm-tag-{stage_key}-g{run_gen}.{final_ext}"));
-    let mut use_tagged_copy = false;
-    let mut wrote_cover = false;
-    let mut wrote_lyric = false;
-
-    if fs::copy(&part_path, &tagged_temp_path).is_ok() {
-        let tag_input = AudioTagInput {
-            title: task_snapshot.title.clone(),
-            artist: task_snapshot.artist.clone(),
-            album: task_snapshot.album.clone(),
-            track_number: task_snapshot.track_number,
-            year: task_snapshot.year,
-            cover: cover_res,
-            lyric: if cfg.embed_lyric {
-                lyric_res.clone()
-            } else {
-                None
-            },
-        };
-
-        let tag_path_clone = tagged_temp_path.clone();
-        let tag_res: Result<AudioTagOutcome, String> = {
-            let _permit = TAGGING_SEM
-                .acquire()
-                .await
-                .map_err(|_| PipelineStop::Cancelled)?;
-            match tokio::task::spawn_blocking(move || {
-                write_audio_tags_blocking(&tag_path_clone, &tag_input)
-            })
+    let tag_input = AudioTagInput {
+        title: task_snapshot.title.clone(),
+        artist: task_snapshot.artist.clone(),
+        album: task_snapshot.album.clone(),
+        track_number: task_snapshot.track_number,
+        year: task_snapshot.year,
+        cover: cover_res,
+        lyric: if cfg.embed_lyric {
+            lyric_res.clone()
+        } else {
+            None
+        },
+    };
+    let tag_result = {
+        let permit = TAGGING_SEM
+            .clone()
+            .acquire_owned()
             .await
-            {
-                Ok(inner) => inner,
-                Err(join_err) => Err(format!("标签写入线程异常退出: {join_err}")),
-            }
-        };
-
-        match tag_res {
-            Ok(o) => {
-                use_tagged_copy = true;
-                wrote_cover = o.wrote_cover;
-                wrote_lyric = o.wrote_lyric;
-            }
-            Err(e) => {
-                eprintln!("[download] 写入标签失败，回退至原始完好音频 ({final_ext}): {e}");
-                let _ = fs::remove_file(&tagged_temp_path);
-            }
+            .map_err(|_| PipelineStop::Cancelled)?;
+        let part_path = part_path.clone();
+        let tagged_path = tagged_temp_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            fs::copy(&part_path, &tagged_path).map_err(|e| format!("复制标签副本失败: {e}"))?;
+            let tags = write_audio_tags_blocking(&tagged_path, &tag_input)?;
+            OpenOptions::new()
+                .write(true)
+                .open(&tagged_path)
+                .and_then(|file| file.sync_all())
+                .map_err(|e| format!("刷盘标签副本失败: {e}"))?;
+            Ok::<_, String>(tags)
+        })
+        .await
+        .unwrap_or_else(|err| Err(format!("标签写入线程异常退出: {err}")))
+    };
+    let (publish_source, tags) = match tag_result {
+        Ok(tags) => (tagged_temp_path.clone(), tags),
+        Err(err) => {
+            eprintln!("[download] 写入标签失败，回退至原始完好音频 ({final_ext}): {err}");
+            let _ = tokio::fs::remove_file(&tagged_temp_path).await;
+            (part_path.clone(), AudioTagOutcome::default())
         }
-    }
-
-    let publish_source = if use_tagged_copy {
-        &tagged_temp_path
-    } else {
-        &part_path
     };
 
     if !check_still_active(task_id, run_gen, cancel_rx) {
-        let _ = fs::remove_file(&tagged_temp_path);
+        let _ = tokio::fs::remove_file(&tagged_temp_path).await;
         let stop = current_stop_reason(task_id);
         if matches!(stop, PipelineStop::Cancelled) {
-            let _ = fs::remove_file(&part_path);
+            let _ = tokio::fs::remove_file(&part_path).await;
         }
         return Err(stop);
     }
 
-    // ---- 阶段 4：目标同盘副本暂存 + COORDINATOR 锁内原子无覆盖发布 + 队列持久化校验与失败回滚 ----
-    let root_dir = resolve_download_root(app, &cfg);
+    // ---- 阶段 4：WAL 预写、发布、提交。事务锁保护状态顺序，文件操作在阻塞线程上执行。 ----
+    let root = resolve_download_root(app, &cfg);
     let (rel_parts, stem) = build_target_rel_dir_and_stem(&task_snapshot, &cfg);
-    let target_dir = ensure_safe_target_dir(&root_dir, &rel_parts).map_err(|e| {
-        let _ = fs::remove_file(&tagged_temp_path);
-        PipelineStop::Failed(e)
-    })?;
-
-    // 始终拷贝到目标同盘临时文件，绝不移走原始 part_path，确保发布前暂停或持久化失败时续传文件完好无损
-    let pub_stage_path = target_dir.join(format!(".ypm-pub-{stage_key}-g{run_gen}.tmp"));
-    if let Err(e) = fs::copy(publish_source, &pub_stage_path) {
-        let _ = fs::remove_file(&pub_stage_path);
-        let _ = fs::remove_file(&tagged_temp_path);
-        return Err(PipelineStop::Failed(format!("准备发布音频文件失败: {e}")));
-    }
-
-    let lrc_content = if cfg.save_lrc_file {
-        lyric_res
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .map(|s| s.to_string())
-    } else {
-        None
+    let publication = PendingPublication {
+        source: publish_source,
+        root,
+        rel_parts,
+        stem,
+        ext: final_ext,
+        lrc: lyric_res.filter(|text| cfg.save_lrc_file && !text.trim().is_empty()),
+        tags,
+        #[cfg(target_os = "android")]
+        mime: probed.mime.to_string(),
     };
-    let relative_dir = rel_parts.join("/");
-
-    #[cfg(target_os = "android")]
-    let mut android_publish_payload: Option<Value> = None;
-
-    // 原子发布临界区（两阶段 Write-Ahead Log）：
-    // 1. 先在 COORDINATOR 锁内登记待发布目标路径并落盘（WAL 预写）；
-    // 2. 用 hard_link/create_new 无覆盖发布音频与可选 .lrc；
-    // 3. 写入最终完成/publishing 状态并清空 WAL 落盘；若落盘失败则回滚删除磁盘产物。
-    // 即使在步骤 2 与步骤 3 之间强杀进程，启动恢复也会按 WAL 记录精确清理未提交产物，杜绝孤儿与重复文件。
-    {
-        let mut coord = COORDINATOR.lock().unwrap();
-        let still_valid = !*cancel_rx.borrow()
-            && coord
-                .tasks
-                .iter()
-                .any(|t| t.id == task_id && t.run_gen == run_gen && t.status == "tagging");
-        if !still_valid {
-            drop(coord);
-            let _ = fs::remove_file(&pub_stage_path);
-            let _ = fs::remove_file(&tagged_temp_path);
-            let stop = current_stop_reason(task_id);
-            if matches!(stop, PipelineStop::Cancelled) {
-                let _ = fs::remove_file(&part_path);
-            }
-            return Err(stop);
+    let _transaction = QUEUE_TRANSACTION.lock().await;
+    if !check_still_active(task_id, run_gen, cancel_rx) {
+        let _ = tokio::fs::remove_file(&tagged_temp_path).await;
+        let stop = current_stop_reason(task_id);
+        if matches!(stop, PipelineStop::Cancelled) {
+            let _ = tokio::fs::remove_file(&part_path).await;
         }
-
-        let prev_task_state = coord
-            .tasks
-            .iter()
-            .find(|t| t.id == task_id && t.run_gen == run_gen)
-            .cloned();
-
-        let mut published_pair: Option<(PathBuf, Option<PathBuf>, bool)> = None;
-        let mut publish_err: Option<String> = None;
-
-        for idx in 0..=999usize {
-            let base_stem = if idx == 0 {
-                stem.clone()
-            } else {
-                format!("{stem} ({})", idx + 1)
-            };
-            let audio_cand = target_dir.join(format!("{base_stem}.{final_ext}"));
-            let lrc_cand = lrc_content
-                .as_ref()
-                .map(|_| target_dir.join(format!("{base_stem}.lrc")));
-
-            if fs::symlink_metadata(&audio_cand).is_ok() {
-                continue;
-            }
-            if let Some(ref lp) = lrc_cand {
-                if fs::symlink_metadata(lp).is_ok() {
-                    continue;
-                }
-            }
-
-            // WAL 预写：落盘待发布路径，再创建目标文件
-            if let Some(t) = coord
-                .tasks
-                .iter_mut()
-                .find(|t| t.id == task_id && t.run_gen == run_gen)
-            {
-                t.pending_publish_audio = audio_cand.to_string_lossy().to_string();
-                t.pending_publish_lrc = lrc_cand
-                    .as_ref()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_default();
-            }
-            if let Err(e) = persist_queue_snapshot(app, &coord.tasks) {
-                if let (Some(prev), Some(t)) = (
-                    prev_task_state.clone(),
-                    coord
-                        .tasks
-                        .iter_mut()
-                        .find(|t| t.id == task_id && t.run_gen == run_gen),
-                ) {
-                    *t = prev;
-                }
-                publish_err = Some(format!("写入发布前日志失败: {e}"));
-                break;
-            }
-
-            match publish_exact_dest_pair_atomic(
-                &pub_stage_path,
-                &audio_cand,
-                lrc_cand.as_deref(),
-                lrc_content.as_deref(),
-            ) {
-                Ok(wrote_lrc) => {
-                    published_pair = Some((
-                        audio_cand,
-                        if wrote_lrc { lrc_cand } else { None },
-                        wrote_lrc,
-                    ));
-                    break;
-                }
-                Err(ExactPublishErr::AlreadyExists) => continue,
-                Err(ExactPublishErr::Fatal(e)) => {
-                    if let (Some(prev), Some(t)) = (
-                        prev_task_state.clone(),
-                        coord
-                            .tasks
-                            .iter_mut()
-                            .find(|t| t.id == task_id && t.run_gen == run_gen),
-                    ) {
-                        *t = prev;
-                    }
-                    persist_queue_best_effort(app, &coord.tasks);
-                    publish_err = Some(e);
-                    break;
-                }
-            }
-        }
-
-        let (dest_path, opt_lrc_path, wrote_lrc_file) = match published_pair {
-            Some(p) => p,
-            None => {
-                drop(coord);
-                let _ = fs::remove_file(&pub_stage_path);
-                let _ = fs::remove_file(&tagged_temp_path);
-                return Err(PipelineStop::Failed(
-                    publish_err.unwrap_or_else(|| "同名文件数量超过上限".to_string()),
-                ));
-            }
-        };
-
-        let saved_path_str = dest_path.to_string_lossy().to_string();
-        let display_name = dest_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("track.mp3")
-            .to_string();
-
-        if let Some(t) = coord
-            .tasks
-            .iter_mut()
-            .find(|t| t.id == task_id && t.run_gen == run_gen)
-        {
-            t.speed_bytes_per_sec = 0;
-            t.saved_path = saved_path_str.clone();
-            t.relative_dir = relative_dir.clone();
-            t.ext = final_ext.clone();
-            t.wrote_cover = wrote_cover;
-            t.wrote_lyric = wrote_lyric;
-            t.wrote_lrc_file = wrote_lrc_file;
-            t.error.clear();
-            t.pending_publish_audio.clear();
-            t.pending_publish_lrc.clear();
-            t.resume_url.clear();
-            t.resume_final_url.clear();
-            t.resume_etag.clear();
-            t.resume_total_bytes = 0;
-            t.resume_part_file.clear();
-
-            #[cfg(target_os = "android")]
-            {
-                let publish_token = generate_publish_token();
-                t.status = "publishing".to_string();
-                t.percent = 99.5;
-                t.android_publish_state = "pending".to_string();
-                t.android_publish_mime = probed.mime.to_string();
-                t.android_publish_name = display_name.clone();
-                t.android_publish_token = publish_token.clone();
-                android_publish_payload = Some(json!({
-                    "taskId": task_id,
-                    "runGen": run_gen,
-                    "publishToken": publish_token,
-                    "sourcePath": saved_path_str,
-                    "relativeSubDir": relative_dir,
-                    "displayName": display_name,
-                    "mimeType": probed.mime,
-                }));
-            }
-            #[cfg(not(target_os = "android"))]
-            {
-                let _ = display_name;
-                t.status = "completed".to_string();
-                t.percent = 100.0;
-                t.finished_at = now_secs();
-            }
-        }
-
-        if let Err(persist_err) = persist_queue_snapshot(app, &coord.tasks) {
-            // 最终队列提交失败：回滚磁盘产物与内存任务快照，避免重启后出现重复文件
-            let _ = fs::remove_file(&dest_path);
-            if let Some(lp) = opt_lrc_path {
-                let _ = fs::remove_file(lp);
-            }
-            if let (Some(prev), Some(t)) = (
-                prev_task_state,
-                coord
-                    .tasks
-                    .iter_mut()
-                    .find(|t| t.id == task_id && t.run_gen == run_gen),
-            ) {
-                *t = prev;
-            }
-            drop(coord);
-            let _ = fs::remove_file(&pub_stage_path);
-            let _ = fs::remove_file(&tagged_temp_path);
-            return Err(PipelineStop::Failed(format!(
-                "保存下载队列状态失败（已自动回滚目标文件）: {persist_err}"
-            )));
-        }
+        return Err(stop);
     }
 
-    // 仅在队列落盘确认成功后，才清理目标同盘临时文件与暂存目录原 .part / 标签副本
-    let _ = fs::remove_file(&pub_stage_path);
-    let _ = fs::remove_file(&tagged_temp_path);
-    let _ = fs::remove_file(&part_path);
+    let publish_app = app.clone();
+    let publish_id = task_id.to_owned();
+    let publish_result = tokio::task::spawn_blocking(move || {
+        publish_task_blocking(&publish_app, &publish_id, run_gen, publication)
+    })
+    .await
+    .unwrap_or_else(|err| Err(format!("音频发布线程异常退出: {err}")));
+    let _ = tokio::fs::remove_file(&tagged_temp_path).await;
+    let _completed = publish_result.map_err(PipelineStop::Failed)?;
+    let _ = tokio::fs::remove_file(&part_path).await;
+    emit_state(app);
 
     Ok(PipelinePublished {
         auto_scan_local: cfg.auto_scan_local,
         #[cfg(target_os = "android")]
-        android_publish_payload,
+        android_publish_payload: Some(android_publish_payload(&_completed)),
+    })
+}
+
+struct PendingPublication {
+    source: PathBuf,
+    root: PathBuf,
+    rel_parts: Vec<String>,
+    stem: String,
+    ext: String,
+    lrc: Option<String>,
+    tags: AudioTagOutcome,
+    #[cfg(target_os = "android")]
+    mime: String,
+}
+
+fn publish_task_blocking(
+    app: &AppHandle,
+    task_id: &str,
+    run_gen: u64,
+    publication: PendingPublication,
+) -> Result<DownloadTask, String> {
+    let target = ensure_safe_target_dir(&publication.root, &publication.rel_parts)?;
+    let root = fs::canonicalize(&publication.root)
+        .map_err(|err| format!("检查发布根目录失败: {err}"))?;
+    let mut snapshot = COORDINATOR.lock().unwrap().tasks.clone();
+    let index = snapshot
+        .iter()
+        .position(|task| task.id == task_id && task.run_gen == run_gen)
+        .ok_or_else(|| "待发布任务已失效".to_string())?;
+    recover_publish_task(&mut snapshot[index], Some(&root));
+    if has_publish_wal(&snapshot[index]) {
+        return Err("上次发布的文件暂时无法清理".to_string());
+    }
+    snapshot[index].pending_publish_root = root.clone();
+    let persist_wal = |tasks: &[DownloadTask]| {
+        persist_queue_snapshot(app, tasks).map_err(|err| format!("写入发布前日志失败: {err}"))?;
+        // 后续失败处理也会持久化队列，内存中必须保留最后一次落盘的 WAL。
+        COORDINATOR.lock().unwrap().tasks[index] = tasks[index].clone();
+        Ok(())
+    };
+
+    let result = (|| {
+        let source_volume = volume_identity(&publication.source);
+        let target_volume = volume_identity(&target);
+        let audio_temp = if matches!((source_volume, target_volume), (Ok(a), Ok(b)) if a == b) {
+            None
+        } else {
+            Some(stage_publish_file(&target, TempKind::Audio, |file| {
+                io::copy(&mut fs::File::open(&publication.source)?, file).map(|_| ())
+            }, |temp| {
+                snapshot[index].pending_publish_audio_temp = Some(temp.clone());
+                persist_wal(&snapshot)
+            })?)
+        };
+        let mut lrc_temp = publication.lrc.as_deref().map(|text| {
+            stage_publish_file(&target, TempKind::Lrc, |file| file.write_all(text.as_bytes()), |temp| {
+                snapshot[index].pending_publish_lrc_temp = Some(temp.clone());
+                persist_wal(&snapshot)
+            })
+        }).transpose()?;
+
+        let audio_source = audio_temp
+            .as_ref()
+            .map_or(publication.source.as_path(), |temp| &temp.path);
+        let measure = |path: &Path, temp: Option<&PublishTemp>| {
+            let meta = fs::symlink_metadata(path)
+                .map_err(|err| format!("读取待发布文件失败: {err}"))?;
+            let id = file_identity(path)
+                .filter(|id| meta.is_file() && temp.is_none_or(|temp| &temp.id == id))
+                .ok_or_else(|| "无法验证待发布文件的身份".to_string())?;
+            let md5 = file_md5_path(path)
+                .map_err(|err| format!("计算待发布文件摘要失败: {err}"))?;
+            Ok::<_, String>((meta.len(), id, md5))
+        };
+        let (audio_len, audio_id, audio_md5) = measure(audio_source, audio_temp.as_ref())?;
+        let (lrc_len, mut lrc_id, lrc_md5) = lrc_temp
+            .as_ref()
+            .map(|temp| measure(&temp.path, Some(temp)))
+            .transpose()?
+            .unwrap_or_default();
+
+        let (audio, wrote_lrc) = {
+            let mut published = None;
+            for (audio, lrc) in publish_destinations(&target, &publication.stem, &publication.ext, lrc_temp.is_some()) {
+                if fs::symlink_metadata(&audio).is_ok()
+                    || lrc.as_ref().is_some_and(|path| fs::symlink_metadata(path).is_ok())
+                {
+                    continue;
+                }
+                if let Some(temp) = lrc_temp.as_ref() {
+                    lrc_id.clone_from(&temp.id);
+                    snapshot[index].pending_publish_lrc_temp = Some(temp.clone());
+                }
+                let task = &mut snapshot[index];
+                task.pending_publish_audio = audio.to_string_lossy().into_owned();
+                task.pending_publish_audio_len = audio_len;
+                task.pending_publish_audio_id.clone_from(&audio_id);
+                task.pending_publish_audio_md5.clone_from(&audio_md5);
+                task.pending_publish_audio_source = audio_source.to_path_buf();
+                task.pending_publish_lrc = lrc.as_ref().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
+                task.pending_publish_lrc_len = lrc_len;
+                task.pending_publish_lrc_id.clone_from(&lrc_id);
+                task.pending_publish_lrc_md5.clone_from(&lrc_md5);
+                persist_wal(&snapshot)?;
+
+                match publish_exact_dest_pair_atomic(audio_source, lrc_temp.as_mut(), &snapshot[index], &root) {
+                    Ok(()) => {
+                        published = Some((audio, lrc.is_some()));
+                        break;
+                    }
+                    Err(ExactPublishErr::AlreadyExists) => {
+                        // FAT 回滚重命名可能改变歌词暂存文件身份，立刻持久化以免后续崩溃或候选耗尽时失配。
+                        if let Some(temp) = lrc_temp.as_ref() {
+                            if snapshot[index]
+                                .pending_publish_lrc_temp
+                                .as_ref()
+                                .is_none_or(|saved| saved.id != temp.id)
+                            {
+                                snapshot[index].pending_publish_lrc_temp = Some(temp.clone());
+                                persist_wal(&snapshot)?;
+                            }
+                        }
+                        continue;
+                    }
+                    Err(ExactPublishErr::Fatal(err)) => return Err(err),
+                }
+            }
+            published.ok_or_else(|| "同名文件数量超过上限".to_string())?
+        };
+
+        let task = &mut snapshot[index];
+        if !cleanup_publish_temp(&mut task.pending_publish_audio_temp, Some(&root))
+            || !cleanup_publish_temp(&mut task.pending_publish_lrc_temp, Some(&root))
+        {
+            return Err("发布暂存文件暂时无法清理".to_string());
+        }
+        // 清空最终快照内的 WAL。提交失败时仍用内存中的原 WAL 做精确回滚。
+        task.pending_publish_audio.clear();
+        task.pending_publish_audio_len = 0;
+        task.pending_publish_audio_id.clear();
+        task.pending_publish_audio_md5.clear();
+        task.pending_publish_audio_source.clear();
+        task.pending_publish_lrc.clear();
+        task.pending_publish_lrc_len = 0;
+        task.pending_publish_lrc_id.clear();
+        task.pending_publish_lrc_md5.clear();
+        task.pending_publish_root.clear();
+        task.speed_bytes_per_sec = 0;
+        task.saved_path = audio.to_string_lossy().into_owned();
+        task.relative_dir = publication.rel_parts.join("/");
+        task.ext = publication.ext;
+        task.wrote_cover = publication.tags.wrote_cover;
+        task.wrote_lyric = publication.tags.wrote_lyric;
+        task.wrote_lrc_file = wrote_lrc;
+        task.error.clear();
+        task.resume_url.clear();
+        task.resume_final_url.clear();
+        task.resume_etag.clear();
+        task.resume_total_bytes = 0;
+        task.resume_part_file.clear();
+        #[cfg(target_os = "android")]
+        {
+            task.status = "publishing".to_string();
+            task.percent = 99.5;
+            task.android_publish_state = "pending".to_string();
+            task.android_publish_mime = publication.mime;
+            task.android_publish_name = audio.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            task.android_publish_token = generate_publish_token();
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            task.status = "completed".to_string();
+            task.percent = 100.0;
+            task.finished_at = now_secs();
+            task.raw_track = Value::Null;
+        }
+        persist_queue_snapshot(app, &snapshot).map_err(|err| format!("保存下载队列状态失败: {err}"))?;
+        let completed = snapshot[index].clone();
+        COORDINATOR.lock().unwrap().tasks[index] = completed.clone();
+        Ok(completed)
+    })();
+    if result.is_err() {
+        let mut wal = COORDINATOR.lock().unwrap().tasks[index].clone();
+        recover_publish_task(&mut wal, Some(&root));
+        COORDINATOR.lock().unwrap().tasks[index] = wal;
+    }
+    result
+}
+
+#[cfg(target_os = "android")]
+fn android_publish_payload(task: &DownloadTask) -> Value {
+    json!({
+        "taskId": task.id,
+        "runGen": task.run_gen,
+        "publishToken": task.android_publish_token,
+        "sourcePath": task.saved_path,
+        "relativeSubDir": task.relative_dir,
+        "displayName": if task.android_publish_name.is_empty() {
+            Path::new(&task.saved_path).file_name().and_then(|name| name.to_str()).unwrap_or("track.mp3")
+        } else {
+            &task.android_publish_name
+        },
+        "mimeType": if task.android_publish_mime.is_empty() { "audio/mpeg" } else { &task.android_publish_mime },
     })
 }
 
@@ -2562,9 +3067,276 @@ async fn execute_download_pipeline(
 // 单一调度循环与崩溃恢复对账
 // =========================================================================
 
-pub fn init(app: &AppHandle) {
-    let _ = APP_CELL.set(app.clone());
+/// 返回是否可以清除 WAL 路径。旧日志无法证明归属，只清标记，保留文件。
+fn recover_pending_file(
+    path: &Path,
+    root: Option<&Path>,
+    expected_len: u64,
+    expected_id: &str,
+    expected_md5: &str,
+) -> bool {
+    recover_publish_file(path, root, Some(expected_len), expected_id, expected_md5, false)
+}
 
+fn recover_publish_temp(temp: &PublishTemp, root: Option<&Path>) -> bool {
+    if temp.pre_create && temp.id.is_empty() {
+        // 创建前预登记窗口崩溃：仅当是自有随机命名的 0 字节暂存文件时才清理。
+        if !is_owned_publish_temp_name(&temp.path) {
+            return true;
+        }
+        return recover_publish_file(&temp.path, root, Some(0), "", "", true);
+    }
+    // 崩溃时暂存文件可能尚未写完，优先按稳定身份清理；若是自有随机命名的已完成暂存（如 FAT 回滚改了 FileIndex）
+    // 且长度与摘要完全吻合，也允许安全清理，杜绝遗留孤儿暂存文件。
+    let md5 = if is_owned_publish_temp_name(&temp.path) && temp.len.is_some() {
+        temp.md5.as_str()
+    } else {
+        ""
+    };
+    recover_publish_file(&temp.path, root, temp.len, &temp.id, md5, false)
+}
+
+fn recover_publish_file(
+    path: &Path,
+    root: Option<&Path>,
+    len: Option<u64>,
+    id: &str,
+    md5: &str,
+    allow_pre_create_empty: bool,
+) -> bool {
+    if path.as_os_str().is_empty() || (!allow_pre_create_empty && id.is_empty() && md5.is_empty()) {
+        return true;
+    }
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) => return err.kind() == ErrorKind::NotFound,
+    };
+    if !meta.is_file() || len.is_some_and(|len| meta.len() != len) {
+        return true;
+    }
+    let Some(root) = root else {
+        return false;
+    };
+    let canonical = match fs::canonicalize(path) {
+        Ok(canonical) => canonical,
+        Err(err) => return err.kind() == ErrorKind::NotFound,
+    };
+    if !canonical.starts_with(root) {
+        return true;
+    }
+    match remove_publish_file(&canonical, root, len, id, md5, allow_pre_create_empty) {
+        Ok(()) => true,
+        Err(err) => err.kind() == ErrorKind::NotFound,
+    }
+}
+
+#[cfg(windows)]
+fn remove_publish_file(
+    path: &Path,
+    root: &Path,
+    len: Option<u64>,
+    id: &str,
+    md5: &str,
+    allow_pre_create_empty: bool,
+) -> io::Result<()> {
+    use std::ffi::OsString;
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use windows::Win32::{Foundation::{BOOLEAN, HANDLE}, Storage::FileSystem::{
+        FileDispositionInfo, GetFinalPathNameByHandleW, SetFileInformationByHandle, DELETE,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_NAME_NORMALIZED,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+    }};
+
+    let can_match_md5 = !md5.is_empty() && len.is_some();
+    let pre_info = path_file_info(path)?;
+    let pre_size = (u64::from(pre_info.nFileSizeHigh) << 32) | u64::from(pre_info.nFileSizeLow);
+    let pre_id_matches = !id.is_empty() && windows_identity(&pre_info) == id;
+    let pre_empty_temp = allow_pre_create_empty && pre_size == 0 && is_owned_publish_temp_name(path);
+    // 先用只读句柄检查第三方文件，避免对它们请求删除权限。
+    if !pre_id_matches && !pre_empty_temp {
+        if !can_match_md5 || len.is_some_and(|expected| expected != pre_size) {
+            return Ok(());
+        }
+        if file_md5_path(path)? != md5 {
+            return Ok(());
+        }
+    }
+    let access = if can_match_md5 {
+        (DELETE | FILE_READ_ATTRIBUTES | FILE_GENERIC_READ).0
+    } else {
+        (DELETE | FILE_READ_ATTRIBUTES).0
+    };
+    let mut file = OpenOptions::new()
+        .access_mode(access)
+        .share_mode(FILE_SHARE_READ.0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)?;
+    let info = windows_file_info(&file)?;
+    let size = (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow);
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT).0 != 0
+        || len.is_some_and(|len| len != size)
+    {
+        return Ok(());
+    }
+    let handle_owned = (!id.is_empty() && windows_identity(&info) == id)
+        || (allow_pre_create_empty && size == 0 && is_owned_publish_temp_name(path))
+        || (can_match_md5 && file_md5_stream(&mut file)? == md5);
+    if !handle_owned {
+        return Ok(());
+    }
+
+    // 路径、身份/摘要和删除使用同一个句柄，避免校验后路径被替换时误删新文件。
+    let handle = HANDLE(file.as_raw_handle());
+    let mut wide = vec![0; 260];
+    let final_path = loop {
+        let count = unsafe { GetFinalPathNameByHandleW(handle, &mut wide, FILE_NAME_NORMALIZED) } as usize;
+        if count == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if count < wide.len() {
+            break PathBuf::from(OsString::from_wide(&wide[..count]));
+        }
+        wide.resize(count + 1, 0);
+    };
+    if !final_path.starts_with(root) {
+        return Ok(());
+    }
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: BOOLEAN(1) };
+    unsafe {
+        SetFileInformationByHandle(
+            handle,
+            FileDispositionInfo,
+            (&disposition as *const FILE_DISPOSITION_INFO).cast(),
+            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    }
+    .map_err(|err| io::Error::from_raw_os_error(err.code().0 & 0xffff))
+}
+
+#[cfg(not(windows))]
+fn remove_publish_file(
+    path: &Path,
+    _root: &Path,
+    len: Option<u64>,
+    id: &str,
+    md5: &str,
+    allow_pre_create_empty: bool,
+) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || len.is_some_and(|len| len != meta.len()) {
+        return Ok(());
+    }
+    let owned = {
+        #[cfg(unix)]
+        {
+            (!id.is_empty() && unix_identity(&meta) == id)
+                || (allow_pre_create_empty && meta.len() == 0 && is_owned_publish_temp_name(path))
+                || (!md5.is_empty() && len.is_some() && file_md5_path(path)? == md5)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (id, md5, allow_pre_create_empty);
+            false
+        }
+    };
+    if owned {
+        return fs::remove_file(path);
+    }
+    Ok(())
+}
+
+fn cleanup_publish_temp(temp: &mut Option<PublishTemp>, root: Option<&Path>) -> bool {
+    if temp.as_ref().is_none_or(|temp| recover_publish_temp(temp, root)) {
+        *temp = None;
+        true
+    } else {
+        false
+    }
+}
+
+fn has_publish_wal(task: &DownloadTask) -> bool {
+    !task.pending_publish_audio.is_empty()
+        || !task.pending_publish_lrc.is_empty()
+        || task.pending_publish_audio_temp.is_some()
+        || task.pending_publish_lrc_temp.is_some()
+}
+
+fn recover_publish_task(task: &mut DownloadTask, current_root: Option<&Path>) -> bool {
+    if !has_publish_wal(task) {
+        return false;
+    }
+    // 即使用户改了下载目录，仍按写日志时的根目录检查，但不跟随被替换的根路径。
+    let saved_root = task.pending_publish_root.clone();
+    let root = if saved_root.as_os_str().is_empty() {
+        current_root
+    } else {
+        Some(saved_root.as_path())
+    };
+    // 仅当发布源文件已因无硬链接重命名（如 FAT）被消耗时，才启用「长度 + MD5」身份兜底；
+    // 若源文件仍在，说明重命名未发生，任何第三方在目标路径抢先写入的同内容文件绝不会被误删。
+    let path_consumed = |path: &Path| {
+        !path.as_os_str().is_empty()
+            && matches!(fs::symlink_metadata(path), Err(err) if err.kind() == ErrorKind::NotFound)
+    };
+    let audio_source_consumed = path_consumed(&task.pending_publish_audio_source);
+    let lrc_source_consumed = task
+        .pending_publish_lrc_temp
+        .as_ref()
+        .is_some_and(|temp| path_consumed(&temp.path));
+    let mut changed = false;
+    if !task.pending_publish_audio.is_empty()
+        && recover_pending_file(
+            Path::new(&task.pending_publish_audio),
+            root,
+            task.pending_publish_audio_len,
+            &task.pending_publish_audio_id,
+            if audio_source_consumed {
+                &task.pending_publish_audio_md5
+            } else {
+                ""
+            },
+        )
+    {
+        task.pending_publish_audio.clear();
+        task.pending_publish_audio_len = 0;
+        task.pending_publish_audio_id.clear();
+        task.pending_publish_audio_md5.clear();
+        task.pending_publish_audio_source.clear();
+        changed = true;
+    }
+    if !task.pending_publish_lrc.is_empty()
+        && recover_pending_file(
+            Path::new(&task.pending_publish_lrc),
+            root,
+            task.pending_publish_lrc_len,
+            &task.pending_publish_lrc_id,
+            if lrc_source_consumed {
+                &task.pending_publish_lrc_md5
+            } else {
+                ""
+            },
+        )
+    {
+        task.pending_publish_lrc.clear();
+        task.pending_publish_lrc_len = 0;
+        task.pending_publish_lrc_id.clear();
+        task.pending_publish_lrc_md5.clear();
+        changed = true;
+    }
+    if task.pending_publish_audio_temp.is_some() {
+        changed |= cleanup_publish_temp(&mut task.pending_publish_audio_temp, root);
+    }
+    if task.pending_publish_lrc_temp.is_some() {
+        changed |= cleanup_publish_temp(&mut task.pending_publish_lrc_temp, root);
+    }
+    if !has_publish_wal(task) {
+        task.pending_publish_root.clear();
+    }
+    changed
+}
+
+fn recover_queue(app: &AppHandle) {
     // 启动恢复：加载持久化队列，将上次中断时的活跃任务重置为 paused，并清理孤儿临时文件
     let persisted_path = queue_file_path(app);
     let mut loaded: Vec<DownloadTask> = fs::read_to_string(&persisted_path)
@@ -2577,31 +3349,26 @@ pub fn init(app: &AppHandle) {
     let canon_dl_root = fs::canonicalize(&dl_root).ok();
 
     let mut active_parts = HashSet::new();
+    let mut changed = false;
     for task in &mut loaded {
-        // WAL 崩溃恢复：若上次进程在「创建目标文件 → 最终落盘队列」之间强杀，精确清理未提交产物
-        for pending_path_str in [
-            std::mem::take(&mut task.pending_publish_audio),
-            std::mem::take(&mut task.pending_publish_lrc),
-        ] {
-            if !pending_path_str.is_empty() {
-                let p = PathBuf::from(&pending_path_str);
-                if let (Some(root_c), Ok(p_c)) = (canon_dl_root.as_ref(), fs::canonicalize(&p)) {
-                    if p_c.starts_with(root_c) {
-                        let _ = fs::remove_file(&p_c);
-                    }
-                }
-            }
+        if task.status == "completed" && !task.raw_track.is_null() {
+            task.raw_track = Value::Null;
+            changed = true;
         }
+        changed |= recover_publish_task(task, canon_dl_root.as_deref());
 
         if task.status == "publishing" && task.android_publish_state == "pending" {
             // Android 尚未完成系统媒体库发布：若私有暂存文件仍在则保留 pending 供前端启动续发
             if !task.saved_path.is_empty() && Path::new(&task.saved_path).is_file() {
+                changed |= task.speed_bytes_per_sec != 0;
                 task.speed_bytes_per_sec = 0;
                 #[cfg(target_os = "android")]
                 if task.android_publish_token.is_empty() {
                     task.android_publish_token = generate_publish_token();
+                    changed = true;
                 }
             } else {
+                changed = true;
                 task.status = "paused".to_string();
                 task.android_publish_state.clear();
                 task.android_publish_token.clear();
@@ -2611,6 +3378,7 @@ pub fn init(app: &AppHandle) {
             task.status.as_str(),
             "resolving" | "downloading" | "tagging" | "publishing"
         ) {
+            changed = true;
             task.status = "paused".to_string();
             task.speed_bytes_per_sec = 0;
         }
@@ -2618,6 +3386,7 @@ pub fn init(app: &AppHandle) {
             if Path::new(&task.resume_part_file).is_file() {
                 active_parts.insert(task.resume_part_file.clone());
             } else {
+                changed = true;
                 task.resume_part_file.clear();
                 task.resume_final_url.clear();
                 task.resume_etag.clear();
@@ -2640,34 +3409,58 @@ pub fn init(app: &AppHandle) {
         }
     }
 
-    // 同步扫描下载根目录下因异常崩溃残留的 .ypm-pub-*.tmp 发布临时文件（受限深度 3，绝不触碰用户正常音频）
-    if dl_root.is_dir() {
-        for entry in walkdir::WalkDir::new(&dl_root)
-            .max_depth(3)
-            .into_iter()
-            .flatten()
-        {
-            if entry.file_type().is_file() {
-                let name = entry.file_name().to_string_lossy();
-                if name.starts_with(".ypm-pub-") && name.ends_with(".tmp") {
-                    let _ = fs::remove_file(entry.path());
-                }
-            }
+    if changed {
+        if let Err(err) = persist_queue_snapshot(app, &loaded) {
+            eprintln!("[download] 下载队列恢复结果落盘失败: {err}");
         }
     }
+    COORDINATOR.lock().unwrap().tasks = loaded;
+}
 
-    {
-        let mut coord = COORDINATOR.lock().unwrap();
-        coord.tasks = loaded;
-        persist_queue_best_effort(app, &coord.tasks);
+pub fn init(app: &AppHandle) {
+    if APP_CELL.set(app.clone()).is_err() {
+        return;
     }
-
-    // 启动后台唯一调度循环
     let app_loop = app.clone();
     tauri::async_runtime::spawn(async move {
+        let recover_app = app_loop.clone();
+        let result = tokio::task::spawn_blocking(move || recover_queue(&recover_app))
+            .await
+            .map_err(|err| format!("下载队列恢复线程异常退出: {err}"));
+        if let Err(err) = &result {
+            eprintln!("[download] {err}");
+            RECOVERY.send_replace(Some(result));
+            return;
+        }
+        {
+            let _transaction = QUEUE_TRANSACTION.lock().await;
+            emit_state(&app_loop);
+            RECOVERY.send_replace(Some(Ok(())));
+        }
+        let progress_app = app_loop.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut active = PROGRESS_ACTIVE.subscribe();
+            loop {
+                if active.wait_for(|active| *active).await.is_err() {
+                    break;
+                }
+                loop {
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(PROGRESS_EMIT_INTERVAL_MS)) => {
+                            emit_progress(&progress_app);
+                        }
+                        _ = active.changed() => {
+                            if !*active.borrow() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        });
         let notify = SCHEDULER_NOTIFY.clone();
         loop {
-            let spawned_any = dispatch_next_tasks(&app_loop);
+            let spawned_any = dispatch_next_tasks(&app_loop).await;
             if !spawned_any {
                 notify.notified().await;
             } else {
@@ -2677,7 +3470,8 @@ pub fn init(app: &AppHandle) {
     });
 }
 
-fn dispatch_next_tasks(app: &AppHandle) -> bool {
+async fn dispatch_next_tasks(app: &AppHandle) -> bool {
+    let _transaction = QUEUE_TRANSACTION.lock().await;
     let cfg = load_config(app);
     let max_conc = cfg.concurrency.clamp(1, 8);
     let mut to_spawn: Vec<(String, u64, watch::Receiver<bool>)> = Vec::new();
@@ -2705,16 +3499,13 @@ fn dispatch_next_tasks(app: &AppHandle) -> bool {
             coord.running_count += 1;
             to_spawn.push((id, gen, rx));
         }
-        if !to_spawn.is_empty() {
-            persist_queue_best_effort(app, &coord.tasks);
-        }
     }
 
     if to_spawn.is_empty() {
         return false;
     }
 
-    emit_state(app, true);
+    emit_state(app);
     for (id, gen, rx) in to_spawn {
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -2730,7 +3521,36 @@ fn dispatch_next_tasks(app: &AppHandle) -> bool {
 
 #[tauri::command]
 pub async fn download_get_state(app: AppHandle) -> Result<Value, String> {
-    Ok(build_state_payload(&app))
+    let _transaction = queue_transaction().await?;
+    Ok(build_state_payload(&app, false))
+}
+
+#[tauri::command]
+pub async fn download_replay_android_publishes(app: AppHandle) -> usize {
+    #[cfg(target_os = "android")]
+    {
+        let Ok(_transaction) = queue_transaction().await else {
+            return 0;
+        };
+        let payloads: Vec<_> = COORDINATOR
+            .lock()
+            .unwrap()
+            .tasks
+            .iter()
+            .filter(|task| task.status == "publishing" && task.android_publish_state == "pending")
+            .map(android_publish_payload)
+            .collect();
+        payloads
+            .into_iter()
+            .map(|payload| app.emit("download-android-publish", payload))
+            .filter(Result::is_ok)
+            .count()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        0
+    }
 }
 
 #[tauri::command]
@@ -2744,11 +3564,15 @@ pub async fn download_update_config(
     app: AppHandle,
     config: DownloadConfig,
 ) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     let clean = config.normalized();
-    save_config(&app, &clean)?;
-    emit_state(&app, true);
+    let save_app = app.clone();
+    tokio::task::spawn_blocking(move || save_config(&save_app, &clean))
+        .await
+        .map_err(|err| err.to_string())??;
+    let state = emit_state(&app);
     SCHEDULER_NOTIFY.notify_one();
-    Ok(build_state_payload(&app))
+    Ok(state)
 }
 
 #[tauri::command]
@@ -2778,11 +3602,19 @@ pub async fn download_pick_dir(app: AppHandle) -> Result<Option<String>, String>
     }
 }
 
+fn queued_track_ids(tasks: &[DownloadTask], list_name: &str) -> HashSet<String> {
+    tasks
+        .iter()
+        .filter(|task| {
+            task.list_name == list_name && (task.status == "paused" || is_active(&task.status))
+        })
+        .map(|task| task.track_id.clone())
+        .collect()
+}
+
 #[tauri::command]
-pub async fn download_enqueue(
-    app: AppHandle,
-    req: EnqueueBatchRequest,
-) -> Result<Value, String> {
+pub async fn download_enqueue(app: AppHandle, req: EnqueueBatchRequest) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     // 会话 Cookie 仅由 download_set_session_cookie 统一维护，入队批次不得覆写较新会话
     let _ = &req.cookie;
     let cfg = load_config(&app);
@@ -2806,12 +3638,14 @@ pub async fn download_enqueue(
         .to_string();
     let list_name = req.list_name.trim().to_string();
 
-    let mut added = 0usize;
+    let added;
     let mut skipped = 0usize;
     let ts = now_secs();
 
     {
         let mut coord = COORDINATOR.lock().unwrap();
+        let mut track_ids = queued_track_ids(&coord.tasks, &list_name);
+        let mut batch = Vec::new();
         for (idx, item) in req.tracks.into_iter().enumerate() {
             let track_id = match &item.id {
                 Value::Number(n) => n.to_string(),
@@ -2822,16 +3656,7 @@ pub async fn download_enqueue(
                 skipped += 1;
                 continue;
             }
-            // 同曲目且同目标列表若已在活跃队列中则跳过重复入队
-            let dup = coord.tasks.iter().any(|t| {
-                t.track_id == track_id
-                    && t.list_name == list_name
-                    && matches!(
-                        t.status.as_str(),
-                        "queued" | "resolving" | "downloading" | "tagging" | "publishing" | "paused"
-                    )
-            });
-            if dup {
+            if !track_ids.insert(track_id.clone()) {
                 skipped += 1;
                 continue;
             }
@@ -2879,7 +3704,17 @@ pub async fn download_enqueue(
                 finished_at: 0,
                 run_gen: 0,
                 pending_publish_audio: String::new(),
+                pending_publish_audio_len: 0,
+                pending_publish_audio_id: String::new(),
+                pending_publish_audio_md5: String::new(),
+                pending_publish_audio_source: PathBuf::new(),
                 pending_publish_lrc: String::new(),
+                pending_publish_lrc_len: 0,
+                pending_publish_lrc_id: String::new(),
+                pending_publish_lrc_md5: String::new(),
+                pending_publish_audio_temp: None,
+                pending_publish_lrc_temp: None,
+                pending_publish_root: PathBuf::new(),
                 resume_url: String::new(),
                 resume_final_url: String::new(),
                 resume_etag: String::new(),
@@ -2887,24 +3722,29 @@ pub async fn download_enqueue(
                 resume_part_file: String::new(),
                 raw_track: item.raw_track,
             };
-            coord.tasks.insert(0, task);
-            added += 1;
+            batch.push(task);
         }
-        persist_queue_best_effort(&app, &coord.tasks);
+        added = batch.len();
+        // 保持历史单次入队的列表顺序。
+        coord.tasks.splice(0..0, batch.into_iter().rev());
+    }
+    if added > 0 {
+        persist_queue_best_effort(&app).await;
     }
 
-    emit_state(&app, true);
+    let state = emit_state(&app);
     SCHEDULER_NOTIFY.notify_one();
 
     Ok(json!({
         "added": added,
         "skipped": skipped,
-        "state": build_state_payload(&app),
+        "state": state,
     }))
 }
 
 #[tauri::command]
 pub async fn download_pause_task(app: AppHandle, task_id: String) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     {
         let mut coord = COORDINATOR.lock().unwrap();
         coord.pending_resume.remove(&task_id);
@@ -2920,10 +3760,34 @@ pub async fn download_pause_task(app: AppHandle, task_id: String) -> Result<Valu
         if let Some((_, tx)) = coord.active_cancels.get(&task_id) {
             let _ = tx.send(true);
         }
-        persist_queue_best_effort(&app, &coord.tasks);
     }
-    emit_state(&app, true);
-    Ok(build_state_payload(&app))
+    persist_queue_best_effort(&app).await;
+    Ok(emit_state(&app))
+}
+
+#[cfg(target_os = "android")]
+async fn existing_android_stage_files(task_id: Option<&str>) -> HashSet<String> {
+    let paths: Vec<_> = COORDINATOR
+        .lock()
+        .unwrap()
+        .tasks
+        .iter()
+        .filter(|task| {
+            task_id.is_none_or(|id| task.id == id)
+                && task.status == "failed"
+                && task.android_publish_state == "failed"
+                && !task.saved_path.is_empty()
+        })
+        .map(|task| task.saved_path.clone())
+        .collect();
+    tokio::task::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .filter(|path| Path::new(path).is_file())
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -2932,9 +3796,12 @@ pub async fn download_resume_task(
     task_id: String,
     cookie: Option<String>,
 ) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     let _ = cookie;
     #[cfg(target_os = "android")]
     let mut republish_payload: Option<Value> = None;
+    #[cfg(target_os = "android")]
+    let existing = existing_android_stage_files(Some(&task_id)).await;
 
     {
         let mut coord = COORDINATOR.lock().unwrap();
@@ -2943,8 +3810,7 @@ pub async fn download_resume_task(
             #[cfg(target_os = "android")]
             if t.status == "failed"
                 && t.android_publish_state == "failed"
-                && !t.saved_path.is_empty()
-                && Path::new(&t.saved_path).is_file()
+                && existing.contains(&t.saved_path)
             {
                 if t.android_publish_token.is_empty() {
                     t.android_publish_token = generate_publish_token();
@@ -2952,27 +3818,7 @@ pub async fn download_resume_task(
                 t.status = "publishing".to_string();
                 t.android_publish_state = "pending".to_string();
                 t.error.clear();
-                republish_payload = Some(json!({
-                    "taskId": t.id,
-                    "runGen": t.run_gen,
-                    "publishToken": t.android_publish_token,
-                    "sourcePath": t.saved_path,
-                    "relativeSubDir": t.relative_dir,
-                    "displayName": if t.android_publish_name.is_empty() {
-                        Path::new(&t.saved_path)
-                            .file_name()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("track.mp3")
-                            .to_string()
-                    } else {
-                        t.android_publish_name.clone()
-                    },
-                    "mimeType": if t.android_publish_mime.is_empty() {
-                        "audio/mpeg".to_string()
-                    } else {
-                        t.android_publish_mime.clone()
-                    },
-                }));
+                republish_payload = Some(android_publish_payload(t));
             } else if matches!(t.status.as_str(), "paused" | "failed" | "cancelled") {
                 t.status = "queued".to_string();
                 t.error.clear();
@@ -2991,19 +3837,20 @@ pub async fn download_resume_task(
                 }
             }
         }
-        persist_queue_best_effort(&app, &coord.tasks);
     }
-    emit_state(&app, true);
+    persist_queue_best_effort(&app).await;
+    let state = emit_state(&app);
     #[cfg(target_os = "android")]
     if let Some(payload) = republish_payload {
         let _ = app.emit("download-android-publish", payload);
     }
     SCHEDULER_NOTIFY.notify_one();
-    Ok(build_state_payload(&app))
+    Ok(state)
 }
 
 #[tauri::command]
 pub async fn download_cancel_task(app: AppHandle, task_id: String) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     let mut part_to_clean = None;
     {
         let mut coord = COORDINATOR.lock().unwrap();
@@ -3022,17 +3869,37 @@ pub async fn download_cancel_task(app: AppHandle, task_id: String) -> Result<Val
         if let Some((_, tx)) = coord.active_cancels.get(&task_id) {
             let _ = tx.send(true);
         }
-        persist_queue_best_effort(&app, &coord.tasks);
     }
+    persist_queue_best_effort(&app).await;
     if let Some(p) = part_to_clean {
-        let _ = fs::remove_file(p);
+        let _ = tokio::fs::remove_file(p).await;
     }
-    emit_state(&app, true);
-    Ok(build_state_payload(&app))
+    Ok(emit_state(&app))
 }
 
 #[tauri::command]
 pub async fn download_remove_task(app: AppHandle, task_id: String) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
+    let wal = COORDINATOR
+        .lock()
+        .unwrap()
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id && has_publish_wal(task))
+        .cloned();
+    if let Some(mut task) = wal {
+        let root = resolve_download_root(&app, &load_config(&app));
+        let task = tokio::task::spawn_blocking(move || {
+            let root = fs::canonicalize(root).ok();
+            recover_publish_task(&mut task, root.as_deref());
+            task
+        })
+        .await
+        .map_err(|err| format!("清理发布日志的线程异常退出: {err}"))?;
+        if has_publish_wal(&task) {
+            return Err("发布文件暂时无法清理，已保留任务以便重试".to_string());
+        }
+    }
     let mut part_to_clean = None;
     {
         let mut coord = COORDINATOR.lock().unwrap();
@@ -3053,17 +3920,17 @@ pub async fn download_remove_task(app: AppHandle, task_id: String) -> Result<Val
                 }
             }
         }
-        persist_queue_best_effort(&app, &coord.tasks);
     }
+    persist_queue_best_effort(&app).await;
     if let Some(p) = part_to_clean {
-        let _ = fs::remove_file(p);
+        let _ = tokio::fs::remove_file(p).await;
     }
-    emit_state(&app, true);
-    Ok(build_state_payload(&app))
+    Ok(emit_state(&app))
 }
 
 #[tauri::command]
 pub async fn download_pause_all(app: AppHandle) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     {
         let mut coord = COORDINATOR.lock().unwrap();
         coord.pending_resume.clear();
@@ -3079,14 +3946,14 @@ pub async fn download_pause_all(app: AppHandle) -> Result<Value, String> {
         for (_, (_, tx)) in &coord.active_cancels {
             let _ = tx.send(true);
         }
-        persist_queue_best_effort(&app, &coord.tasks);
     }
-    emit_state(&app, true);
-    Ok(build_state_payload(&app))
+    persist_queue_best_effort(&app).await;
+    Ok(emit_state(&app))
 }
 
 #[tauri::command]
 pub async fn download_resume_all(app: AppHandle, cookie: Option<String>) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     let _ = cookie;
     {
         let mut coord = COORDINATOR.lock().unwrap();
@@ -3105,11 +3972,11 @@ pub async fn download_resume_all(app: AppHandle, cookie: Option<String>) -> Resu
                 }
             }
         }
-        persist_queue_best_effort(&app, &coord.tasks);
     }
-    emit_state(&app, true);
+    persist_queue_best_effort(&app).await;
+    let state = emit_state(&app);
     SCHEDULER_NOTIFY.notify_one();
-    Ok(build_state_payload(&app))
+    Ok(state)
 }
 
 #[tauri::command]
@@ -3117,9 +3984,12 @@ pub async fn download_retry_failed(
     app: AppHandle,
     cookie: Option<String>,
 ) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     let _ = cookie;
     #[cfg(target_os = "android")]
     let mut republish_list: Vec<Value> = Vec::new();
+    #[cfg(target_os = "android")]
+    let existing = existing_android_stage_files(None).await;
     {
         let mut coord = COORDINATOR.lock().unwrap();
         let CoordinatorState {
@@ -3132,8 +4002,7 @@ pub async fn download_retry_failed(
             #[cfg(target_os = "android")]
             if t.status == "failed"
                 && t.android_publish_state == "failed"
-                && !t.saved_path.is_empty()
-                && Path::new(&t.saved_path).is_file()
+                && existing.contains(&t.saved_path)
             {
                 if t.android_publish_token.is_empty() {
                     t.android_publish_token = generate_publish_token();
@@ -3141,27 +4010,7 @@ pub async fn download_retry_failed(
                 t.status = "publishing".to_string();
                 t.android_publish_state = "pending".to_string();
                 t.error.clear();
-                republish_list.push(json!({
-                    "taskId": t.id,
-                    "runGen": t.run_gen,
-                    "publishToken": t.android_publish_token,
-                    "sourcePath": t.saved_path,
-                    "relativeSubDir": t.relative_dir,
-                    "displayName": if t.android_publish_name.is_empty() {
-                        Path::new(&t.saved_path)
-                            .file_name()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("track.mp3")
-                            .to_string()
-                    } else {
-                        t.android_publish_name.clone()
-                    },
-                    "mimeType": if t.android_publish_mime.is_empty() {
-                        "audio/mpeg".to_string()
-                    } else {
-                        t.android_publish_mime.clone()
-                    },
-                }));
+                republish_list.push(android_publish_payload(t));
                 continue;
             }
             if matches!(t.status.as_str(), "failed" | "cancelled") {
@@ -3178,28 +4027,28 @@ pub async fn download_retry_failed(
                 }
             }
         }
-        persist_queue_best_effort(&app, &coord.tasks);
     }
-    emit_state(&app, true);
+    persist_queue_best_effort(&app).await;
+    let state = emit_state(&app);
     #[cfg(target_os = "android")]
     for payload in republish_list {
         let _ = app.emit("download-android-publish", payload);
     }
     SCHEDULER_NOTIFY.notify_one();
-    Ok(build_state_payload(&app))
+    Ok(state)
 }
 
 #[tauri::command]
 pub async fn download_clear_completed(app: AppHandle) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     {
         let mut coord = COORDINATOR.lock().unwrap();
         coord
             .tasks
-            .retain(|t| !matches!(t.status.as_str(), "completed" | "cancelled"));
-        persist_queue_best_effort(&app, &coord.tasks);
+            .retain(|t| has_publish_wal(t) || !matches!(t.status.as_str(), "completed" | "cancelled"));
     }
-    emit_state(&app, true);
-    Ok(build_state_payload(&app))
+    persist_queue_best_effort(&app).await;
+    Ok(emit_state(&app))
 }
 
 #[tauri::command]
@@ -3211,7 +4060,10 @@ pub async fn download_open_folder(app: AppHandle, path: Option<String>) -> Resul
         let target = match path.as_deref().filter(|s| !s.trim().is_empty()) {
             Some(p) => {
                 let pb = PathBuf::from(p);
-                if pb.is_file() {
+                if tokio::fs::metadata(&pb)
+                    .await
+                    .is_ok_and(|meta| meta.is_file())
+                {
                     pb.parent().map(Path::to_path_buf).unwrap_or(pb)
                 } else {
                     pb
@@ -3219,7 +4071,7 @@ pub async fn download_open_folder(app: AppHandle, path: Option<String>) -> Resul
             }
             None => {
                 let root = resolve_download_root(&app, &cfg);
-                let _ = fs::create_dir_all(&root);
+                let _ = tokio::fs::create_dir_all(&root).await;
                 root
             }
         };
@@ -3246,6 +4098,7 @@ pub async fn download_confirm_android_publish(
     display_path: Option<String>,
     error: Option<String>,
 ) -> Result<Value, String> {
+    let _transaction = queue_transaction().await?;
     let mut private_staged_to_remove: Option<PathBuf> = None;
     let mut changed = false;
     let private_downloads_root = settings::app_data_dir(&app).join("downloads");
@@ -3268,6 +4121,7 @@ pub async fn download_confirm_android_publish(
                 if published_ok {
                     let old_saved = t.saved_path.clone();
                     t.status = "completed".to_string();
+                    t.raw_track = Value::Null;
                     t.percent = 100.0;
                     t.android_publish_state = "published".to_string();
                     t.android_uri = uri.unwrap_or_default();
@@ -3276,15 +4130,7 @@ pub async fn download_confirm_android_publish(
                     if let Some(dp) = display_path.filter(|s| !s.trim().is_empty()) {
                         t.saved_path = dp.clone();
                         if old_saved != dp && !old_saved.is_empty() {
-                            let old_p = PathBuf::from(&old_saved);
-                            if let (Ok(canon_root), Ok(canon_old)) = (
-                                fs::canonicalize(&private_downloads_root),
-                                fs::canonicalize(&old_p),
-                            ) {
-                                if canon_old.starts_with(&canon_root) {
-                                    private_staged_to_remove = Some(canon_old);
-                                }
-                            }
+                            private_staged_to_remove = Some(PathBuf::from(old_saved));
                         }
                     }
                 } else {
@@ -3296,22 +4142,27 @@ pub async fn download_confirm_android_publish(
                 }
             }
         }
-        if changed {
-            if let Err(e) = persist_queue_snapshot(&app, &coord.tasks) {
-                eprintln!("[download] Android 发布确认落盘失败: {e}");
-                // 若落盘失败则不删除私有暂存文件，保证重启后仍可按同一 publish_token 幂等恢复
-                private_staged_to_remove = None;
-            }
-        }
-    }
-    // 严格在释放 COORDINATOR 锁之后再移除私有副本与构造返回状态，彻底杜绝自锁死锁
-    if let Some(staged) = private_staged_to_remove {
-        let _ = fs::remove_file(staged);
     }
     if changed {
-        emit_state(&app, true);
+        if let Err(err) = persist_queue(&app).await {
+            // 保留私有副本，重启后可按同一 publish_token 幂等恢复。
+            eprintln!("[download] Android 发布确认落盘失败: {err}");
+        } else if let Some(staged) = private_staged_to_remove {
+            let _ = tokio::task::spawn_blocking(move || {
+                if let (Ok(root), Ok(staged)) = (
+                    fs::canonicalize(&private_downloads_root),
+                    fs::canonicalize(staged),
+                ) {
+                    if staged.starts_with(root) {
+                        let _ = fs::remove_file(staged);
+                    }
+                }
+            })
+            .await;
+        }
+        return Ok(emit_state(&app));
     }
-    Ok(build_state_payload(&app))
+    Ok(build_state_payload(&app, false))
 }
 
 // =========================================================================
@@ -3360,7 +4211,17 @@ mod tests {
             finished_at: 0,
             run_gen: 0,
             pending_publish_audio: String::new(),
+            pending_publish_audio_len: 0,
+            pending_publish_audio_id: String::new(),
+            pending_publish_audio_md5: String::new(),
+            pending_publish_audio_source: PathBuf::new(),
             pending_publish_lrc: String::new(),
+            pending_publish_lrc_len: 0,
+            pending_publish_lrc_id: String::new(),
+            pending_publish_lrc_md5: String::new(),
+            pending_publish_audio_temp: None,
+            pending_publish_lrc_temp: None,
+            pending_publish_root: PathBuf::new(),
             resume_url: String::new(),
             resume_final_url: String::new(),
             resume_etag: String::new(),
@@ -3368,6 +4229,74 @@ mod tests {
             resume_part_file: String::new(),
             raw_track: Value::Null,
         }
+    }
+
+    #[test]
+    fn progress_delta_omits_internal_and_inactive_data() {
+        let mut active = sample_task();
+        active.status = "downloading".into();
+        active.raw_track = json!({ "extra": [1, 2] });
+        active.resume_url = "https://example.org/audio".into();
+        let mut completed = active.clone();
+        completed.status = "completed".into();
+        let view = serde_json::to_value(DownloadTaskView::from(&active)).unwrap();
+        assert!(view.get("rawTrack").is_none());
+        assert!(view.get("resumeUrl").is_none());
+        assert!(view.get("pendingPublishAudio").is_none());
+        assert!(serde_json::to_value(&active)
+            .unwrap()
+            .get("rawTrack")
+            .is_some());
+        let delta = serde_json::to_value(progress_delta(42, 7, &[active, completed])).unwrap();
+        assert_eq!(delta["rev"], 42);
+        assert_eq!(delta["baseStateRev"], 7);
+        assert_eq!(delta["summary"]["completed"], 1);
+        let updates = delta["updates"].as_array().unwrap();
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].as_object().unwrap().len(), 6);
+        assert_eq!(updates[0]["status"], "downloading");
+    }
+
+    #[test]
+    fn state_payload_captures_monotonic_progress_revision() {
+        let mut coord = CoordinatorState::new();
+        let snapshot = |coord: &CoordinatorState| {
+            serde_json::to_value(state_payload(coord, DownloadConfig::default(), String::new()))
+                .unwrap()
+        };
+        assert!(next_progress_payload(&mut coord).is_none());
+        assert_eq!(snapshot(&coord)["progressRev"], 0);
+        let mut task = sample_task();
+        task.status = "downloading".into();
+        coord.tasks.push(task);
+        for (rev, state_rev) in [(1, 4), (2, 5)] {
+            coord.state_rev = state_rev;
+            coord.tasks[0].downloaded_bytes = rev * 100;
+            let frame = next_progress_payload(&mut coord).unwrap();
+            let state = snapshot(&coord);
+            assert_eq!(frame["rev"], rev);
+            assert_eq!(frame["baseStateRev"], state["rev"]);
+            assert_eq!(state["progressRev"], rev);
+            assert_eq!(state["tasks"][0]["downloadedBytes"], rev * 100);
+        }
+    }
+
+    #[test]
+    fn dedup_keys_are_scoped_to_active_tasks_and_list() {
+        let mut queued = sample_task();
+        queued.status = "queued".into();
+        queued.list_name = "专辑".into();
+        let mut completed = queued.clone();
+        completed.track_id = "completed".into();
+        completed.status = "completed".into();
+        let mut other_list = queued.clone();
+        other_list.track_id = "other".into();
+        other_list.list_name = "另一张专辑".into();
+        let key = queued.track_id.clone();
+        let mut known = queued_track_ids(&[queued, completed, other_list], "专辑");
+        assert!(!known.insert(key));
+        assert!(known.insert("completed".into()));
+        assert!(known.insert("other".into()));
     }
 
     #[test]
@@ -3432,6 +4361,277 @@ mod tests {
     }
 
     #[test]
+    fn cross_volume_publish_fallback_copies_and_cleans_up_without_overwriting() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "ypm_dl_target_volume_{}_{}",
+            std::process::id(),
+            NEXT_TASK_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let target = tmp_dir.join("target");
+        fs::create_dir_all(&target).unwrap();
+        let stage = tmp_dir.join("stage");
+        let dest = target.join("track.flac");
+        fs::write(&stage, b"complete-audio").unwrap();
+
+        // 直接走目标卷暂存路径，使测试无需第二块磁盘。
+        let root = fs::canonicalize(&target).unwrap();
+        let temp = stage_publish_file(&root, TempKind::Audio, |file| {
+            io::copy(&mut fs::File::open(&stage)?, file).map(|_| ())
+        }, |_| Ok(())).unwrap();
+        publish_file(&temp.path, &dest, &temp.id).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"complete-audio");
+        assert_eq!(file_identity(&dest).as_deref(), Some(temp.id.as_str()));
+        fs::write(&stage, b"another-track").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"complete-audio");
+        assert_eq!(
+            publish_file(&temp.path, &dest, &temp.id).unwrap_err().kind(),
+            ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&dest).unwrap(), b"complete-audio");
+        assert!(recover_publish_temp(&temp, Some(&root)));
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+        fs::remove_dir_all(&tmp_dir).unwrap();
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    #[test]
+    fn rename_fallback_never_replaces_an_existing_destination() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "ypm_dl_rename_{}_{}",
+            std::process::id(),
+            NEXT_TASK_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&tmp_dir).unwrap();
+        let temp = tmp_dir.join("temp");
+        let dest = tmp_dir.join("track.flac");
+        fs::write(&temp, b"new").unwrap();
+        fs::write(&dest, b"old").unwrap();
+        assert_eq!(
+            rename_without_overwrite(&temp, &dest).unwrap_err().kind(),
+            ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
+        assert_eq!(fs::read(&temp).unwrap(), b"new");
+        fs::remove_file(&dest).unwrap();
+        rename_without_overwrite(&temp, &dest).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"new");
+        assert!(!temp.exists());
+        fs::remove_dir_all(&tmp_dir).unwrap();
+    }
+
+    #[test]
+    fn recover_pending_audio_checks_root_and_length_before_removing() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "ypm_dl_wal_{}_{}",
+            std::process::id(),
+            NEXT_TASK_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let target = tmp_dir.join("target");
+        fs::create_dir_all(&target).unwrap();
+        let root = fs::canonicalize(&target).unwrap();
+        let outside = tmp_dir.join("outside.flac");
+        let pending = target.join("pending.flac");
+        fs::write(&outside, b"other").unwrap();
+        fs::write(&pending, b"audio").unwrap();
+
+        let outside_id = file_identity(&outside).unwrap();
+        let id = file_identity(&pending).unwrap();
+        assert!(recover_pending_file(&outside, Some(&root), 5, &outside_id, ""));
+        assert!(recover_pending_file(&pending, Some(&root), 10, &id, ""));
+        assert!(recover_pending_file(&pending, Some(&root), 0, &id, ""));
+        assert!(outside.exists());
+        assert!(pending.exists());
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+            let opened = OpenOptions::new()
+                .read(true)
+                .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+                .open(&pending)
+                .unwrap();
+            assert!(!recover_pending_file(&pending, Some(&root), 5, &id, ""));
+            assert!(pending.exists());
+            drop(opened);
+        }
+        assert!(recover_pending_file(&pending, Some(&root), 5, &id, ""));
+        assert!(!pending.exists());
+        assert!(recover_pending_file(&pending, Some(&root), 5, &id, ""));
+        fs::remove_dir_all(&tmp_dir).unwrap();
+    }
+
+    #[test]
+    fn wal_recovery_handles_fat_rename_via_digest_and_pre_create_temps() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "ypm_dl_fat_{}_{}",
+            std::process::id(),
+            NEXT_TASK_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&tmp_dir).unwrap();
+        let root = fs::canonicalize(&tmp_dir).unwrap();
+
+        // 1. 第三方在预检查后抢先写入相同内容的文件（此时发布源文件仍在）：即使长度+MD5一致也绝不误删
+        let third_party_same = root.join("same-content-foreign.flac");
+        let existing_source = root.join(".ypm-pub-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tmp");
+        fs::write(&third_party_same, b"owned-flac-payload").unwrap();
+        fs::write(&existing_source, b"owned-flac-payload").unwrap();
+        let owned_md5 = hex::encode(Md5::digest(b"owned-flac-payload"));
+        let mut same_task = sample_task();
+        same_task.pending_publish_root = root.clone();
+        same_task.pending_publish_audio = third_party_same.to_string_lossy().into_owned();
+        same_task.pending_publish_audio_len = b"owned-flac-payload".len() as u64;
+        same_task.pending_publish_audio_id = file_identity(&existing_source).unwrap();
+        same_task.pending_publish_audio_md5 = owned_md5.clone();
+        same_task.pending_publish_audio_source = existing_source.clone();
+        assert!(recover_publish_task(&mut same_task, Some(&root)));
+        assert_eq!(fs::read(&third_party_same).unwrap(), b"owned-flac-payload");
+
+        // 2. 模拟 FAT 重命名消耗源文件且改变 FileIndex：源文件已不存在 + 长度+MD5完全匹配的自有文件应被清理
+        let owned = root.join("long-fat-track-name.flac");
+        let consumed_source = root.join(".ypm-pub-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.tmp");
+        fs::write(&owned, b"owned-flac-payload").unwrap();
+        let mut fat_task = sample_task();
+        fat_task.pending_publish_root = root.clone();
+        fat_task.pending_publish_audio = owned.to_string_lossy().into_owned();
+        fat_task.pending_publish_audio_len = b"owned-flac-payload".len() as u64;
+        fat_task.pending_publish_audio_id = "win:00000000:0000000000000001".into();
+        fat_task.pending_publish_audio_md5 = owned_md5.clone();
+        fat_task.pending_publish_audio_source = consumed_source;
+        assert!(recover_publish_task(&mut fat_task, Some(&root)));
+        assert!(!owned.exists());
+
+        // 3. 同长度但内容不同的第三方文件，即使源文件已消耗也绝不误删
+        let foreign = root.join("foreign-track.flac");
+        fs::write(&foreign, b"other-flac-payload").unwrap();
+        assert!(recover_pending_file(
+            &foreign,
+            Some(&root),
+            b"other-flac-payload".len() as u64,
+            "win:00000000:0000000000000001",
+            &owned_md5,
+        ));
+        assert_eq!(fs::read(&foreign).unwrap(), b"other-flac-payload");
+
+        // 4. 创建前预登记窗口崩溃：自有 0 字节随机暂存清理，非空或非自有命名保留
+        let empty_tmp = root.join(".ypm-pub-0123456789abcdef0123456789abcdef.tmp");
+        let nonempty_tmp = root.join(".ypm-pub-fedcba9876543210fedcba9876543210.tmp");
+        let user_empty = root.join("user-empty.tmp");
+        fs::write(&empty_tmp, b"").unwrap();
+        fs::write(&nonempty_tmp, b"x").unwrap();
+        fs::write(&user_empty, b"").unwrap();
+        assert!(recover_publish_temp(
+            &PublishTemp {
+                path: empty_tmp.clone(),
+                id: String::new(),
+                pre_create: true,
+                len: None,
+                md5: String::new(),
+            },
+            Some(&root)
+        ));
+        assert!(!empty_tmp.exists());
+        assert!(recover_publish_temp(
+            &PublishTemp {
+                path: nonempty_tmp.clone(),
+                id: String::new(),
+                pre_create: true,
+                len: None,
+                md5: String::new(),
+            },
+            Some(&root)
+        ));
+        assert!(nonempty_tmp.exists());
+        assert!(recover_publish_temp(
+            &PublishTemp {
+                path: user_empty.clone(),
+                id: String::new(),
+                pre_create: true,
+                len: None,
+                md5: String::new(),
+            },
+            Some(&root)
+        ));
+        assert!(user_empty.exists());
+        fs::remove_dir_all(&tmp_dir).unwrap();
+    }
+
+    #[test]
+    fn wal_recovery_preserves_third_party_destinations_and_cleans_owned_temps() {
+        let tmp_dir = std::env::temp_dir().join(format!("ypm_dl_owned_{}_{}",
+            std::process::id(), NEXT_TASK_SEQ.fetch_add(1, Ordering::Relaxed)));
+        fs::create_dir(&tmp_dir).unwrap();
+        let root = fs::canonicalize(&tmp_dir).unwrap();
+        let audio = root.join("track.flac");
+        let lrc = root.join("track.lrc");
+        let mut task = sample_task();
+        task.pending_publish_root = root.clone();
+        task.pending_publish_audio = audio.to_string_lossy().into_owned();
+        task.pending_publish_audio_len = 5;
+        task.pending_publish_lrc = lrc.to_string_lossy().into_owned();
+        task.pending_publish_lrc_len = 5;
+        for kind in [TempKind::Audio, TempKind::Lrc] {
+            stage_publish_file(&root, kind, |file| {
+                file.write_all(b"partial")?;
+                Err(io::Error::other("模拟写入中断"))
+            }, |temp| {
+                match kind {
+                    TempKind::Audio => {
+                        task.pending_publish_audio_id = temp.id.clone();
+                        task.pending_publish_audio_temp = Some(temp.clone());
+                    }
+                    TempKind::Lrc => {
+                        task.pending_publish_lrc_id = temp.id.clone();
+                        task.pending_publish_lrc_temp = Some(temp.clone());
+                    }
+                }
+                Ok(())
+            }).unwrap_err();
+        }
+        fs::write(&audio, b"other").unwrap();
+        fs::write(&lrc, b"lyric").unwrap();
+        let audio_temp = task.pending_publish_audio_temp.as_ref().unwrap().path.clone();
+        let lrc_temp = task.pending_publish_lrc_temp.as_ref().unwrap().path.clone();
+        // 保持原 inode 存在，同时以第三方文件替换歌词暂存路径。
+        fs::rename(&lrc_temp, root.join("original-lrc.tmp")).unwrap();
+        fs::write(&lrc_temp, b"third party").unwrap();
+        assert!(recover_publish_task(&mut task, None));
+        assert!(!has_publish_wal(&task));
+        assert!(!audio_temp.exists());
+        assert_eq!(fs::read(&lrc_temp).unwrap(), b"third party");
+        assert_eq!(fs::read(&audio).unwrap(), b"other");
+        assert_eq!(fs::read(&lrc).unwrap(), b"lyric");
+        fs::remove_dir_all(&tmp_dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_wal_without_identity_keeps_existing_files() {
+        let tmp_dir = std::env::temp_dir().join(format!("ypm_dl_legacy_{}_{}",
+            std::process::id(), NEXT_TASK_SEQ.fetch_add(1, Ordering::Relaxed)));
+        fs::create_dir(&tmp_dir).unwrap();
+        let root = fs::canonicalize(&tmp_dir).unwrap();
+        let audio = root.join("track.flac");
+        let lrc = root.join("track.lrc");
+        fs::write(&audio, b"audio").unwrap();
+        fs::write(&lrc, b"lyric").unwrap();
+        let mut legacy = serde_json::to_value(sample_task()).unwrap();
+        legacy["pendingPublishAudio"] = json!(audio);
+        legacy["pendingPublishAudioLen"] = json!(5);
+        legacy["pendingPublishLrc"] = json!(lrc);
+        for key in ["pendingPublishAudioId", "pendingPublishAudioMd5", "pendingPublishLrcLen",
+            "pendingPublishLrcId", "pendingPublishLrcMd5", "pendingPublishAudioTemp",
+            "pendingPublishLrcTemp", "pendingPublishRoot"] {
+            legacy.as_object_mut().unwrap().remove(key);
+        }
+        let mut task = serde_json::from_value(legacy).unwrap();
+        assert!(recover_publish_task(&mut task, Some(&root)));
+        assert!(!has_publish_wal(&task));
+        assert_eq!(fs::read(&audio).unwrap(), b"audio");
+        assert_eq!(fs::read(&lrc).unwrap(), b"lyric");
+        fs::remove_dir_all(&tmp_dir).unwrap();
+    }
+
+    #[test]
     fn publish_unique_dest_pair_atomic_avoids_audio_and_lrc_overwrite() {
         let tmp_dir = std::env::temp_dir().join(format!(
             "ypm_dl_pair_{}_{}",
@@ -3445,15 +4645,30 @@ mod tests {
         fs::write(tmp_dir.join("周杰伦 - 晴天.lrc"), b"existing-lrc").unwrap();
         fs::write(tmp_dir.join("周杰伦 - 晴天 (2).flac"), b"existing-audio").unwrap();
 
-        let (audio_p, lrc_opt) = publish_unique_dest_pair_atomic(
-            &stage_file,
-            &tmp_dir,
-            "周杰伦 - 晴天",
-            "flac",
-            Some("[00:01.00]晴天"),
-        )
-        .unwrap();
-        let lrc_p = lrc_opt.unwrap();
+        let root = fs::canonicalize(&tmp_dir).unwrap();
+        let text = "[00:01.00]晴天";
+        let mut temp = stage_publish_file(&root, TempKind::Lrc, |file| file.write_all(text.as_bytes()), |_| Ok(())).unwrap();
+        let mut task = sample_task();
+        task.pending_publish_audio_id = file_identity(&stage_file).unwrap();
+        task.pending_publish_audio_len = b"new-audio-bytes".len() as u64;
+        task.pending_publish_audio_md5 = hex::encode(Md5::digest(b"new-audio-bytes"));
+        task.pending_publish_lrc_id = temp.id.clone();
+        task.pending_publish_lrc_len = text.len() as u64;
+        task.pending_publish_lrc_md5 = hex::encode(Md5::digest(text.as_bytes()));
+        let mut destinations = publish_destinations(&root, "周杰伦 - 晴天", "flac", true);
+        let mut publish = |audio: &Path, lrc: &Path| {
+            task.pending_publish_audio = audio.to_string_lossy().into_owned();
+            task.pending_publish_lrc = lrc.to_string_lossy().into_owned();
+            publish_exact_dest_pair_atomic(&stage_file, Some(&mut temp), &task, &root)
+        };
+        for _ in 0..2 {
+            let (audio, lrc) = destinations.next().unwrap();
+            assert!(matches!(publish(&audio, &lrc.unwrap()), Err(ExactPublishErr::AlreadyExists)));
+        }
+        let (audio_p, lrc_p) = destinations.next().unwrap();
+        let lrc_p = lrc_p.unwrap();
+        publish(&audio_p, &lrc_p).unwrap();
+        assert_eq!(file_identity(&lrc_p).as_deref(), Some(temp.id.as_str()));
         assert_eq!(
             audio_p.file_name().and_then(|s| s.to_str()),
             Some("周杰伦 - 晴天 (3).flac")
@@ -3472,6 +4687,9 @@ mod tests {
             fs::read(tmp_dir.join("周杰伦 - 晴天 (2).flac")).unwrap(),
             b"existing-audio"
         );
+        assert!(recover_publish_task(&mut task, Some(&root)));
+        assert!(!audio_p.exists());
+        assert!(!lrc_p.exists());
         let _ = fs::remove_dir_all(&tmp_dir);
     }
 
@@ -3540,7 +4758,7 @@ mod tests {
             album: "叶惠美".into(),
             track_number: Some(3),
             year: Some(2003),
-            cover: Some((cover_bytes.clone(), MimeType::Png)),
+            cover: Some(Arc::new((cover_bytes.clone(), MimeType::Png))),
             lyric: Some("[00:01.00]故事的小黄花".into()),
         };
 

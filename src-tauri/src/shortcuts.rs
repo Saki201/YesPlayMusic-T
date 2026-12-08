@@ -112,26 +112,25 @@ fn dispatch(app: &AppHandle, id: &str) {
         }
         _ => {}
     }
-    let Some(win) = app.get_webview_window("main") else {
-        return;
-    };
-    match id {
-        // minimize：切换窗口显示/隐藏（对照 globalShortcut.js 的 win.isVisible() 分支）
-        "minimize" => {
-            if win.is_visible().unwrap_or(false) {
-                let _ = win.hide();
-                crate::set_webview_memory_low(&win, true);
-                crate::trim_host_memory();
-            } else {
-                crate::set_webview_memory_low(&win, false);
-                let _ = win.show();
-                let _ = win.set_focus();
+    if id == "minimize" {
+        let main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = main.get_webview_window("main") {
+                if win.is_visible().unwrap_or(false) {
+                    crate::hide_main_window(&main);
+                } else {
+                    crate::show_main_window(&main);
+                }
             }
-        }
-        channel => {
-            let _ = win.emit(channel, serde_json::json!([]));
-        }
+        });
+        return;
     }
+    let id = id.to_owned();
+    crate::dispatch_after_resume(app, move |app| {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.emit(&id, serde_json::json!([]));
+        }
+    });
 }
 
 pub fn register_all(app: &AppHandle) {

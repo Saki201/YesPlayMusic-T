@@ -20,7 +20,7 @@ use flate2::Compression;
 use md5::{Digest, Md5};
 use rand::RngCore;
 use rquickjs::prelude::Func;
-use rquickjs::{AsyncContext, AsyncRuntime, Function};
+use rquickjs::{AsyncContext, AsyncRuntime, Function, TypedArray};
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pkcs8::DecodePublicKey;
 use rsa::traits::PublicKeyParts;
@@ -42,7 +42,10 @@ use tokio::sync::{mpsc, oneshot, watch, Semaphore};
 use crate::net_guard::{self, SafeRequestSpec};
 use crate::settings::{self, Settings};
 
-const JS_MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
+#[cfg(desktop)]
+const JS_MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
+#[cfg(not(desktop))]
+const JS_MEMORY_LIMIT_BYTES: usize = 24 * 1024 * 1024;
 const JS_MAX_STACK_BYTES: usize = 1024 * 1024;
 const JS_SYNC_SLICE_TIMEOUT_MS: u64 = 4_000;
 const SCRIPT_INIT_TIMEOUT_SECS: u64 = 10;
@@ -258,7 +261,7 @@ enum HostEvent {
         status_code: u16,
         status_message: String,
         headers_json: String,
-        body_b64: String,
+        body: Vec<u8>,
         _slot: SlotGuard,
     },
     TimerFired {
@@ -524,6 +527,10 @@ const PRELOAD_JS: &str = r#"
   const __lx_on_inited = g.__lx_on_inited;
   const __lx_on_update_alert = g.__lx_on_update_alert;
   const __lx_resolve_call = g.__lx_resolve_call;
+  const utf8Decode = g.__lx_utf8_decode;
+  const bytesToBase64 = g.__lx_encode_base64;
+  delete g.__lx_utf8_decode;
+  delete g.__lx_encode_base64;
   delete g.__lx_log;
   delete g.__lx_http_request;
   delete g.__lx_http_cancel;
@@ -538,22 +545,6 @@ const PRELOAD_JS: &str = r#"
   const B64_LUT = new Uint8Array(256);
   B64_LUT.fill(255);
   for (let i = 0; i < B64_CHARS.length; i++) B64_LUT[B64_CHARS.charCodeAt(i)] = i;
-
-  function bytesToBase64(bytes) {
-    let out = '';
-    const len = bytes.length;
-    for (let i = 0; i < len; i += 3) {
-      const a = bytes[i];
-      const b = i + 1 < len ? bytes[i + 1] : 0;
-      const c = i + 2 < len ? bytes[i + 2] : 0;
-      const n = (a << 16) | (b << 8) | c;
-      out += B64_CHARS[(n >> 18) & 63];
-      out += B64_CHARS[(n >> 12) & 63];
-      out += i + 1 < len ? B64_CHARS[(n >> 6) & 63] : '=';
-      out += i + 2 < len ? B64_CHARS[n & 63] : '=';
-    }
-    return out;
-  }
 
   function base64ToBytes(str) {
     const clean = String(str || '').replace(/[\r\n\s]/g, '');
@@ -626,35 +617,6 @@ const PRELOAD_JS: &str = r#"
     return new Uint8Array(arr);
   }
 
-  function utf8Decode(bytes) {
-    let out = '';
-    let i = 0;
-    const len = bytes.length;
-    while (i < len) {
-      const b0 = bytes[i++];
-      if (b0 < 0x80) {
-        out += String.fromCharCode(b0);
-      } else if ((b0 & 0xe0) === 0xc0 && i < len) {
-        const b1 = bytes[i++];
-        out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
-      } else if ((b0 & 0xf0) === 0xe0 && i + 1 < len) {
-        const b1 = bytes[i++];
-        const b2 = bytes[i++];
-        out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
-      } else if ((b0 & 0xf8) === 0xf0 && i + 2 < len) {
-        const b1 = bytes[i++];
-        const b2 = bytes[i++];
-        const b3 = bytes[i++];
-        let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
-        cp -= 0x10000;
-        out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
-      } else {
-        out += '\ufffd';
-      }
-    }
-    return out;
-  }
-
   // ---- Node 风格轻量 Buffer 兼容类 ----
   class LxBuffer extends Uint8Array {
     toString(encoding = 'utf8') {
@@ -662,9 +624,11 @@ const PRELOAD_JS: &str = r#"
       if (enc === 'base64') return bytesToBase64(this);
       if (enc === 'hex') return bytesToHex(this);
       if (enc === 'latin1' || enc === 'binary') {
-        let s = '';
-        for (let i = 0; i < this.length; i++) s += String.fromCharCode(this[i]);
-        return s;
+        const chunks = [];
+        for (let i = 0; i < this.length; i += 8192) {
+          chunks.push(String.fromCharCode(...this.subarray(i, i + 8192)));
+        }
+        return chunks.join('');
       }
       return utf8Decode(this);
     }
@@ -868,7 +832,7 @@ const PRELOAD_JS: &str = r#"
   let nextReqId = 1;
   const httpCallbacks = new Map();
 
-  g.__lx_http_callback = (reqId, errMsg, statusCode, statusMessage, headersJson, bodyB64) => {
+  g.__lx_http_callback = (reqId, errMsg, statusCode, statusMessage, headersJson, bodyBytes) => {
     const cb = httpCallbacks.get(reqId);
     if (!cb) return;
     httpCallbacks.delete(reqId);
@@ -878,7 +842,7 @@ const PRELOAD_JS: &str = r#"
     }
     let headers = {};
     try { headers = JSON.parse(headersJson || '{}') || {}; } catch (_) {}
-    const rawBuf = LxBuffer.from(bodyB64 || '', 'base64');
+    const rawBuf = new LxBuffer(bodyBytes.buffer, bodyBytes.byteOffset, bodyBytes.byteLength);
     const textBody = rawBuf.toString('utf8');
     let parsedBody = textBody;
     const trimmed = textBody.trim();
@@ -1085,7 +1049,7 @@ struct ActiveEngine {
     generation: u64,
     meta: LxSourceMeta,
     proxy_uri: Option<String>,
-    _rt: AsyncRuntime,
+    rt: AsyncRuntime,
     ctx: AsyncContext,
     driver_handle: tokio::task::JoinHandle<()>,
     cancel_all: watch::Sender<bool>,
@@ -1248,6 +1212,7 @@ async fn create_engine(
 ) -> Result<ActiveEngine, String> {
     let rt = AsyncRuntime::new().map_err(|e| format!("初始化 QuickJS 引擎失败: {e}"))?;
     rt.set_memory_limit(JS_MEMORY_LIMIT_BYTES).await;
+    rt.set_gc_threshold(2 * 1024 * 1024).await;
     rt.set_max_stack_size(JS_MAX_STACK_BYTES).await;
 
     let interrupt_deadline = Arc::new(AtomicU64::new(0));
@@ -1288,12 +1253,28 @@ async fn create_engine(
     let setup_res: Result<(), String> = ctx
         .with(|ctx| {
             let g = ctx.globals();
+            g.set(
+                "__lx_utf8_decode",
+                Func::from(|bytes: TypedArray<'_, u8>| {
+                    // 只在纯 Rust 转换中借用缓存区，返回前结束借用。
+                    String::from_utf8_lossy(unsafe { bytes.as_bytes() }.unwrap_or_default())
+                        .into_owned()
+                }),
+            )
+            .map_err(|e| e.to_string())?;
 
             g.set(
-                "__lx_log",
-                Func::from(|level: String, msg: String| {
-                    push_log(&level, &msg);
+                "__lx_encode_base64",
+                Func::from(|bytes: TypedArray<'_, u8>| {
+                    // 编码期间不调用 JS，借用的 TypedArray 数据保持有效。
+                    base64::engine::general_purpose::STANDARD
+                        .encode(unsafe { bytes.as_bytes() }.unwrap_or_default())
                 }),
+            )
+            .map_err(|e| e.to_string())?;
+            g.set(
+                "__lx_log",
+                Func::from(|level: String, msg: String| push_log(&level, &msg)),
             )
             .map_err(|e| e.to_string())?;
 
@@ -1641,7 +1622,7 @@ async fn create_engine(
         generation,
         meta,
         proxy_uri,
-        _rt: rt,
+        rt,
         ctx,
         driver_handle,
         cancel_all,
@@ -1682,7 +1663,7 @@ fn spawn_lx_http(
 
         // 将 slot 随 HttpCompleted 移入通道，直到 worker 消费完该事件后才释放配额，防止大响应在通道内无界积压
         match result {
-            Ok((status_code, status_message, headers_json, body_b64)) => {
+            Ok((status_code, status_message, headers_json, body)) => {
                 let _ = host_tx
                     .send(HostEvent::HttpCompleted {
                         generation,
@@ -1691,7 +1672,7 @@ fn spawn_lx_http(
                         status_code,
                         status_message,
                         headers_json,
-                        body_b64,
+                        body,
                         _slot: slot,
                     })
                     .await;
@@ -1708,7 +1689,7 @@ fn spawn_lx_http(
                         status_code: 0,
                         status_message: String::new(),
                         headers_json: "{}".to_string(),
-                        body_b64: String::new(),
+                        body: Vec::new(),
                         _slot: slot,
                     })
                     .await;
@@ -1721,7 +1702,7 @@ async fn run_lx_http_inner(
     sem: Arc<Semaphore>,
     options_json: String,
     proxy_uri: Option<String>,
-) -> Result<(u16, String, String, String), String> {
+) -> Result<(u16, String, String, Vec<u8>), String> {
     let _permit = sem
         .acquire_owned()
         .await
@@ -1828,7 +1809,6 @@ async fn run_lx_http_inner(
         body,
         proxy_uri,
         timeout: Some(Duration::from_millis(timeout_ms)),
-        read_timeout: Duration::from_millis(timeout_ms),
     };
 
     let (mut resp, _final_url) = net_guard::execute_safe_request(spec).await?;
@@ -1865,8 +1845,7 @@ async fn run_lx_http_inner(
         bytes.extend_from_slice(&chunk);
     }
 
-    let body_b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok((status_code, status_message, headers_json, body_b64))
+    Ok((status_code, status_message, headers_json, bytes))
 }
 
 async fn worker_loop(
@@ -1877,6 +1856,8 @@ async fn worker_loop(
     // 控制通道（one-shot Inited + 宿主派发的一对一 CallResult）：由 Rust 侧原子/集合门控上限且永不丢包
     let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel::<CtrlEvent>();
     let mut active: Option<ActiveEngine> = None;
+    let mut needs_gc = false;
+    let mut resolves_since_gc = 0usize;
 
     loop {
         let allow_low = active
@@ -1889,11 +1870,23 @@ async fn worker_loop(
 
             // 独立控制事件通道（inited / CallResult），绝不被高流量 HTTP/定时器事件饿死或丢弃
             Some(ctrl) = ctrl_rx.recv() => {
+                if matches!(ctrl, CtrlEvent::CallResult { .. }) {
+                    resolves_since_gc += 1;
+                    needs_gc = true;
+                }
                 handle_ctrl_event(&mut active, ctrl);
+                if resolves_since_gc >= 8 {
+                    if let Some(eng) = &active {
+                        eng.rt.run_gc().await;
+                    }
+                    resolves_since_gc = 0;
+                    needs_gc = false;
+                }
             }
 
             Some(ev) = host_rx.recv() => {
                 handle_host_event(&mut active, ev, &host_tx).await;
+                needs_gc = true;
             }
 
             Some(cmd) = high_rx.recv() => {
@@ -1902,6 +1895,14 @@ async fn worker_loop(
 
             Some(cmd) = low_rx.recv(), if allow_low => {
                 handle_command(&mut active, cmd, &host_tx, &ctrl_tx).await;
+            }
+
+            _ = tokio::time::sleep(Duration::from_secs(5)), if needs_gc && active.is_some() => {
+                if let Some(eng) = &active {
+                    eng.rt.run_gc().await;
+                }
+                needs_gc = false;
+                resolves_since_gc = 0;
             }
 
             else => break,
@@ -2059,7 +2060,7 @@ async fn handle_command(
                 .await;
             eng.disarm_js_deadline();
             let job_interrupted = if dispatch_res.is_ok() {
-                drain_pending_jobs(&eng._rt, &eng.interrupt_deadline).await
+                drain_pending_jobs(&eng.rt, &eng.interrupt_deadline).await
             } else {
                 false
             };
@@ -2325,7 +2326,7 @@ async fn handle_host_event(
             status_code,
             status_message,
             headers_json,
-            body_b64,
+            body,
             _slot,
         } => {
             if generation != eng.generation {
@@ -2339,13 +2340,15 @@ async fn handle_host_event(
                         .globals()
                         .get("__lx_http_callback")
                         .map_err(|e| e.to_string())?;
+                    // 在 JS 自有内存中创建缓冲区，让脚本留存的响应计入 QuickJS 内存上限。
+                    let body = TypedArray::<u8>::new_copy(ctx, &body).map_err(|e| e.to_string())?;
                     func.call::<_, ()>((
                         req_id,
                         err.unwrap_or_default(),
                         status_code,
                         status_message,
                         headers_json,
-                        body_b64,
+                        body,
                     ))
                     .map_err(|e| e.to_string())?;
                     Ok(())
@@ -2353,7 +2356,7 @@ async fn handle_host_event(
                 .await;
             eng.disarm_js_deadline();
             let job_interrupted = if cb_res.is_ok() {
-                drain_pending_jobs(&eng._rt, &eng.interrupt_deadline).await
+                drain_pending_jobs(&eng.rt, &eng.interrupt_deadline).await
             } else {
                 false
             };
@@ -2417,7 +2420,7 @@ async fn handle_host_event(
                 .await;
             eng.disarm_js_deadline();
             if cb_res.is_ok() {
-                let _ = drain_pending_jobs(&eng._rt, &eng.interrupt_deadline).await;
+                let _ = drain_pending_jobs(&eng.rt, &eng.interrupt_deadline).await;
             }
             if let Err(e) = cb_res {
                 push_log("error", &format!("定时器回调执行失败: {e}"));
@@ -2431,9 +2434,7 @@ async fn handle_host_event(
 // =========================================================================
 
 fn scripts_dir(app: &AppHandle) -> PathBuf {
-    let dir = settings::app_data_dir(app).join("lx-sources");
-    let _ = fs::create_dir_all(&dir);
-    dir
+    settings::app_data_dir(app).join("lx-sources")
 }
 
 pub fn load_config(app: &AppHandle) -> LxPersistedConfig {
@@ -2457,6 +2458,21 @@ where
     serde_json::from_value(val).map_err(|e| format!("解析 lxSources 失败: {e}"))
 }
 
+async fn restore_script_selection(app: &AppHandle, failed: String, fallback: String) {
+    let app = app.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        update_config_atomic(&app, |cfg| {
+            if cfg.active_script_id == failed
+                && cfg.scripts.iter().any(|script| script.id == fallback)
+            {
+                cfg.active_script_id = fallback;
+            }
+            Ok(())
+        })
+    })
+    .await;
+}
+
 fn current_proxy_uri(app: &AppHandle) -> Option<String> {
     app.state::<Settings>()
         .get_root("proxy")
@@ -2473,7 +2489,6 @@ fn make_script_id() -> String {
 /// 应用启动时自动加载已启用的自定义音源（异步后台初始化，经 LX_OPS_LOCK 串行保护）
 pub fn init(app: &AppHandle) {
     let _ = APP_HANDLE_CELL.set(app.clone());
-    let _ = ensure_worker();
     let app_clone = app.clone();
     tauri::async_runtime::spawn(async move {
         let _op = LX_OPS_LOCK.lock().await;
@@ -2499,7 +2514,8 @@ async fn activate_script_internal(
         .cloned()
         .ok_or_else(|| "未找到指定的自定义音源脚本".to_string())?;
     let path = scripts_dir(app).join(&meta.file_name);
-    let raw_script = fs::read_to_string(&path)
+    let raw_script = tokio::fs::read_to_string(&path)
+        .await
         .map_err(|e| format!("读取自定义音源脚本失败: {e}"))?;
     if raw_script.len() > MAX_SCRIPT_BYTES {
         return Err("脚本体积超出 2MB 安全限制".to_string());
@@ -2557,7 +2573,7 @@ async fn activate_script_internal(
 }
 
 async fn unload_runtime() {
-    let worker = ensure_worker();
+    let Some(worker) = WORKER.get() else { return };
     let (tx, rx) = oneshot::channel();
     let _ = worker
         .high_tx
@@ -2755,7 +2771,9 @@ pub async fn resolve_wy_music_url(
         return Err("当前脚本无匹配的可请求音质档位".to_string());
     }
 
-    let worker = ensure_worker();
+    let worker = WORKER
+        .get()
+        .ok_or_else(|| "QuickJS 工作线程不可用".to_string())?;
     let tx_chan = match priority {
         RequestPriority::Playback => &worker.high_tx,
         RequestPriority::Background => &worker.low_tx,
@@ -2895,20 +2913,18 @@ async fn import_and_activate(
     source_url: String,
 ) -> Result<Value, String> {
     let _op_guard = LX_OPS_LOCK.lock().await;
-    let (meta, prev_active, cfg) =
-        save_imported_script(app, raw_script, fallback_name, source_url)?;
+    let save_app = app.clone();
+    let fallback_name = fallback_name.to_owned();
+    let (meta, prev_active, cfg) = tokio::task::spawn_blocking(move || {
+        save_imported_script(&save_app, raw_script, &fallback_name, source_url)
+    })
+    .await
+    .map_err(|err| err.to_string())??;
 
     if cfg.enabled {
         if let Err(err) = activate_script_internal(app, &meta.id).await {
             if !prev_active.is_empty() && prev_active != meta.id {
-                let _ = update_config_atomic(app, |c| {
-                    if c.active_script_id == meta.id
-                        && c.scripts.iter().any(|s| s.id == prev_active)
-                    {
-                        c.active_script_id = prev_active.clone();
-                    }
-                    Ok(())
-                });
+                restore_script_selection(app, meta.id.clone(), prev_active.clone()).await;
                 let _ = activate_script_internal(app, &prev_active).await;
             }
             return Ok(json!({
@@ -2961,7 +2977,9 @@ pub async fn lx_import_file(app: AppHandle) -> Result<Value, String> {
         return Ok(Value::Null);
     };
 
-    let raw_script = fs::read_to_string(&path).map_err(|e| format!("读取脚本失败: {e}"))?;
+    let raw_script = tokio::fs::read_to_string(&path)
+        .await
+        .map_err(|e| format!("读取脚本失败: {e}"))?;
     let fallback_name = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -3029,25 +3047,26 @@ pub async fn lx_import_text(
 #[tauri::command]
 pub async fn lx_select_script(app: AppHandle, script_id: String) -> Result<Value, String> {
     let _op_guard = LX_OPS_LOCK.lock().await;
-    let mut prev = String::new();
-    let cfg = update_config_atomic(&app, |c| {
-        if !c.scripts.iter().any(|s| s.id == script_id) {
-            return Err("脚本不存在".to_string());
-        }
-        prev = c.active_script_id.clone();
-        c.active_script_id = script_id.clone();
-        Ok(())
-    })?;
+    let save_app = app.clone();
+    let selected = script_id.clone();
+    let (prev, cfg) = tokio::task::spawn_blocking(move || {
+        let mut prev = String::new();
+        let cfg = update_config_atomic(&save_app, |c| {
+            if !c.scripts.iter().any(|s| s.id == selected) {
+                return Err("脚本不存在".to_string());
+            }
+            prev = std::mem::replace(&mut c.active_script_id, selected);
+            Ok(())
+        })?;
+        Ok::<_, String>((prev, cfg))
+    })
+    .await
+    .map_err(|err| err.to_string())??;
 
     if cfg.enabled {
         if let Err(err) = activate_script_internal(&app, &script_id).await {
             if !prev.is_empty() && prev != script_id {
-                let _ = update_config_atomic(&app, |c| {
-                    if c.active_script_id == script_id && c.scripts.iter().any(|s| s.id == prev) {
-                        c.active_script_id = prev.clone();
-                    }
-                    Ok(())
-                });
+                restore_script_selection(&app, script_id.clone(), prev.clone()).await;
                 let _ = activate_script_internal(&app, &prev).await;
             }
             return Err(err);
@@ -3059,10 +3078,15 @@ pub async fn lx_select_script(app: AppHandle, script_id: String) -> Result<Value
 #[tauri::command]
 pub async fn lx_set_enabled(app: AppHandle, enabled: bool) -> Result<Value, String> {
     let _op_guard = LX_OPS_LOCK.lock().await;
-    let cfg = update_config_atomic(&app, |c| {
-        c.enabled = enabled;
-        Ok(())
-    })?;
+    let save_app = app.clone();
+    let cfg = tokio::task::spawn_blocking(move || {
+        update_config_atomic(&save_app, |c| {
+            c.enabled = enabled;
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())??;
 
     if !enabled {
         unload_runtime().await;
@@ -3087,28 +3111,29 @@ pub async fn lx_reload_active(app: AppHandle) -> Result<Value, String> {
 #[tauri::command]
 pub async fn lx_delete_script(app: AppHandle, script_id: String) -> Result<Value, String> {
     let _op_guard = LX_OPS_LOCK.lock().await;
-    let mut removed_file: Option<String> = None;
-    let mut was_active = false;
-    let cfg = update_config_atomic(&app, |c| {
-        if let Some(idx) = c.scripts.iter().position(|s| s.id == script_id) {
-            let removed = c.scripts.remove(idx);
-            removed_file = Some(removed.file_name);
-            was_active = c.active_script_id == script_id;
-            if was_active {
-                c.active_script_id = c
-                    .scripts
-                    .first()
-                    .map(|s| s.id.clone())
-                    .unwrap_or_default();
+    let save_app = app.clone();
+    let (was_active, cfg) = tokio::task::spawn_blocking(move || {
+        let mut removed_file = None;
+        let mut was_active = false;
+        let cfg = update_config_atomic(&save_app, |c| {
+            if let Some(idx) = c.scripts.iter().position(|s| s.id == script_id) {
+                let removed = c.scripts.remove(idx);
+                removed_file = Some(removed.file_name);
+                was_active = c.active_script_id == script_id;
+                if was_active {
+                    c.active_script_id =
+                        c.scripts.first().map(|s| s.id.clone()).unwrap_or_default();
+                }
             }
+            Ok(())
+        })?;
+        if let Some(file_name) = removed_file {
+            let _ = fs::remove_file(scripts_dir(&save_app).join(file_name));
         }
-        Ok(())
-    })?;
-
-    if let Some(file_name) = removed_file {
-        let path = scripts_dir(&app).join(file_name);
-        let _ = fs::remove_file(path);
-    }
+        Ok::<_, String>((was_active, cfg))
+    })
+    .await
+    .map_err(|err| err.to_string())??;
 
     if was_active {
         if cfg.enabled && !cfg.active_script_id.is_empty() {

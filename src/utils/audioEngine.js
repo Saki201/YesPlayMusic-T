@@ -104,7 +104,7 @@ class AudioEqualizerEngine {
     this.gainNode = null;
     this.limiter = null;
     this.filters = [];
-    this.attachedNodes = new WeakSet();
+    this.attachedNodes = new WeakMap();
     this.enabled = false;
     this.gains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     this.normMode = 'off';
@@ -173,20 +173,30 @@ class AudioEqualizerEngine {
     try {
       const ctx = this._ensureContext();
       if (!ctx) return false;
-      if (!this.attachedNodes.has(audioEl)) {
-        const src = ctx.createMediaElementSource(audioEl);
-        src.connect(this.gainNode);
-        this.attachedNodes.add(audioEl);
+      let source = this.attachedNodes.get(audioEl);
+      if (!source) {
+        source = ctx.createMediaElementSource(audioEl);
+        this.attachedNodes.set(audioEl, source);
       }
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
+      source.connect(this.gainNode);
       this._applyAll();
       return true;
     } catch (e) {
       console.warn('[audioEngine] 音频处理链挂载失败，降级直通播放:', e);
       return false;
     }
+  }
+
+  detachAudioElement(audioEl) {
+    this.attachedNodes.get(audioEl)?.disconnect();
+  }
+
+  suspend() {
+    if (this.ctx?.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+
+  resume(audioEl) {
+    if (this.attachedNodes.has(audioEl)) this.ctx?.resume().catch(() => {});
   }
 
   update(enabled, gains) {
@@ -205,9 +215,6 @@ class AudioEqualizerEngine {
 
   _applyAll() {
     if (!this.ctx) return;
-    if (this.ctx.state === 'suspended' && this.isActive) {
-      this.ctx.resume().catch(() => {});
-    }
     if (this.gainNode) {
       const db =
         this.normMode !== 'off'

@@ -1,18 +1,16 @@
 import dayjs from 'dayjs';
-import duration from 'dayjs/plugin/duration';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import locale from '@/locale';
 
-dayjs.extend(duration);
 dayjs.extend(relativeTime);
 
 export function formatTime(Milliseconds, format = 'HH:MM:SS') {
   if (!Milliseconds) return '';
 
-  let time = dayjs.duration(Milliseconds);
-  let hours = time.hours().toString();
-  let mins = time.minutes().toString();
-  let seconds = time.seconds().toString().padStart(2, '0');
+  const totalSeconds = Math.trunc(Milliseconds / 1000);
+  const hours = String(Math.trunc(totalSeconds / 3600) % 24);
+  const mins = String(Math.trunc(totalSeconds / 60) % 60);
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
 
   if (format === 'HH:MM:SS') {
     return hours !== '0'

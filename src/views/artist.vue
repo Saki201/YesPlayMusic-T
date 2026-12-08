@@ -3,7 +3,7 @@
     <div class="artist-info">
       <div class="head">
         <img
-          :src="$filters.resizeImage(artist.img1v1Url, 1024)"
+          :src="$filters.resizeImage(artist.img1v1Url, 512)"
           loading="lazy"
         />
       </div>
@@ -279,7 +279,7 @@ export default {
         if (!this.show) NProgress.start();
       }, 1000);
       this.show = false;
-      this.$root?.$refs?.main?.scrollTo({ top: 0 });
+      this.$root?.getActiveScroller?.()?.scrollTo({ top: 0 });
       getArtist(id).then(data => {
         this.artist = data.artist;
         this.setPopularTracks(data.hotSongs);

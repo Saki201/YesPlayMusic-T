@@ -42,10 +42,13 @@ export function isTrackPlayable(track) {
 
 export function mapTrackPlayableStatus(tracks, privileges = []) {
   if (!Array.isArray(tracks)) return [];
-  const privList = Array.isArray(privileges) ? privileges : [];
+  const privilegeById = new Map();
+  for (const item of Array.isArray(privileges) ? privileges : []) {
+    if (item && !privilegeById.has(item.id)) privilegeById.set(item.id, item);
+  }
   return tracks.map(t => {
     if (!t) return t;
-    const privilege = privList.find(item => item?.id === t.id) || {};
+    const privilege = privilegeById.get(t.id) || {};
     if (t.privilege) {
       Object.assign(t.privilege, privilege);
     } else {
@@ -56,6 +59,14 @@ export function mapTrackPlayableStatus(tracks, privileges = []) {
     t.reason = result.reason;
     return t;
   });
+}
+
+export const trackCollator = new Intl.Collator('zh-Hans-CN');
+
+export function freezeTracks(tracks) {
+  return Object.freeze(
+    (Array.isArray(tracks) ? tracks : []).filter(Boolean).map(Object.freeze)
+  );
 }
 
 export function randomNum(minNum, maxNum) {

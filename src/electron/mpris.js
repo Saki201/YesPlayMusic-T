@@ -89,6 +89,6 @@ export async function createDbus(window) {
 
     await osdInterface.SetLyricContent(metadata, Buffer.from(lyrics));
 
-    window.webContents.send('saveLyricFinished');
+    window.webContents.send('saveLyricFinished', track.id);
   });
 }

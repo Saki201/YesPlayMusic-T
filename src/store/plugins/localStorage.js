@@ -1,6 +1,10 @@
 const SETTINGS_MUTATIONS = new Set([
   'updateSettings',
   'changeLang',
+  'changeMusicQuality',
+  'changeLyricFontSize',
+  'changeOutputDevice',
+  'togglePlaylistCategory',
   'updateShortcut',
   'restoreDefaultShortcuts',
 ]);

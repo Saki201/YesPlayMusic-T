@@ -3,7 +3,7 @@
     <h1>
       <img
         class="avatar"
-        :src="$filters.resizeImage(artist.img1v1Url, 1024)"
+        :src="$filters.resizeImage(artist.img1v1Url, 512)"
         loading="lazy"
       />{{ artist.name }}'s Music Videos
     </h1>
@@ -55,6 +55,10 @@ export default {
       this.show = false;
       this.hasMore = true;
       this.loadData();
+    } else {
+      this.$nextTick(() => {
+        this.$root?.$refs?.scrollbar?.restorePosition();
+      });
     }
   },
   methods: {

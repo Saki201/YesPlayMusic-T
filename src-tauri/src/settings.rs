@@ -5,12 +5,23 @@
 //! 文件结构镜像 electron-store：`{ "settings": {...}, "proxy": "..." }`
 
 use serde_json::Value;
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+};
 use tauri::Manager;
 
 /// 便携版数据目录探测：若可执行文件同级目录存在 `portable.flag` 文件或 `data` 文件夹，
 /// 则将所有配置、索引、自定义背景与 WebView2 数据目录统一落盘到 `<exe_dir>/data`，实现真绿色便携。
 pub fn portable_data_dir() -> Option<PathBuf> {
+    static PORTABLE_DATA_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    PORTABLE_DATA_DIR
+        .get_or_init(detect_portable_data_dir)
+        .clone()
+}
+
+fn detect_portable_data_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?;
     let flag = exe_dir.join("portable.flag");
@@ -24,15 +35,20 @@ pub fn portable_data_dir() -> Option<PathBuf> {
 
 /// 统一应用数据目录：便携模式优先返回 `<exe_dir>/data`，安装模式返回 `%APPDATA%/com.qier222.yesplaymusic-t`。
 pub fn app_data_dir(app: &tauri::AppHandle) -> PathBuf {
-    if let Some(dir) = portable_data_dir() {
-        return dir;
-    }
-    let dir = app
-        .path()
-        .app_config_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let _ = fs::create_dir_all(&dir);
-    dir
+    static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+    APP_DATA_DIR
+        .get_or_init(|| {
+            if let Some(dir) = portable_data_dir() {
+                return dir;
+            }
+            let dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let _ = fs::create_dir_all(&dir);
+            dir
+        })
+        .clone()
 }
 
 pub struct Settings {
@@ -137,10 +153,14 @@ impl Settings {
     }
 
     /// 更新 settings 子对象（前端推送的 state.settings）
-    pub fn update_settings(&self, settings: Value) {
+    pub fn update_settings(&self, settings: Value) -> Value {
         let mut data = self.data.lock().unwrap();
-        data["settings"] = settings;
+        if data.get("settings") == Some(&settings) {
+            return settings;
+        }
+        let previous = std::mem::replace(&mut data["settings"], settings);
         let _ = self.save(&data);
+        previous
     }
 
     /// 读取 settings.<key> 字符串值

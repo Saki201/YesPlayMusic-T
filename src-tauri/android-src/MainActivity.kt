@@ -243,6 +243,18 @@ class MainActivity : TauriActivity() {
       playing: Boolean,
       positionMs: Long,
       durationMs: Long
+    ) = updatePlayback(title, artist, album, coverUrl, playing, positionMs, durationMs, false)
+
+    @JavascriptInterface
+    fun updatePlayback(
+      title: String,
+      artist: String,
+      album: String,
+      coverUrl: String,
+      playing: Boolean,
+      positionMs: Long,
+      durationMs: Long,
+      forceSync: Boolean
     ) {
       MediaPlaybackService.update(
         activity.applicationContext,
@@ -252,7 +264,8 @@ class MainActivity : TauriActivity() {
         coverUrl = coverUrl,
         playing = playing,
         positionMs = positionMs,
-        durationMs = durationMs
+        durationMs = durationMs,
+        forceSync = forceSync
       )
     }
 

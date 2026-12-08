@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 const SERVER_ADDR: &str = "127.0.0.1:27232";
-const LOCAL_RANGE_CHUNK: u64 = 2 * 1024 * 1024;
+const LOCAL_READ_CHUNK: usize = 64 * 1024;
 
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static NCM_CLIENT: OnceLock<ncm_api_rs::ApiClient> = OnceLock::new();
@@ -37,6 +37,11 @@ pub(crate) fn ncm_client() -> &'static ncm_api_rs::ApiClient {
 /// 发布时嵌入 beforeBuildCommand 生成的 dist，开发页面由 Vue 开发服务器提供。
 #[derive(RustEmbed)]
 #[folder = "../dist/"]
+#[exclude = "img/icons/icon.icns"]
+#[exclude = "img/icons/icon.ico"]
+#[exclude = "img/icons/1024x1024.png"]
+#[exclude = "img/icons/512x512.png"]
+#[exclude = "img/icons/android-chrome-512x512.png"]
 #[cfg_attr(debug_assertions, allow_missing = true)]
 struct Dist;
 
@@ -244,16 +249,14 @@ async fn lastfm_callback_handler(Query(q): Query<LastfmQuery>) -> impl IntoRespo
         );
     }
     if let Some(app) = APP_HANDLE.get() {
-        if let Some(win) = app.get_webview_window("main") {
-            crate::set_webview_memory_low(&win, false);
-            let _ = win.emit("lastfm-callback", serde_json::json!([token]));
+        let main = app.clone();
+        let _ = app.run_on_main_thread(move || {
             #[cfg(desktop)]
-            {
-                let _ = win.show();
-                let _ = win.unminimize();
-                let _ = win.set_focus();
+            crate::show_main_window(&main);
+            if let Some(win) = main.get_webview_window("main") {
+                let _ = win.emit("lastfm-callback", serde_json::json!([token]));
             }
-        }
+        });
     }
     (
         StatusCode::OK,
@@ -280,6 +283,9 @@ fn parse_byte_range(range_header: &str, total: u64) -> Option<(u64, u64)> {
     let (start_str, end_str) = first.split_once('-')?;
     if start_str.is_empty() {
         let suffix: u64 = end_str.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
         let start = total.saturating_sub(suffix);
         return Some((start, total - 1));
     }
@@ -288,7 +294,7 @@ fn parse_byte_range(range_header: &str, total: u64) -> Option<(u64, u64)> {
         return None;
     }
     let end = if end_str.is_empty() {
-        (start + LOCAL_RANGE_CHUNK - 1).min(total - 1)
+        total - 1
     } else {
         end_str.parse::<u64>().ok()?.min(total - 1)
     };
@@ -309,7 +315,7 @@ async fn local_audio_handler(
     let Some(entry) = crate::local_music::get_entry(id) else {
         return (StatusCode::NOT_FOUND, "track not found").into_response();
     };
-    let Ok(mut file) = tokio::fs::File::open(&entry.path).await else {
+    let Ok(file) = tokio::fs::File::open(&entry.path).await else {
         return (StatusCode::NOT_FOUND, "file open failed").into_response();
     };
     let Ok(meta) = file.metadata().await else {
@@ -326,46 +332,94 @@ async fn local_audio_handler(
         _ => "application/octet-stream",
     };
 
-    if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-        let Some((start, end)) = parse_byte_range(range_val, total) else {
+    local_audio_response(file, total, mime, &headers).await
+}
+
+async fn local_audio_response(
+    mut file: tokio::fs::File,
+    total: u64,
+    mime: &str,
+    headers: &HeaderMap,
+) -> Response {
+    let range = if let Some(header) = headers.get(header::RANGE) {
+        let Some(range) = header
+            .to_str()
+            .ok()
+            .and_then(|value| parse_byte_range(value, total))
+        else {
             return (
                 StatusCode::RANGE_NOT_SATISFIABLE,
                 [(header::CONTENT_RANGE, format!("bytes */{total}"))],
             )
                 .into_response();
         };
-        let len = (end - start + 1) as usize;
+        Some(range)
+    } else {
+        None
+    };
+
+    let mut response = Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+    let len = if let Some((start, end)) = range {
         if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
             return (StatusCode::INTERNAL_SERVER_ERROR, "seek failed").into_response();
         }
-        let mut buf = vec![0u8; len];
-        if file.read_exact(&mut buf).await.is_err() {
-            return (StatusCode::INTERNAL_SERVER_ERROR, "read failed").into_response();
-        }
-        return Response::builder()
-            .status(StatusCode::PARTIAL_CONTENT)
-            .header(header::CONTENT_TYPE, mime)
-            .header(header::ACCEPT_RANGES, "bytes")
-            .header(header::CONTENT_LENGTH, len.to_string())
-            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .body(Body::from(buf))
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-    }
-
-    // 非 Range 请求：小文件直接返回，大文件也按完整字节流提供
-    let mut buf = Vec::with_capacity(total.min(LOCAL_RANGE_CHUNK) as usize);
-    if file.read_to_end(&mut buf).await.is_err() {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "read failed").into_response();
-    }
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, mime)
-        .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CONTENT_LENGTH, buf.len().to_string())
-        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-        .body(Body::from(buf))
+        response = response.status(StatusCode::PARTIAL_CONTENT).header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total}"),
+        );
+        end - start + 1
+    } else {
+        total
+    };
+    file.set_max_buf_size(LOCAL_READ_CHUNK);
+    response
+        .header(header::CONTENT_LENGTH, len)
+        .body(Body::from_stream(LocalAudioStream {
+            reader: file.take(len),
+            buffer: Vec::new(),
+        }))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+struct LocalAudioStream {
+    reader: tokio::io::Take<tokio::fs::File>,
+    buffer: Vec<u8>,
+}
+
+impl futures_core::Stream for LocalAudioStream {
+    type Item = Result<axum::body::Bytes, std::io::Error>;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        use std::task::{ready, Poll};
+        use tokio::io::{AsyncRead, ReadBuf};
+        let stream = self.get_mut();
+        let len = stream.reader.limit().min(LOCAL_READ_CHUNK as u64) as usize;
+        if len == 0 {
+            return Poll::Ready(None);
+        }
+        stream.buffer.resize(len, 0);
+        let mut buf = ReadBuf::new(&mut stream.buffer);
+        match ready!(std::pin::Pin::new(&mut stream.reader).poll_read(cx, &mut buf)) {
+            Ok(()) if !buf.filled().is_empty() => {
+                let filled = buf.filled().len();
+                stream.buffer.truncate(filled);
+                Poll::Ready(Some(Ok(std::mem::take(&mut stream.buffer).into())))
+            }
+            result => {
+                stream.reader.set_limit(0);
+                let err = result.err().unwrap_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "本地音频文件已截断")
+                });
+                Poll::Ready(Some(Err(err)))
+            }
+        }
+    }
 }
 
 /// 本地音频内嵌封面图（按需从音频文件提取，避免在宿主内存常驻全部本地歌曲封面字节）
@@ -456,24 +510,29 @@ async fn audio_proxy_handler(
     Query(q): Query<AudioProxyQuery>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let (target_url, mut extra_headers) = if let Some(tok) = q.token.as_deref().filter(|s| !s.is_empty()) {
-        let Some(grant) = crate::net_guard::lookup_audio_grant(tok) else {
-            return (StatusCode::FORBIDDEN, "expired or invalid audio token").into_response();
+    use crate::net_guard::AudioProxyRoute;
+    let (target_url, mut extra_headers, proxy) =
+        if let Some(tok) = q.token.as_deref().filter(|s| !s.is_empty()) {
+            let Some(grant) = crate::net_guard::lookup_audio_grant(tok) else {
+                return (StatusCode::FORBIDDEN, "expired or invalid audio token").into_response();
+            };
+            (grant.url, grant.headers, grant.proxy)
+        } else if let Some(raw_url) = q.url.as_deref().filter(|s| !s.is_empty()) {
+            let Ok(parsed) = crate::net_guard::validate_public_url(raw_url) else {
+                return (StatusCode::FORBIDDEN, "forbidden url").into_response();
+            };
+            let host_lower = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+            let mut hdrs = Vec::new();
+            if host_lower.ends_with("bilivideo.com") || host_lower.ends_with("hdslb.com") {
+                hdrs.push((
+                    "Referer".to_string(),
+                    "https://www.bilibili.com/".to_string(),
+                ));
+            }
+            (parsed.to_string(), hdrs, AudioProxyRoute::Configured)
+        } else {
+            return (StatusCode::BAD_REQUEST, "missing url or token").into_response();
         };
-        (grant.url, grant.headers)
-    } else if let Some(raw_url) = q.url.as_deref().filter(|s| !s.is_empty()) {
-        let Ok(parsed) = crate::net_guard::validate_public_url(raw_url) else {
-            return (StatusCode::FORBIDDEN, "forbidden url").into_response();
-        };
-        let host_lower = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
-        let mut hdrs = Vec::new();
-        if host_lower.ends_with("bilivideo.com") || host_lower.ends_with("hdslb.com") {
-            hdrs.push(("Referer".to_string(), "https://www.bilibili.com/".to_string()));
-        }
-        (parsed.to_string(), hdrs)
-    } else {
-        return (StatusCode::BAD_REQUEST, "missing url or token").into_response();
-    };
 
     let client_range_start: Option<u64> = headers
         .get(header::RANGE)
@@ -490,12 +549,15 @@ async fn audio_proxy_handler(
             start_s.trim().parse::<u64>().ok()
         });
 
-    let proxy_uri = APP_HANDLE.get().and_then(|app| {
-        app.state::<crate::settings::Settings>()
-            .get_root("proxy")
-            .and_then(|v| v.as_str().map(String::from))
-            .filter(|s| !s.trim().is_empty())
-    });
+    let proxy_uri = match proxy {
+        AudioProxyRoute::Explicit(proxy) => proxy,
+        AudioProxyRoute::Configured => APP_HANDLE.get().and_then(|app| {
+            app.state::<crate::settings::Settings>()
+                .get_root("proxy")
+                .and_then(|v| v.as_str().map(String::from))
+                .filter(|s| !s.trim().is_empty())
+        }),
+    };
 
     // 使用流式空闲超时（30s read_timeout，无总时长截断），避免慢速长无损流被中途掐断
     let spec = crate::net_guard::SafeRequestSpec::streaming(target_url, extra_headers, proxy_uri);
@@ -680,6 +742,18 @@ async fn static_handler(uri: Uri) -> impl IntoResponse {
                     file.data,
                 )
                     .into_response()
+            } else if is_hashed_asset(path) {
+                (
+                    [
+                        (header::CONTENT_TYPE, content_type(path)),
+                        (
+                            header::CACHE_CONTROL,
+                            "public, max-age=31536000, immutable".to_string(),
+                        ),
+                    ],
+                    file.data,
+                )
+                    .into_response()
             } else {
                 ([(header::CONTENT_TYPE, content_type(path))], file.data).into_response()
             }
@@ -701,6 +775,21 @@ async fn static_handler(uri: Uri) -> impl IntoResponse {
         // 在 release（windows_subsystem 无控制台）下表现为白屏。
         None => (StatusCode::NOT_FOUND, "资源不存在").into_response(),
     }
+}
+
+fn is_hashed_asset(path: &str) -> bool {
+    path.strip_prefix("assets/")
+        .and_then(|path| path.rsplit_once('.'))
+        .is_some_and(|(stem, _)| {
+            let bytes = stem.as_bytes();
+            let Some(start) = bytes.len().checked_sub(9) else {
+                return false;
+            };
+            bytes[start] == b'-'
+                && bytes[start + 1..]
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        })
 }
 
 /// 按扩展名返回 Content-Type。.js/.css 显式指定，避免 mime_guess 版本差异
@@ -841,7 +930,7 @@ pub fn start(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind_listener_for_test, merge_cookies};
+    use super::{bind_listener_for_test, local_audio_response, merge_cookies, LOCAL_READ_CHUNK};
     use axum::http::{header, HeaderMap, HeaderValue};
 
     #[test]
@@ -855,6 +944,82 @@ mod tests {
             err.contains("绑定失败") || err.contains("Address already in use"),
             "错误信息应说明绑定失败，实际为: {err}"
         );
+    }
+
+    #[tokio::test]
+    async fn local_audio_streams_full_file_and_range_in_bounded_chunks() {
+        use axum::http::StatusCode;
+        let path =
+            std::env::temp_dir().join(format!("ypm-audio-{:016x}.flac", rand::random::<u64>()));
+        let bytes: Vec<_> = (0..(LOCAL_READ_CHUNK * 3 + 9))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        tokio::fs::write(&path, &bytes).await.unwrap();
+
+        for span in [
+            None,
+            Some("bytes=7-"),
+            Some("bytes=3-130000"),
+            Some("bytes=-19"),
+        ] {
+            let mut headers = HeaderMap::new();
+            let (start, end) = if let Some(span) = span {
+                headers.insert(header::RANGE, HeaderValue::from_static(span));
+                let (start, end) = super::parse_byte_range(span, bytes.len() as u64).unwrap();
+                (start as usize, end as usize)
+            } else {
+                (0, bytes.len() - 1)
+            };
+            let file = tokio::fs::File::open(&path).await.unwrap();
+            let res = local_audio_response(file, bytes.len() as u64, "audio/flac", &headers).await;
+            assert_eq!(res.headers()[header::ACCEPT_RANGES], "bytes");
+            assert_eq!(
+                res.headers()[header::CONTENT_LENGTH],
+                (end - start + 1).to_string()
+            );
+            if span.is_some() {
+                assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+                assert_eq!(
+                    res.headers()[header::CONTENT_RANGE],
+                    format!("bytes {start}-{end}/{}", bytes.len())
+                );
+            } else {
+                assert_eq!(res.status(), StatusCode::OK);
+                assert!(res.headers().get(header::CONTENT_RANGE).is_none());
+            }
+            let mut stream = res.into_body().into_data_stream();
+            let mut offset = start;
+            while let Some(chunk) = std::future::poll_fn(|cx| {
+                futures_core::Stream::poll_next(std::pin::Pin::new(&mut stream), cx)
+            })
+            .await
+            {
+                let chunk = chunk.unwrap();
+                assert!(!chunk.is_empty() && chunk.len() <= LOCAL_READ_CHUNK);
+                assert_eq!(&chunk[..], &bytes[offset..offset + chunk.len()]);
+                offset += chunk.len();
+            }
+            assert_eq!(offset, end + 1);
+        }
+
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=-0"));
+        let file = tokio::fs::File::open(&path).await.unwrap();
+        let res = local_audio_response(file, bytes.len() as u64, "audio/flac", &headers).await;
+        assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(
+            res.headers()[header::CONTENT_RANGE],
+            format!("bytes */{}", bytes.len())
+        );
+        tokio::fs::remove_file(path).await.unwrap();
+    }
+
+    #[test]
+    fn immutable_caching_matches_vite_hashes() {
+        assert!(super::is_hashed_asset("assets/index-x7-3BW_2.js"));
+        assert!(!super::is_hashed_asset("assets/unhashed.css"));
+        assert!(!super::is_hashed_asset("index.html"));
+        assert!(!super::is_hashed_asset("img/icons/icon-9bWcE73p.png"));
     }
 
     #[test]

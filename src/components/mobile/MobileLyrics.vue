@@ -13,6 +13,7 @@
       aria-hidden="true"
     >
       <div
+        v-if="paletteA"
         class="mesh-layer"
         :class="{ visible: activeBgLayer === 'a' }"
         :style="meshStyleOf(paletteA)"
@@ -119,6 +120,7 @@
           <img
             v-if="imageUrl"
             :key="imageUrl"
+            decoding="async"
             :src="imageUrl"
             alt=""
             loading="eager"
@@ -197,7 +199,7 @@
           <div class="scrub-rail">
             <div
               class="scrub-fill"
-              :style="{ width: `${displayProgressPct}%` }"
+              :style="{ transform: `scaleX(${displayProgressPct / 100})` }"
             ></div>
           </div>
         </div>
@@ -384,7 +386,12 @@
       @touchcancel="onLyricsSwipeCancel"
     >
       <div class="lyrics-mini-head" @click="onMiniHeadTap">
-        <img v-if="thumbImageUrl" :src="thumbImageUrl" class="mini-art" />
+        <img
+          v-if="thumbImageUrl"
+          decoding="async"
+          :src="thumbImageUrl"
+          class="mini-art"
+        />
         <div v-else class="mini-art fallback">♪</div>
         <div class="mini-info">
           <div class="mini-name">
@@ -472,13 +479,9 @@
               "
               class="yrc-line"
             >
-              <span
-                v-for="(w, wi) in line.words"
-                :key="wi"
-                class="yrc-word"
-                :style="wordFillStyle(w)"
-                >{{ w.txt }}</span
-              >
+              <span v-for="(w, wi) in line.words" :key="wi" class="yrc-word">{{
+                w.txt
+              }}</span>
             </span>
             <span v-else>{{ line.contents[0] }}</span>
           </div>
@@ -814,7 +817,12 @@
     <!-- 更多操作底部菜单 -->
     <ContextMenu ref="moreMenu">
       <div class="item-info">
-        <img v-if="thumbImageUrl" :src="thumbImageUrl" loading="lazy" />
+        <img
+          v-if="thumbImageUrl"
+          decoding="async"
+          :src="thumbImageUrl"
+          loading="lazy"
+        />
         <div class="info">
           <div class="title">{{ currentTrack.name }}</div>
           <div class="subtitle">{{ artistText }}</div>
@@ -853,13 +861,18 @@ import {
   isAutoQualitySetting,
 } from '@/utils/audioFormat';
 import { getLyric, peekLyricCache } from '@/api/track';
+import { isLocalTrackId } from '@/utils/Player';
 import {
   getMusicCommentsNew,
   getCommentFloor,
   likeComment,
   postComment,
 } from '@/api/comment';
-import { lyricParser, matchSecondaryLyrics } from '@/utils/lyrics';
+import {
+  createLyricProgress,
+  lyricParser,
+  matchSecondaryLyrics,
+} from '@/utils/lyrics';
 import { isAccountLoggedIn } from '@/utils/auth';
 import {
   clearPlayerReturnAnchor,
@@ -882,6 +895,8 @@ export default {
       paletteA: getDefaultCoverPalette(),
       paletteB: null,
       activeBgLayer: 'a',
+      bgCleanupTimer: null,
+      hasCoverPalette: false,
       lastPaletteUrl: '',
       paletteSeq: 0,
       lyric: [],
@@ -891,8 +906,6 @@ export default {
       lyricRequestSeq: 0,
       lyricType: 'translation',
       highlightLyricIndex: -1,
-      currentProgress: 0,
-      lyricsInterval: null,
       isUserScrollingLyrics: false,
       userScrollTimer: null,
       // 进度条拖拽
@@ -932,6 +945,14 @@ export default {
   },
   computed: {
     ...mapState(['player', 'settings', 'showLyrics', 'sleepTimer']),
+    lyricProgressVisible() {
+      return (
+        mobileState.isMobile &&
+        this.showLyrics &&
+        this.viewMode === 'lyrics' &&
+        !this.showCommentsSheet
+      );
+    },
     currentTrack() {
       return this.player.currentTrack || {};
     },
@@ -1121,29 +1142,54 @@ export default {
     },
   },
   watch: {
+    lyricProgressVisible(visible) {
+      this.lyricProgress?.refresh(visible ? 'auto' : undefined);
+    },
+    lyricToShow() {
+      this.lyricProgress?.refresh('auto', { forceScroll: false });
+    },
+    'player.playing': 'refreshLyricProgress',
+    'player._lastExplicitSeekGrace'(until) {
+      if (until > 0) this.lyricProgress?.refresh('auto', { forceScroll: true });
+    },
     thumbImageUrl: {
       immediate: true,
       handler(newUrl) {
-        if (!newUrl || newUrl === this.lastPaletteUrl) return;
+        if (!newUrl) {
+          this.paletteSeq++;
+          clearTimeout(this.bgCleanupTimer);
+          this.bgCleanupTimer = null;
+          this.paletteA = getDefaultCoverPalette();
+          this.paletteB = null;
+          this.activeBgLayer = 'a';
+          this.hasCoverPalette = false;
+          this.lastPaletteUrl = '';
+          return;
+        }
+        if (newUrl === this.lastPaletteUrl) return;
         this.lastPaletteUrl = newUrl;
         const seq = ++this.paletteSeq;
         const applyPalette = pal => {
           if (!pal) return;
-          if (!this.paletteB && this.activeBgLayer === 'a') {
+          clearTimeout(this.bgCleanupTimer);
+          if (!this.hasCoverPalette) {
             this.paletteA = pal;
+            this.hasCoverPalette = true;
             return;
           }
-          if (this.activeBgLayer === 'a') {
-            this.paletteB = pal;
-            this.$nextTick(() => {
-              this.activeBgLayer = 'b';
-            });
-          } else {
-            this.paletteA = pal;
-            this.$nextTick(() => {
-              this.activeBgLayer = 'a';
-            });
-          }
+          const toA = this.activeBgLayer === 'b';
+          const incoming = toA ? 'paletteA' : 'paletteB';
+          const outgoing = toA ? 'paletteB' : 'paletteA';
+          this[incoming] = pal;
+          this.$nextTick(() => {
+            if (seq !== this.paletteSeq) return;
+            this.$el.querySelector('.mesh-layer')?.getBoundingClientRect();
+            this.activeBgLayer = toA ? 'a' : 'b';
+            this.bgCleanupTimer = setTimeout(() => {
+              this[outgoing] = null;
+              this.bgCleanupTimer = null;
+            }, 1000);
+          });
         };
         const cached = peekCoverPalette(newUrl);
         if (cached) {
@@ -1176,16 +1222,16 @@ export default {
     },
     showLyrics(show) {
       this.clearUserScrollPause();
-      if (show) {
+      if (show && mobileState.isMobile) {
+        if (isLocalTrackId(this.currentTrack?.id)) this.getLyric(true);
         clearPlayerReturnAnchor();
         this.viewMode = 'cover';
         this.showCommentsSheet = false;
         this.dragDownY = 0;
         syncAndroidStatusBar(true);
-        this.startLyricsInterval();
       } else {
         this.showCommentsSheet = false;
-        this.stopLyricsInterval();
+        this.resetComments();
         const isDarkTheme = document.body.getAttribute('data-theme') === 'dark';
         syncAndroidStatusBar(isDarkTheme);
       }
@@ -1197,11 +1243,20 @@ export default {
     this.getLyric();
     if (this.showLyrics) {
       syncAndroidStatusBar(true);
-      this.startLyricsInterval();
       this.syncPlayerBackHandler();
     }
   },
+  mounted() {
+    this.lyricProgress = createLyricProgress(this, 'm-lyric-');
+    document.addEventListener('visibilitychange', this.refreshLyricProgress);
+    this.refreshLyricProgress();
+  },
   beforeUnmount() {
+    document.removeEventListener('visibilitychange', this.refreshLyricProgress);
+    this.lyricProgress.dispose();
+    this.paletteSeq++;
+    clearTimeout(this.bgCleanupTimer);
+    this.resetComments();
     if (
       this.playerBackHandler &&
       mobileState.closeTopOverlay === this.playerBackHandler
@@ -1209,7 +1264,6 @@ export default {
       mobileState.closeTopOverlay = null;
     }
     this.playerBackHandler = null;
-    this.stopLyricsInterval();
     this.clearUserScrollPause();
     window.removeEventListener('mousemove', this.onScrubMove);
     window.removeEventListener('mouseup', this.onScrubEnd);
@@ -1430,7 +1484,9 @@ export default {
       this.viewMode = 'lyrics';
       this.clearUserScrollPause();
       this.$nextTick(() => {
-        requestAnimationFrame(() => this.syncHighlightAndScroll('auto'));
+        requestAnimationFrame(() =>
+          this.syncHighlightAndScroll('auto', { forceScroll: true })
+        );
       });
     },
     switchToCover() {
@@ -1636,7 +1692,7 @@ export default {
       this.lyricLoading = false;
       return true;
     },
-    getLyric() {
+    getLyric(reloadLocal = false) {
       const seq = ++this.lyricRequestSeq;
       const id = this.currentTrack?.id;
       if (!id) {
@@ -1649,7 +1705,7 @@ export default {
       if (!this.hydrateLyricFromMemory()) {
         this.lyricLoading = true;
       }
-      getLyric(id)
+      getLyric(id, { reloadLocal })
         .then(data => {
           if (seq !== this.lyricRequestSeq) return;
           const ok = this.applyParsedLyricData(data);
@@ -1666,12 +1722,6 @@ export default {
           this.lyricLoading = false;
         });
     },
-    computeCurrentLyricIndex(progress) {
-      return this.lyric.findIndex((l, index) => {
-        const next = this.lyric[index + 1];
-        return progress >= l.time && (next ? progress < next.time : true);
-      });
-    },
     scrollToCurrentLyric(behavior = 'auto') {
       const container = this.$refs.lyricsScroller;
       if (!container || !this.showLyrics || this.viewMode !== 'lyrics') return;
@@ -1686,62 +1736,11 @@ export default {
         eRect.height / 2;
       container.scrollTo({ top: Math.max(0, targetTop), behavior });
     },
-    syncHighlightAndScroll(behavior = 'auto') {
-      const progress = this.player.seek(null, false) ?? 0;
-      this.highlightLyricIndex = this.computeCurrentLyricIndex(progress);
-      this.$nextTick(() => this.scrollToCurrentLyric(behavior));
+    refreshLyricProgress() {
+      this.lyricProgress?.refresh();
     },
-    startLyricsInterval() {
-      this.stopLyricsInterval();
-      let lastSlowTick = 0;
-      const tick = force => {
-        const now = performance.now();
-        const curLine = this.lyric[this.highlightLyricIndex];
-        const hasYrc = Boolean(curLine?.words?.length);
-        const playing = this.player.playing === true;
-        if (!force && (!playing || !hasYrc) && now - lastSlowTick < 180) return;
-        lastSlowTick = now;
-        const progress = this.player.seek(null, false) ?? 0;
-        const nextIdx = this.computeCurrentLyricIndex(progress);
-        if (nextIdx !== this.highlightLyricIndex || force) {
-          this.highlightLyricIndex = nextIdx;
-          if (
-            this.viewMode === 'lyrics' &&
-            (force || !this.isUserScrollingLyrics)
-          ) {
-            requestAnimationFrame(() =>
-              this.scrollToCurrentLyric(force ? 'auto' : 'smooth')
-            );
-          }
-        }
-        if (
-          this.lyric[nextIdx]?.words?.length &&
-          Math.abs(progress - this.currentProgress) > 0.01
-        ) {
-          this.currentProgress = progress;
-        }
-      };
-      tick(true);
-      this.lyricsInterval = setInterval(() => tick(false), 33);
-    },
-    stopLyricsInterval() {
-      if (this.lyricsInterval) {
-        clearInterval(this.lyricsInterval);
-        this.lyricsInterval = null;
-      }
-    },
-    wordFillStyle(w) {
-      if (!w) return {};
-      const t = this.currentProgress;
-      let pct = 0;
-      if (t >= w.end) pct = 100;
-      else if (t > w.t) {
-        pct = Math.max(
-          0,
-          Math.min(100, ((t - w.t) / Math.max(0.02, w.end - w.t)) * 100)
-        );
-      }
-      return { '--wp': `${pct.toFixed(1)}%` };
+    syncHighlightAndScroll(behavior = 'auto', options) {
+      this.lyricProgress?.refresh(behavior, options);
     },
     clearUserScrollPause() {
       if (this.userScrollTimer) {
@@ -1751,7 +1750,7 @@ export default {
       this.isUserScrollingLyrics = false;
     },
     onUserLyricScroll() {
-      if (this.lyricLoading || this.noLyric) return;
+      if (this.noLyric) return;
       this.isUserScrollingLyrics = true;
       if (this.userScrollTimer) clearTimeout(this.userScrollTimer);
       this.userScrollTimer = setTimeout(() => {
@@ -1775,7 +1774,9 @@ export default {
       this.clearUserScrollPause();
       this.player.seek(sec);
       if (!this.player.playing) this.player.play();
-      this.$nextTick(() => this.syncHighlightAndScroll('smooth'));
+      this.$nextTick(() =>
+        this.syncHighlightAndScroll('smooth', { forceScroll: true })
+      );
     },
     switchLyricType() {
       triggerHaptic('light');
@@ -2392,9 +2393,8 @@ export default {
 
     .scrub-fill {
       position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
+      inset: 0;
+      transform-origin: left;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.88);
       transition: background 0.18s ease;
@@ -2761,10 +2761,8 @@ export default {
     transform-origin: left center;
     transform: scale(0.95);
     opacity: 0.46;
-    filter: blur(0.45px);
     transition:
       opacity 0.3s ease,
-      filter 0.32s ease,
       transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 
     .main-text {
@@ -2784,7 +2782,6 @@ export default {
 
     &.active {
       opacity: 1;
-      filter: none;
       transform: scale(1);
       text-shadow: 0 2px 26px rgba(255, 255, 255, 0.16);
     }
@@ -2804,7 +2801,6 @@ export default {
     }
   }
   &.is-scrolling .lyric-line {
-    filter: none;
     opacity: 0.58;
     &.active {
       opacity: 1;

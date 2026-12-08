@@ -100,6 +100,10 @@ export default {
     this.getData(this.$route.params.id);
     console.log('网易云你这mv音频码率也太糊了吧🙄');
   },
+  beforeUnmount() {
+    this.player?.destroy();
+    this.player = null;
+  },
   methods: {
     ...mapActions(['showToast']),
     getData(id) {
@@ -109,6 +113,8 @@ export default {
           return mvUrl({ id, r: br.br });
         });
         Promise.all(requests).then(results => {
+          if (!this.player || String(id) !== String(this.$route.params.id))
+            return;
           let sources = results.map(result => {
             return {
               src: result.data.url.replace(/^http:/, 'https:'),

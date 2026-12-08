@@ -91,7 +91,12 @@
             </svg>
           </span>
           <div class="row-cover">
-            <img :src="trackCoverOf(track)" loading="lazy" alt="" />
+            <img
+              decoding="async"
+              :src="trackCoverOf(track)"
+              loading="lazy"
+              alt=""
+            />
             <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
               <span
                 class="m-eq-bars"
@@ -144,7 +149,11 @@
           <div class="bottom-sheet action-sheet">
             <div class="sheet-grab" @click="closeTrackSheet"></div>
             <div class="action-track-head">
-              <img :src="trackCoverOf(activeTrackMenu)" alt="" />
+              <img
+                decoding="async"
+                :src="trackCoverOf(activeTrackMenu)"
+                alt=""
+              />
               <div class="at-meta">
                 <div class="at-name">{{ activeTrackMenu.name }}</div>
                 <div class="at-sub">{{ artistAlbumOf(activeTrackMenu) }}</div>

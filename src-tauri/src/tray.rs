@@ -6,7 +6,7 @@
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex,
+    Mutex, OnceLock,
 };
 use tauri::{
     image::Image,
@@ -22,8 +22,15 @@ static IS_PLAYING: AtomicBool = AtomicBool::new(false);
 static IS_LIKED: AtomicBool = AtomicBool::new(false);
 static LAST_TOOLTIP: Mutex<String> = Mutex::new(String::new());
 
-fn icon(bytes: &'static [u8]) -> Option<Image<'static>> {
-    Image::from_bytes(bytes).ok()
+// 每个图标在首次使用时解码，后续菜单重建直接复用像素。
+macro_rules! tray_icon {
+    ($name:literal) => {{
+        static ICON: OnceLock<Option<Image<'static>>> = OnceLock::new();
+        ICON.get_or_init(|| {
+            Image::from_bytes(include_bytes!(concat!("../../public/img/icons/", $name))).ok()
+        })
+        .clone()
+    }};
 }
 
 /// 按当前播放/喜欢状态构建托盘菜单
@@ -37,7 +44,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             "play",
             "暂停",
             true,
-            icon(include_bytes!("../../public/img/icons/pause.png")),
+            tray_icon!("pause.png"),
             None::<&str>,
         )?
     } else {
@@ -46,7 +53,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             "play",
             "播放",
             true,
-            icon(include_bytes!("../../public/img/icons/play.png")),
+            tray_icon!("play.png"),
             None::<&str>,
         )?
     };
@@ -56,7 +63,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "previous",
         "上一首",
         true,
-        icon(include_bytes!("../../public/img/icons/left.png")),
+        tray_icon!("left.png"),
         None::<&str>,
     )?;
     let next = IconMenuItem::with_id(
@@ -64,7 +71,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "next",
         "下一首",
         true,
-        icon(include_bytes!("../../public/img/icons/right.png")),
+        tray_icon!("right.png"),
         None::<&str>,
     )?;
     let repeat = IconMenuItem::with_id(
@@ -72,7 +79,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "repeat",
         "循环播放",
         true,
-        icon(include_bytes!("../../public/img/icons/repeat.png")),
+        tray_icon!("repeat.png"),
         None::<&str>,
     )?;
     let like = if liked {
@@ -81,7 +88,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             "like",
             "取消喜欢",
             true,
-            icon(include_bytes!("../../public/img/icons/unlike.png")),
+            tray_icon!("unlike.png"),
             None::<&str>,
         )?
     } else {
@@ -90,7 +97,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             "like",
             "加入喜欢",
             true,
-            icon(include_bytes!("../../public/img/icons/like.png")),
+            tray_icon!("like.png"),
             None::<&str>,
         )?
     };
@@ -99,7 +106,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "exit",
         "退出",
         true,
-        icon(include_bytes!("../../public/img/icons/exit.png")),
+        tray_icon!("exit.png"),
         None::<&str>,
     )?;
 
@@ -168,17 +175,19 @@ fn tray_image(app: &AppHandle) -> Option<Image<'static>> {
     };
 
     if theme == "light" {
-        icon(include_bytes!("../../public/img/icons/menu-light@88.png"))
+        tray_icon!("menu-light@88.png")
     } else {
-        icon(include_bytes!("../../public/img/icons/menu-dark@88.png"))
+        tray_icon!("menu-dark@88.png")
     }
 }
 
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
-    let emit = |channel: &str| {
-        if let Some(win) = app.get_webview_window("main") {
-            let _ = win.emit(channel, serde_json::json!([]));
-        }
+    let emit = |channel: &'static str| {
+        crate::dispatch_after_resume(app, move |app| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.emit(channel, serde_json::json!([]));
+            }
+        });
     };
     match event.id().as_ref() {
         "play" => emit("play"),
@@ -210,12 +219,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             } = event
             {
                 let app = tray.app_handle();
-                if let Some(win) = app.get_webview_window("main") {
-                    crate::set_webview_memory_low(&win, false);
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
-                }
+                crate::show_main_window(app);
             }
         });
 

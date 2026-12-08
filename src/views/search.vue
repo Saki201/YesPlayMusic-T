@@ -104,6 +104,7 @@ export default {
   data() {
     return {
       show: false,
+      loadedKeywords: '',
       tracks: [],
       artists: [],
       albums: [],
@@ -128,12 +129,23 @@ export default {
   },
   watch: {
     keywords: function (newKeywords) {
-      if (newKeywords.length === 0) return;
+      if (
+        !newKeywords ||
+        this.$route.name !== 'search' ||
+        newKeywords === this.loadedKeywords
+      ) {
+        return;
+      }
       this.getData();
     },
   },
   created() {
     this.getData();
+  },
+  activated() {
+    this.$nextTick(() => {
+      this.$root?.$refs?.scrollbar?.restorePosition();
+    });
   },
   methods: {
     ...mapActions(['showToast']),
@@ -164,6 +176,7 @@ export default {
         });
     },
     getData() {
+      this.loadedKeywords = this.keywords;
       setTimeout(() => {
         if (!this.show) NProgress.start();
       }, 1000);

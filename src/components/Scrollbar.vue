@@ -24,6 +24,11 @@
 </template>
 
 <script>
+import { isPopNavigation } from '@/router';
+
+const PRIMARY_TAB_ROUTES = new Set(['home', 'explore', 'library']);
+const MAX_SAVED_POSITIONS = 50;
+
 export default {
   name: 'Scrollbar',
   data() {
@@ -36,9 +41,7 @@ export default {
       scrollRaf: 0,
       isOnDrag: false,
       onDragClientY: 0,
-      positions: {
-        home: { scrollTop: 0, params: {} },
-      },
+      positions: new Map(),
     };
   },
   computed: {
@@ -56,13 +59,25 @@ export default {
   },
 
   created() {
-    this.$router.beforeEach((to, from, next) => {
+    this.removeRouterGuard = this.$router.beforeEach((to, from, next) => {
+      if (
+        !this.$parent?.isMobile &&
+        from?.fullPath &&
+        from.meta?.savePosition &&
+        !PRIMARY_TAB_ROUTES.has(from.name)
+      ) {
+        const scroller = this.$parent?.$refs?.scrollerSecondary;
+        if (scroller) {
+          this.savePosition(from.fullPath, scroller.scrollTop);
+        }
+      }
       this.show = false;
       next();
     });
   },
 
   beforeUnmount() {
+    this.removeRouterGuard?.();
     if (this.scrollRaf) {
       cancelAnimationFrame(this.scrollRaf);
       this.scrollRaf = 0;
@@ -108,9 +123,19 @@ export default {
       this.setScrollbarHideTimeout();
 
       const route = this.$route;
-      if (route.meta.savePosition) {
-        this.positions[route.name] = { scrollTop, params: route.params };
+      if (route.meta.savePosition && !PRIMARY_TAB_ROUTES.has(route.name)) {
+        this.savePosition(route.fullPath, scrollTop);
       }
+    },
+    savePosition(fullPath, scrollTop) {
+      if (!fullPath) return;
+      if (this.positions.has(fullPath)) {
+        this.positions.delete(fullPath);
+      } else if (this.positions.size >= MAX_SAVED_POSITIONS) {
+        const oldestKey = this.positions.keys().next().value;
+        this.positions.delete(oldestKey);
+      }
+      this.positions.set(fullPath, Math.max(0, Number(scrollTop) || 0));
     },
     handleMouseenter() {
       this.active = true;
@@ -168,18 +193,20 @@ export default {
         this.hideTimer = null;
       }, 4000);
     },
-    restorePosition() {
+    restorePosition(fullPath = this.$route?.fullPath) {
       const route = this.$route;
       // 首页 / 发现 / 音乐库拥有独立滚动容器，天然保留滚动位置，无需强制 scrollTo
-      if (['home', 'explore', 'library'].includes(route.name)) {
+      if (PRIMARY_TAB_ROUTES.has(route?.name)) {
         return;
       }
-      if (!route.meta.savePosition || !this.main) {
+      if (!route?.meta?.savePosition || !this.main) {
         return;
       }
-      const targetTop = this.positions[route.name]?.scrollTop ?? 0;
+      const targetTop = isPopNavigation()
+        ? (this.positions.get(fullPath) ?? 0)
+        : 0;
       if (this.main.scrollTop !== targetTop) {
-        this.main.scrollTo({ top: targetTop });
+        this.main.scrollTop = targetTop;
       }
     },
   },

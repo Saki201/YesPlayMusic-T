@@ -125,6 +125,7 @@
             <div class="item-main">
               <img
                 v-if="coverOf(task)"
+                decoding="async"
                 class="item-cover"
                 :src="coverOf(task)"
                 loading="lazy"

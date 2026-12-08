@@ -76,7 +76,6 @@ export default {
   },
   created() {
     this.getColor();
-    window.ok = this.getColor;
   },
   methods: {
     play() {

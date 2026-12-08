@@ -94,6 +94,9 @@
           @pointerdown="onRowPointerDown($event, item.realIndex, item.track)"
         >
           <TrackListItem
+            :class="{
+              'single-column': type === 'tracklist' && columnNumber === 1,
+            }"
             :track-prop="item.track"
             :track-no="item.realIndex + 1"
             :highlight-playing-track="highlightPlayingTrack"
@@ -128,8 +131,9 @@ import { isAccountLoggedIn } from '@/utils/auth';
 
 const VIRTUAL_THRESHOLD = 120;
 const VIRTUAL_ROW_HEIGHT = 64;
-const VIRTUAL_OVERSCAN = 28;
-const VIRTUAL_RECOMPUTE_MARGIN = 10;
+const VIRTUAL_OVERSCAN = 12;
+const VIRTUAL_RECOMPUTE_MARGIN = 5;
+const TRACKLIST_GAP = 4;
 
 import TrackListItem from '@/components/TrackListItem.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
@@ -233,6 +237,7 @@ export default {
       rootOffsetTop: 0,
       hostClientHeight: 800,
       scrollHost: null,
+      scrollListenersAttached: false,
       scrollRaf: 0,
       dragState: {
         pending: false,
@@ -268,9 +273,17 @@ export default {
       if (!Array.isArray(this.tracks)) return [];
       return this.tracks.filter(t => t && (t.id != null || t.songId != null));
     },
+    virtualRowHeight() {
+      // 与 TrackListItem 的现有尺寸一致，专辑和单列曲目保留各自的紧凑行距。
+      if (this.type === 'album') return 48;
+      if (this.type === 'tracklist') return this.columnNumber === 1 ? 58 : 0;
+      if (this.type === 'playlist' || this.type === 'cloudDisk')
+        return VIRTUAL_ROW_HEIGHT;
+      return 0;
+    },
     useVirtualScroll() {
       return (
-        this.type === 'playlist' && this.validTracks.length > VIRTUAL_THRESHOLD
+        this.virtualRowHeight > 0 && this.validTracks.length > VIRTUAL_THRESHOLD
       );
     },
     renderedItems() {
@@ -289,7 +302,7 @@ export default {
     outerListStyles() {
       if (!this.useVirtualScroll) return {};
       return {
-        height: `${this.validTracks.length * VIRTUAL_ROW_HEIGHT}px`,
+        height: `${this.validTracks.length * this.virtualRowHeight - (this.type === 'tracklist' ? TRACKLIST_GAP : 0)}px`,
         position: 'relative',
         overflowAnchor: 'none',
       };
@@ -302,8 +315,7 @@ export default {
       );
       return {
         ...this.listStyles,
-        transform: `translate3d(0, ${start * VIRTUAL_ROW_HEIGHT}px, 0)`,
-        willChange: 'transform',
+        transform: `translate3d(0, ${start * this.virtualRowHeight}px, 0)`,
       };
     },
     isRightClickedTrackLiked() {
@@ -325,6 +337,7 @@ export default {
       if (!val) this.lastSelectedIndex = -1;
     },
     validTracks() {
+      this.dragRowBounds = null;
       this.lastSelectedIndex = -1;
       if (this.useVirtualScroll) {
         this.$nextTick(() => {
@@ -338,21 +351,13 @@ export default {
     if (this.type === 'tracklist') {
       this.listStyles = {
         display: 'grid',
-        gap: '4px',
+        gap: `${TRACKLIST_GAP}px`,
         gridTemplateColumns: `repeat(${this.columnNumber}, 1fr)`,
       };
     }
   },
   mounted() {
-    this.scrollHost =
-      this.$el?.closest?.('.tab-scroller') ||
-      document.querySelector('#app > main');
-    if (this.scrollHost) {
-      this.scrollHost.addEventListener('scroll', this.onHostScroll, {
-        passive: true,
-      });
-    }
-    window.addEventListener('resize', this.onHostResize, { passive: true });
+    this.attachScrollHost();
     if (this.useVirtualScroll) {
       this.$nextTick(() => {
         this.measureRootOffset();
@@ -361,27 +366,53 @@ export default {
     }
   },
   activated() {
-    if (this.useVirtualScroll) {
-      this.$nextTick(() => {
-        this.measureRootOffset();
-        this.updateVirtualWindow(true);
-      });
-    }
+    this.attachScrollHost();
+    this.syncVirtualWindow();
+  },
+  deactivated() {
+    this.cleanupPointerDrag();
+    this.detachScrollHost();
   },
   beforeUnmount() {
     this.cleanupPointerDrag();
-    if (this.scrollHost) {
-      this.scrollHost.removeEventListener('scroll', this.onHostScroll);
-    }
-    window.removeEventListener('resize', this.onHostResize);
-    if (this.scrollRaf) {
-      cancelAnimationFrame(this.scrollRaf);
-      this.scrollRaf = 0;
-    }
+    this.detachScrollHost();
   },
   methods: {
     ...mapMutations(['updateModal']),
     ...mapActions(['nextTrack', 'showToast', 'likeATrack']),
+    attachScrollHost() {
+      if (this.scrollListenersAttached) return;
+      this.scrollHost =
+        this.$el?.closest?.('.tab-scroller') ||
+        document.querySelector('#app > main');
+      if (this.scrollHost) {
+        this.scrollHost.addEventListener('scroll', this.onHostScroll, {
+          passive: true,
+        });
+      }
+      window.addEventListener('resize', this.onHostResize, { passive: true });
+      this.scrollListenersAttached = true;
+    },
+    detachScrollHost() {
+      if (this.scrollHost) {
+        this.scrollHost.removeEventListener('scroll', this.onHostScroll);
+      }
+      window.removeEventListener('resize', this.onHostResize);
+      this.scrollListenersAttached = false;
+      if (this.scrollRaf) {
+        cancelAnimationFrame(this.scrollRaf);
+        this.scrollRaf = 0;
+      }
+    },
+    syncVirtualWindow(immediate = false) {
+      if (!this.useVirtualScroll) return;
+      const run = () => {
+        this.measureRootOffset();
+        this.updateVirtualWindow(true);
+      };
+      if (immediate) run();
+      else this.$nextTick(run);
+    },
     measureRootOffset() {
       const root = this.$refs.listRoot;
       const host = this.scrollHost;
@@ -392,15 +423,20 @@ export default {
       this.hostClientHeight = host.clientHeight || window.innerHeight;
     },
     onHostResize() {
+      this.dragRowBounds = null;
+      if (this.dragState.active) this.updateDragDropTarget();
       if (!this.useVirtualScroll) return;
       this.measureRootOffset();
       this.updateVirtualWindow(true);
     },
     onHostScroll() {
-      if (!this.useVirtualScroll || this.scrollRaf) return;
+      this.dragRowBounds = null;
+      if (this.scrollRaf || (!this.useVirtualScroll && !this.dragState.active))
+        return;
       this.scrollRaf = requestAnimationFrame(() => {
         this.scrollRaf = 0;
-        this.updateVirtualWindow(false);
+        if (this.useVirtualScroll) this.updateVirtualWindow(false);
+        if (this.dragState.active) this.$nextTick(this.updateDragDropTarget);
       });
     },
     updateVirtualWindow(force = false) {
@@ -412,8 +448,8 @@ export default {
       const visibleTop = Math.max(0, host.scrollTop - this.rootOffsetTop);
       const visibleBottom =
         visibleTop + (this.hostClientHeight || host.clientHeight || 800);
-      const visibleStart = Math.floor(visibleTop / VIRTUAL_ROW_HEIGHT);
-      const visibleEnd = Math.ceil(visibleBottom / VIRTUAL_ROW_HEIGHT);
+      const visibleStart = Math.floor(visibleTop / this.virtualRowHeight);
+      const visibleEnd = Math.ceil(visibleBottom / this.virtualRowHeight);
 
       const needReslice =
         force ||
@@ -434,11 +470,11 @@ export default {
         adjTop + (this.hostClientHeight || host.clientHeight || 800);
       const start = Math.max(
         0,
-        Math.floor(adjTop / VIRTUAL_ROW_HEIGHT) - VIRTUAL_OVERSCAN
+        Math.floor(adjTop / this.virtualRowHeight) - VIRTUAL_OVERSCAN
       );
       const end = Math.min(
         total,
-        Math.ceil(adjBottom / VIRTUAL_ROW_HEIGHT) + VIRTUAL_OVERSCAN
+        Math.ceil(adjBottom / this.virtualRowHeight) + VIRTUAL_OVERSCAN
       );
       if (start !== this.virtualStart) this.virtualStart = start;
       if (end !== this.virtualEnd) this.virtualEnd = end;
@@ -545,44 +581,46 @@ export default {
         this.dragState.active = true;
         this.dragState.pending = false;
         document.body.style.userSelect = 'none';
+        this.dragRowBounds = this.measureDragRows();
         this.startDragAutoScroll();
       }
       this.dragState.ghostX = e.clientX + 14;
       this.dragState.ghostY = e.clientY - 18;
       this.dragPointerY = e.clientY;
-      this.updateDragDropTarget(e.clientY);
+      this.updateDragDropTarget();
     },
-    updateDragDropTarget(clientY) {
-      const root = this.$refs.listRoot;
-      if (!root) return;
-      const rows = root.querySelectorAll('.track-row-wrap[data-track-index]');
-      if (!rows.length) return;
-      let targetIdx = -1;
-      let targetPos = 'before';
-      for (const row of rows) {
+    measureDragRows() {
+      const rows = this.$refs.listRoot?.querySelectorAll(
+        '.track-row-wrap[data-track-index]'
+      );
+      return Array.from(rows || [], row => {
         const rect = row.getBoundingClientRect();
-        const idx = Number(row.getAttribute('data-track-index'));
-        if (clientY >= rect.top && clientY <= rect.bottom) {
-          targetIdx = idx;
-          targetPos = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-          break;
-        }
-      }
-      if (targetIdx === -1) {
-        const firstRect = rows[0].getBoundingClientRect();
-        const lastRow = rows[rows.length - 1];
-        const lastRect = lastRow.getBoundingClientRect();
-        if (clientY < firstRect.top) {
-          targetIdx = Number(rows[0].getAttribute('data-track-index'));
-          targetPos = 'before';
-        } else if (clientY > lastRect.bottom) {
-          targetIdx = Number(lastRow.getAttribute('data-track-index'));
-          targetPos = 'after';
-        }
-      }
-      if (targetIdx !== -1) {
-        this.dragState.overIndex = targetIdx;
-        this.dragState.overPos = targetPos;
+        return {
+          index: Number(row.dataset.trackIndex),
+          top: rect.top,
+          middle: rect.top + rect.height / 2,
+          bottom: rect.bottom,
+        };
+      });
+    },
+    updateDragDropTarget() {
+      if (!this.dragState.active || this.dragTargetFrame) return;
+      this.dragTargetFrame = requestAnimationFrame(() => {
+        this.dragTargetFrame = 0;
+        this.applyDragDropTarget(this.dragPointerY);
+      });
+    },
+    applyDragDropTarget(clientY) {
+      const rows =
+        this.dragRowBounds || (this.dragRowBounds = this.measureDragRows());
+      if (!rows.length) return;
+      const hit =
+        rows.find(row => clientY >= row.top && clientY <= row.bottom) ||
+        (clientY < rows[0].top ? rows[0] : null) ||
+        (clientY > rows[rows.length - 1].bottom ? rows[rows.length - 1] : null);
+      if (hit) {
+        this.dragState.overIndex = hit.index;
+        this.dragState.overPos = clientY < hit.middle ? 'before' : 'after';
       }
     },
     startDragAutoScroll() {
@@ -597,17 +635,23 @@ export default {
           const edge = 64;
           if (this.dragPointerY < rect.top + edge) {
             host.scrollTop -= 10;
-            this.updateDragDropTarget(this.dragPointerY);
           } else if (this.dragPointerY > rect.bottom - edge) {
             host.scrollTop += 10;
-            this.updateDragDropTarget(this.dragPointerY);
           }
         }
         this.dragAutoScrollRaf = requestAnimationFrame(step);
       };
       this.dragAutoScrollRaf = requestAnimationFrame(step);
     },
-    onPointerDragEnd() {
+    onPointerDragEnd(event) {
+      if (event.type === 'pointercancel') {
+        this.cleanupPointerDrag();
+        return;
+      }
+      if (this.dragState.active) {
+        this.dragRowBounds = null;
+        this.applyDragDropTarget(event.clientY);
+      }
       const wasActive = this.dragState.active;
       const from = this.dragState.fromIndex;
       const over = this.dragState.overIndex;
@@ -623,6 +667,9 @@ export default {
       }
     },
     cleanupPointerDrag() {
+      cancelAnimationFrame(this.dragTargetFrame);
+      this.dragTargetFrame = 0;
+      this.dragRowBounds = null;
       window.removeEventListener('pointermove', this.onPointerDragMove);
       window.removeEventListener('pointerup', this.onPointerDragEnd);
       window.removeEventListener('pointercancel', this.onPointerDragEnd);

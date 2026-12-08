@@ -19,6 +19,7 @@
       class="lyrics-background-stack"
     >
       <div
+        v-if="bgLayerA"
         class="lyrics-background"
         :class="{
           'dynamic-background': settings.lyricsBackground === 'dynamic',
@@ -396,11 +397,6 @@
                   v-for="(w, wi) in line.words"
                   :key="wi"
                   class="yrc-word"
-                  :class="{
-                    sung: currentProgress >= w.end,
-                    singing: currentProgress >= w.t && currentProgress < w.end,
-                  }"
-                  :style="wordFillStyle(w)"
                   >{{ w.txt }}</span
                 >
               </span>
@@ -625,7 +621,12 @@ import {
   likeComment,
   postComment,
 } from '@/api/comment';
-import { lyricParser, copyLyric, matchSecondaryLyrics } from '@/utils/lyrics';
+import {
+  createLyricProgress,
+  lyricParser,
+  copyLyric,
+  matchSecondaryLyrics,
+} from '@/utils/lyrics';
 import {
   fullscreenState,
   initFullscreenSync,
@@ -639,6 +640,7 @@ import Color from 'color';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
 import { mobileState } from '@/utils/mobile';
+import { isLocalTrackId } from '@/utils/Player';
 import locale from '@/locale';
 
 const USER_SCROLL_RESUME_MS = 4500;
@@ -653,7 +655,6 @@ export default {
   },
   data() {
     return {
-      lyricsInterval: null,
       lyric: [],
       tlyric: [],
       romalyric: [],
@@ -671,8 +672,8 @@ export default {
       bgLayerA: '',
       bgLayerB: '',
       activeBgLayer: 'a',
+      bgCleanupTimer: null,
       lastCoverColorUrl: '',
-      currentProgress: 0,
       date: this.formatTime(new Date()),
       rightClickLyric: null,
       // 右侧面板：歌词 / 评论
@@ -694,6 +695,9 @@ export default {
   },
   computed: {
     ...mapState(['player', 'settings', 'showLyrics']),
+    lyricProgressVisible() {
+      return this.showLyrics && this.rightPanel === 'lyrics';
+    },
     currentTrack() {
       return this.player.currentTrack;
     },
@@ -840,28 +844,54 @@ export default {
     },
   },
   watch: {
+    lyricProgressVisible(visible) {
+      this.lyricProgress?.refresh(visible ? 'auto' : undefined, {
+        forceScroll: visible,
+      });
+    },
+    lyricToShow() {
+      this.lyricProgress?.refresh('auto', { forceScroll: false });
+    },
+    'player.playing': 'refreshLyricProgress',
+    'player._lastExplicitSeekGrace'(until) {
+      if (until > 0) this.lyricProgress?.refresh('auto', { forceScroll: true });
+    },
     bgImageUrl: {
       immediate: true,
       handler(newUrl) {
-        if (!newUrl) return;
+        if (!newUrl) {
+          clearTimeout(this.bgCleanupTimer);
+          this.bgCleanupTimer = null;
+          this.bgLayerA = '';
+          this.bgLayerB = '';
+          this.activeBgLayer = 'a';
+          this.background = '';
+          this.lastCoverColorUrl = '';
+          return;
+        }
         const curActive =
           this.activeBgLayer === 'a' ? this.bgLayerA : this.bgLayerB;
         if (curActive === newUrl) return;
-        // 双层缓冲平滑 crossfade：先写入隐藏层，再切换激活层透明度
-        if (!this.bgLayerA && !this.bgLayerB) {
+        clearTimeout(this.bgCleanupTimer);
+        if (!curActive) {
           this.bgLayerA = newUrl;
           this.activeBgLayer = 'a';
-        } else if (this.activeBgLayer === 'a') {
-          this.bgLayerB = newUrl;
-          this.$nextTick(() => {
-            this.activeBgLayer = 'b';
-          });
-        } else {
-          this.bgLayerA = newUrl;
-          this.$nextTick(() => {
-            this.activeBgLayer = 'a';
-          });
+          return;
         }
+        const toA = this.activeBgLayer === 'b';
+        const incoming = toA ? 'bgLayerA' : 'bgLayerB';
+        const outgoing = toA ? 'bgLayerB' : 'bgLayerA';
+        this[incoming] = newUrl;
+        this.$nextTick(() => {
+          if (this[incoming] !== newUrl) return;
+          // 先提交新图层的初始透明度，再触发交叉淡化。
+          this.$el.querySelector('.lyrics-background')?.getBoundingClientRect();
+          this.activeBgLayer = toA ? 'a' : 'b';
+          this.bgCleanupTimer = setTimeout(() => {
+            this[outgoing] = '';
+            this.bgCleanupTimer = null;
+          }, 850);
+        });
       },
     },
     currentTrack(newVal, oldVal) {
@@ -881,13 +911,14 @@ export default {
     showLyrics(show) {
       this.clearUserScrollPause();
       if (show) {
+        if (isLocalTrackId(this.currentTrack?.id)) this.getLyric(true);
         if (this.isMobile) {
           this.mobileTab = 'cover';
           this.rightPanel = 'lyrics';
         }
         this.lockLayoutTransitionDuringOpen();
         this.initDate();
-        // 先轻量同步一次高亮行，把 Vibrant 取色与 33ms 轮询推迟到 260ms 展开动画完成后启动，
+        // 先轻量同步一次高亮行，把 Vibrant 取色推迟到 260ms 展开动画完成后启动，
         // 避免开歌词首帧主线程与 GPU 动画抢帧
         this.schedulePostOpenWork();
         if (
@@ -901,8 +932,6 @@ export default {
         this.clearLayoutTransitionTimer();
         this.clearOpenWorkTimer();
         this.layoutTransitionEnabled = false;
-        clearInterval(this.lyricsInterval);
-        this.lyricsInterval = null;
         clearInterval(this.timer);
         this.timer = null;
         // 隐藏歌词页时释放大评论列表与楼中楼 DOM / 头像位图，回显时按需重拉
@@ -923,7 +952,15 @@ export default {
       this.schedulePostOpenWork();
     }
   },
-  beforeUnmount: function () {
+  mounted() {
+    this.lyricProgress = createLyricProgress(this, 'line');
+    document.addEventListener('visibilitychange', this.refreshLyricProgress);
+    this.refreshLyricProgress();
+  },
+  beforeUnmount() {
+    document.removeEventListener('visibilitychange', this.refreshLyricProgress);
+    this.lyricProgress.dispose();
+    clearTimeout(this.bgCleanupTimer);
     this.clearUserScrollPause();
     this.clearLayoutTransitionTimer();
     this.clearOpenWorkTimer();
@@ -931,9 +968,6 @@ export default {
     if (this.timer) {
       clearInterval(this.timer);
     }
-  },
-  unmounted() {
-    clearInterval(this.lyricsInterval);
   },
   methods: {
     ...mapMutations(['toggleLyrics', 'updateModal']),
@@ -1084,8 +1118,7 @@ export default {
       this.isUserScrollingLyrics = false;
     },
     onUserLyricScroll() {
-      if (this.lyricLoading || this.noLyric || this.rightPanel !== 'lyrics')
-        return;
+      if (this.noLyric || this.rightPanel !== 'lyrics') return;
       this.isUserScrollingLyrics = true;
       if (this.userScrollTimer) {
         clearTimeout(this.userScrollTimer);
@@ -1111,14 +1144,6 @@ export default {
         this.syncHighlightAndScroll('auto');
       });
     },
-    computeCurrentLyricIndex(progress) {
-      return this.lyric.findIndex((l, index) => {
-        const nextLyric = this.lyric[index + 1];
-        return (
-          progress >= l.time && (nextLyric ? progress < nextLyric.time : true)
-        );
-      });
-    },
     scrollToCurrentLyric(behavior = 'auto') {
       const container = this.$refs.lyricsContainer;
       if (!container || !this.showLyrics || this.rightPanel !== 'lyrics')
@@ -1138,13 +1163,11 @@ export default {
         behavior,
       });
     },
-    syncHighlightAndScroll(behavior = 'auto') {
-      const progress = this.player.seek(null, false) ?? 0;
-      const nextIdx = this.computeCurrentLyricIndex(progress);
-      this.highlightLyricIndex = nextIdx;
-      this.$nextTick(() => {
-        this.scrollToCurrentLyric(behavior);
-      });
+    refreshLyricProgress() {
+      this.lyricProgress?.refresh();
+    },
+    syncHighlightAndScroll(behavior = 'auto', options) {
+      this.lyricProgress?.refresh(behavior, options);
     },
     resetComments() {
       this.commentRequest = null;
@@ -1327,13 +1350,9 @@ export default {
     },
     schedulePostOpenWork() {
       this.clearOpenWorkTimer();
-      // 立即更新高亮索引（纯数据无 DOM 布局回流），滚动与 Vibrant 取色等滑入完成后再执行
-      const progress = this.player.seek(null, false) ?? 0;
-      this.highlightLyricIndex = this.computeCurrentLyricIndex(progress);
       this.openWorkTimer = setTimeout(() => {
         this.openWorkTimer = null;
         if (!this.showLyrics) return;
-        this.setLyricsInterval();
         this.getCoverColor();
       }, 280);
     },
@@ -1399,7 +1418,7 @@ export default {
       this.lyricLoading = false;
       return true;
     },
-    getLyric() {
+    getLyric(reloadLocal = false) {
       const reqSeq = ++this.lyricRequestSeq;
       if (!this.currentTrack?.id) {
         this.lyric = [];
@@ -1412,7 +1431,7 @@ export default {
       if (!hydrated) {
         this.lyricLoading = true;
       }
-      return getLyric(this.currentTrack.id)
+      return getLyric(this.currentTrack.id, { reloadLocal })
         .then(data => {
           if (reqSeq !== this.lyricRequestSeq) return false;
           const hasLyrics = this.applyParsedLyricData(data);
@@ -1465,7 +1484,7 @@ export default {
         this.clearUserScrollPause();
         this.player.seek(value);
         this.$nextTick(() => {
-          this.syncHighlightAndScroll('smooth');
+          this.syncHighlightAndScroll('smooth', { forceScroll: true });
         });
       }
       if (startPlay === true) {
@@ -1486,54 +1505,6 @@ export default {
           copyLyric(this.rightClickLyric.contents.join(' '));
         }
       }
-    },
-    setLyricsInterval() {
-      clearInterval(this.lyricsInterval);
-      let lastNonYrcTick = 0;
-      const syncNow = force => {
-        const now = performance.now();
-        const curLine = this.lyric[this.highlightLyricIndex];
-        const hasYrc = Boolean(curLine?.words?.length);
-        const playing = this.player.playing === true;
-        // 仅在播放中且当前行具备逐字时间戳时维持 30fps，其余情况按 180ms 节流，避免全页无效重渲染
-        if (!force && (!playing || !hasYrc) && now - lastNonYrcTick < 180) {
-          return;
-        }
-        lastNonYrcTick = now;
-        const progress = this.player.seek(null, false) ?? 0;
-        let oldHighlightLyricIndex = this.highlightLyricIndex;
-        const nextIdx = this.computeCurrentLyricIndex(progress);
-        if (nextIdx !== oldHighlightLyricIndex || force) {
-          this.highlightLyricIndex = nextIdx;
-          if (force || !this.isUserScrollingLyrics) {
-            const scrollBehavior = force ? 'auto' : 'smooth';
-            requestAnimationFrame(() => {
-              this.scrollToCurrentLyric(scrollBehavior);
-            });
-          }
-        }
-        const nextLineHasYrc = Boolean(this.lyric[nextIdx]?.words?.length);
-        if (
-          nextLineHasYrc &&
-          Math.abs(progress - this.currentProgress) > 0.01
-        ) {
-          this.currentProgress = progress;
-        }
-      };
-      syncNow(true);
-      this.lyricsInterval = setInterval(() => syncNow(false), 33);
-    },
-    wordFillStyle(word) {
-      if (!word) return {};
-      const t = this.currentProgress;
-      let pct = 0;
-      if (t >= word.end) {
-        pct = 100;
-      } else if (t > word.t) {
-        const dur = Math.max(0.02, word.end - word.t);
-        pct = Math.max(0, Math.min(100, ((t - word.t) / dur) * 100));
-      }
-      return { '--wp': `${pct.toFixed(1)}%` };
     },
     seekFromComment(seconds) {
       const dur = this.player.currentTrackDuration || 0;

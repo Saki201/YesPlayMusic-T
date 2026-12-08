@@ -1,5 +1,8 @@
 <template>
-  <div class="mobile-home">
+  <div
+    class="mobile-home"
+    :class="{ 'animations-paused': pauseHomeAnimations }"
+  >
     <!-- 无边框柔底轻快捷入口 -->
     <section class="quiet-shortcuts">
       <button class="shortcut-item" @click="goLiked">
@@ -90,7 +93,7 @@
           aria-label="切换下一首私人 FM"
           @click="handleNextFM"
         >
-          <img :src="fmNextCover" loading="lazy" alt="" />
+          <img decoding="async" :src="fmNextCover" loading="lazy" alt="" />
         </div>
 
         <!-- 主黑胶圆盘（圆心恰好落在液态玻璃右缘：左半穿透玻璃折射柔化、右半清晰外露并随播放旋转） -->
@@ -99,7 +102,13 @@
           :class="{ spinning: isFmActivelyPlaying }"
           @click="handleFmToggle"
         >
-          <img v-if="fmCoverUrl" :src="fmCoverUrl" loading="eager" alt="" />
+          <img
+            v-if="fmCoverUrl"
+            decoding="async"
+            :src="fmCoverUrl"
+            loading="eager"
+            alt=""
+          />
           <div v-else class="vinyl-fallback">♪</div>
         </div>
 
@@ -197,7 +206,12 @@
             @click="playDailyTrack(track.id)"
           >
             <div class="daily-row-cover">
-              <img :src="trackCoverOf(track)" loading="lazy" alt="" />
+              <img
+                decoding="async"
+                :src="trackCoverOf(track)"
+                loading="lazy"
+                alt=""
+              />
               <div v-if="isPlayingTrack(track.id)" class="m-eq-cover-mask">
                 <span
                   class="m-eq-bars"
@@ -253,7 +267,7 @@
           @click="openPlaylist(item.id)"
         >
           <div class="card-cover">
-            <img :src="coverOf(item)" loading="lazy" alt="" />
+            <img decoding="async" :src="coverOf(item)" loading="lazy" alt="" />
           </div>
           <div class="card-title">{{ item.name }}</div>
           <div class="card-sub">
@@ -280,7 +294,7 @@
           @click="openAlbum(al.id)"
         >
           <div class="card-cover">
-            <img :src="coverOf(al)" loading="lazy" alt="" />
+            <img decoding="async" :src="coverOf(al)" loading="lazy" alt="" />
           </div>
           <div class="card-title">{{ al.name }}</div>
           <div class="card-sub">{{ al.artist?.name || '' }}</div>
@@ -304,7 +318,7 @@
           @click="openPlaylist(item.id)"
         >
           <div class="card-cover">
-            <img :src="coverOf(item)" loading="lazy" alt="" />
+            <img decoding="async" :src="coverOf(item)" loading="lazy" alt="" />
           </div>
           <div class="card-title">{{ item.name }}</div>
           <div v-if="item.updateFrequency" class="card-sub">
@@ -327,7 +341,7 @@
           @click="openArtist(ar.id)"
         >
           <div class="artist-avatar">
-            <img :src="coverOf(ar)" loading="lazy" alt="" />
+            <img decoding="async" :src="coverOf(ar)" loading="lazy" alt="" />
           </div>
           <div class="artist-name">{{ ar.name }}</div>
         </div>
@@ -352,7 +366,7 @@
           @click="openPlaylist(item.id)"
         >
           <div class="card-cover">
-            <img :src="coverOf(item)" loading="lazy" alt="" />
+            <img decoding="async" :src="coverOf(item)" loading="lazy" alt="" />
           </div>
           <div class="card-title">{{ item.name }}</div>
           <div class="card-sub">Apple Music 精选</div>
@@ -370,7 +384,7 @@ import { newAlbums } from '@/api/album';
 import { byAppleMusic } from '@/utils/staticData';
 import { getRecommendPlayList } from '@/utils/playList';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
-import { triggerHaptic } from '@/utils/mobile';
+import { mobileState, triggerHaptic } from '@/utils/mobile';
 import MobileMarquee from '@/components/mobile/MobileMarquee.vue';
 import {
   extractCoverPalette,
@@ -409,10 +423,26 @@ export default {
       fmPalette: getDefaultCoverPalette(),
       fmSwipeStartX: 0,
       lastLoadedAt: 0,
+      isDocumentHidden: document.hidden,
     };
   },
   computed: {
-    ...mapState(['settings', 'player', 'liked', 'localMusic', 'dailyTracks']),
+    ...mapState([
+      'settings',
+      'player',
+      'liked',
+      'localMusic',
+      'dailyTracks',
+      'showLyrics',
+    ]),
+    pauseHomeAnimations() {
+      return (
+        !mobileState.isMobile ||
+        !this.active ||
+        this.showLyrics ||
+        this.isDocumentHidden
+      );
+    },
     loggedIn() {
       return isAccountLoggedIn();
     },
@@ -514,9 +544,16 @@ export default {
     },
   },
   mounted() {
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     if (this.active) this.onActivate();
   },
+  beforeUnmount() {
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+  },
   methods: {
+    onVisibilityChange() {
+      this.isDocumentHidden = document.hidden;
+    },
     ...mapMutations(['updateDailyTracks']),
     onActivate() {
       if (
@@ -852,6 +889,13 @@ export default {
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+}
+
+html[data-mobile='true'] .mobile-home.animations-paused {
+  .fm-vinyl-disc.spinning,
+  .m-eq-bars i {
+    animation-play-state: paused;
   }
 }
 

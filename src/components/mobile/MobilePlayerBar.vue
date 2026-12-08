@@ -13,6 +13,7 @@
       <img
         v-if="coverSrc"
         :key="coverSrc"
+        decoding="async"
         :src="coverSrc"
         alt=""
         loading="eager"
@@ -89,7 +90,7 @@
     <div class="mini-progress-rail" aria-hidden="true">
       <div
         class="mini-progress-fill"
-        :style="{ width: `${progressPct}%` }"
+        :style="{ transform: `scaleX(${progressPct / 100})` }"
       ></div>
     </div>
 
@@ -421,8 +422,13 @@ export default {
     height: 100%;
     border-radius: 999px;
     background: var(--m-accent, var(--color-primary));
-    transition: width 0.28s linear;
+    transform-origin: left;
+    transition: transform 0.28s linear;
   }
+}
+
+html[data-mobile='true'] .mini-progress-fill {
+  width: 100%;
 }
 
 .swipe-hint-pill {

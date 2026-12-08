@@ -1,6 +1,19 @@
 import request from '@/utils/request';
 import { mapTrackPlayableStatus } from '@/utils/common';
 
+const playlistMutationRevs = new Map();
+
+export function getPlaylistMutationRev(pid) {
+  if (pid == null) return 0;
+  return playlistMutationRevs.get(String(pid)) || 0;
+}
+
+export function markPlaylistMutated(pid) {
+  if (pid == null) return;
+  const key = String(pid);
+  playlistMutationRevs.set(key, (playlistMutationRevs.get(key) || 0) + 1);
+}
+
 /**
  * 推荐歌单
  * 说明 : 调用此接口 , 可获取推荐歌单
@@ -171,6 +184,9 @@ export function updatePlaylistName({ id, name }) {
       name,
       timestamp: new Date().getTime(),
     },
+  }).then(res => {
+    if (!res?.code || res.code === 200) markPlaylistMutated(id);
+    return res;
   });
 }
 
@@ -187,6 +203,9 @@ export function updatePlaylistDesc({ id, desc }) {
       desc,
       timestamp: new Date().getTime(),
     },
+  }).then(res => {
+    if (!res?.code || res.code === 200) markPlaylistMutated(id);
+    return res;
   });
 }
 
@@ -203,6 +222,9 @@ export function updatePlaylistTrackOrder({ pid, ids }) {
       ids: JSON.stringify(ids),
       timestamp: new Date().getTime(),
     },
+  }).then(res => {
+    if (!res?.code || res.code === 200) markPlaylistMutated(pid);
+    return res;
   });
 }
 
@@ -241,6 +263,10 @@ export function addOrRemoveTrackFromPlaylist(params) {
     url: '/playlist/tracks',
     method: 'post',
     params,
+  }).then(res => {
+    const code = res?.body?.code ?? res?.code;
+    if (code === 200) markPlaylistMutated(params.pid);
+    return res;
   });
 }
 

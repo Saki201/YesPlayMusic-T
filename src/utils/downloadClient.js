@@ -75,16 +75,62 @@ export async function syncDownloadSessionCookie(cookie = null) {
 }
 
 const inFlightAndroidPublishes = new Set();
+const pendingAndroidConfirmations = new Map();
+const androidConfirmRetryDelays = [1000, 2000, 4000, 8000, 15000];
+
+async function sendAndroidPublishConfirmation(dedupKey, args, attempt = 0) {
+  const existing = pendingAndroidConfirmations.get(dedupKey);
+  if (existing?.timer) {
+    clearTimeout(existing.timer);
+    existing.timer = undefined;
+  }
+  try {
+    await invokeCmd('download_confirm_android_publish', args);
+    pendingAndroidConfirmations.delete(dedupKey);
+    return true;
+  } catch (err) {
+    if (attempt === 0) {
+      console.warn('[downloadClient] Android 发布确认回传失败，将重试', err);
+    }
+    const nextAttempt = attempt + 1;
+    const delay = androidConfirmRetryDelays[attempt];
+    const entry = { args, attempt: nextAttempt, timer: undefined };
+    pendingAndroidConfirmations.set(dedupKey, entry);
+    if (delay !== undefined) {
+      entry.timer = setTimeout(() => {
+        if (pendingAndroidConfirmations.get(dedupKey) !== entry) return;
+        entry.timer = undefined;
+        sendAndroidPublishConfirmation(dedupKey, args, nextAttempt);
+      }, delay);
+    }
+    return false;
+  }
+}
+
+function flushPendingAndroidConfirmations() {
+  for (const [dedupKey, entry] of pendingAndroidConfirmations.entries()) {
+    if (entry.timer) {
+      clearTimeout(entry.timer);
+      entry.timer = undefined;
+    }
+    sendAndroidPublishConfirmation(dedupKey, entry.args, 0);
+  }
+}
 
 async function executeAndroidPublish(payload) {
   if (!payload?.taskId || !payload?.publishToken || !isAndroidEnv()) return;
   const runGen = Number(payload.runGen || 0);
   const publishToken = String(payload.publishToken || '');
   const dedupKey = `${payload.taskId}:${runGen}:${publishToken}`;
+  const pendingConfirm = pendingAndroidConfirmations.get(dedupKey);
+  if (pendingConfirm) {
+    await sendAndroidPublishConfirmation(dedupKey, pendingConfirm.args, 0);
+    return;
+  }
   if (inFlightAndroidPublishes.has(dedupKey)) return;
   const bridge = window.__YPM_ANDROID__;
   if (typeof bridge?.publishAudioToMediaStore !== 'function') {
-    await invokeCmd('download_confirm_android_publish', {
+    await sendAndroidPublishConfirmation(dedupKey, {
       taskId: payload.taskId,
       runGen,
       publishToken,
@@ -92,7 +138,7 @@ async function executeAndroidPublish(payload) {
       uri: null,
       displayPath: null,
       error: 'Android 媒体库桥接未就绪',
-    }).catch(() => {});
+    });
     return;
   }
   inFlightAndroidPublishes.add(dedupKey);
@@ -106,7 +152,7 @@ async function executeAndroidPublish(payload) {
     );
     const parsed = JSON.parse(raw || '{}');
     if (parsed?.ok && parsed.uri) {
-      await invokeCmd('download_confirm_android_publish', {
+      await sendAndroidPublishConfirmation(dedupKey, {
         taskId: payload.taskId,
         runGen,
         publishToken,
@@ -114,9 +160,9 @@ async function executeAndroidPublish(payload) {
         uri: String(parsed.uri),
         displayPath: parsed.displayPath || null,
         error: null,
-      }).catch(() => {});
+      });
     } else {
-      await invokeCmd('download_confirm_android_publish', {
+      await sendAndroidPublishConfirmation(dedupKey, {
         taskId: payload.taskId,
         runGen,
         publishToken,
@@ -124,11 +170,11 @@ async function executeAndroidPublish(payload) {
         uri: null,
         displayPath: null,
         error: String(parsed?.error || '发布到系统音乐库失败'),
-      }).catch(() => {});
+      });
     }
   } catch (err) {
     console.warn('[downloadClient] Android MediaStore 发布失败', err);
-    await invokeCmd('download_confirm_android_publish', {
+    await sendAndroidPublishConfirmation(dedupKey, {
       taskId: payload.taskId,
       runGen,
       publishToken,
@@ -136,49 +182,101 @@ async function executeAndroidPublish(payload) {
       uri: null,
       displayPath: null,
       error: String(err?.message || err || '发布到系统音乐库异常'),
-    }).catch(() => {});
+    });
   } finally {
     inFlightAndroidPublishes.delete(dedupKey);
   }
 }
 
-let listenersRegistered = false;
+const registeredListeners = new Map();
+const pendingListenerRegistrations = new Map();
+const pendingRetryTimers = new Map();
+const listenerRetryCounts = new Map();
+const listenerRetryDelays = [1000, 2000, 4000, 8000, 15000];
+let lastStateRev = -1;
+let lastProgressRev = -1;
+let taskIndex = new Map();
+let pendingProgress;
+let progressRefreshTimer;
 
-export async function initLxAndDownloadBridge() {
-  if (!isTauri()) return;
-  if (!listenersRegistered) {
-    listenersRegistered = true;
-    const listen = window.__TAURI__?.event?.listen;
-    if (typeof listen === 'function') {
-      listen('download-state', event => {
-        if (event?.payload) {
-          store.commit('updateDownloadState', event.payload);
-        }
-      }).catch(() => {});
+function scheduleProgressRefresh() {
+  if (progressRefreshTimer !== undefined) return;
+  progressRefreshTimer = setTimeout(() => {
+    progressRefreshTimer = undefined;
+    refreshDownloadState().catch(() => {});
+  }, 400);
+}
 
-      listen('lx-source-status', event => {
-        if (event?.payload) {
-          store.commit('updateLxRuntimeStatus', event.payload);
-        }
-      }).catch(() => {});
-
-      // Android 10+ MediaStore IS_PENDING 事务发布闭环（成功/失败均回传后端落盘）
-      listen('download-android-publish', event => {
-        if (event?.payload) {
-          executeAndroidPublish(event.payload);
-        }
-      }).catch(() => {});
-    }
+function applyDownloadSnapshot(state) {
+  if (!Number.isFinite(state?.rev) || state.rev < lastStateRev) return;
+  const progressRev = Number.isFinite(state.progressRev)
+    ? state.progressRev
+    : -1;
+  if (state.rev === lastStateRev && progressRev <= lastProgressRev) return;
+  lastStateRev = state.rev;
+  lastProgressRev = progressRev;
+  clearTimeout(progressRefreshTimer);
+  progressRefreshTimer = undefined;
+  store.commit('updateDownloadState', state);
+  taskIndex = new Map(
+    store.state.downloadState.tasks.map(task => [task.id, task])
+  );
+  const pending = pendingProgress;
+  if (pending?.baseStateRev > lastStateRev) {
+    scheduleProgressRefresh();
+  } else {
+    pendingProgress = undefined;
+    if (pending?.baseStateRev === lastStateRev) applyDownloadProgress(pending);
   }
+}
 
-  await syncDownloadSessionCookie();
-  const [, dlState] = await Promise.all([
-    refreshLxState(),
-    refreshDownloadState(),
-  ]);
+function applyDownloadProgress(delta) {
+  if (
+    !Number.isFinite(delta?.rev) ||
+    !Number.isFinite(delta.baseStateRev) ||
+    delta.baseStateRev < lastStateRev
+  ) {
+    return;
+  }
+  if (delta.baseStateRev > lastStateRev) {
+    // 结构快照尚未到达，保留最新一帧并限频补拉。
+    if (
+      !pendingProgress ||
+      delta.baseStateRev > pendingProgress.baseStateRev ||
+      (delta.baseStateRev === pendingProgress.baseStateRev &&
+        delta.rev > pendingProgress.rev)
+    ) {
+      pendingProgress = delta;
+    }
+    scheduleProgressRefresh();
+    return;
+  }
+  if (delta.rev <= lastProgressRev) return;
+  lastProgressRev = delta.rev;
+  store.commit('patchDownloadProgress', {
+    summary: delta.summary,
+    patches: (delta.updates || [])
+      .filter(update => taskIndex.has(update.id))
+      .map(update => [taskIndex.get(update.id), update]),
+  });
+}
 
-  // Android 启动恢复：自动续发上次退出前尚未完成 MediaStore 提交的 pending 任务（携带幂等令牌）
-  if (isAndroidEnv() && Array.isArray(dlState?.tasks)) {
+const downloadListeners = {
+  'download-state': event => applyDownloadSnapshot(event.payload),
+  'download-progress': event => applyDownloadProgress(event.payload),
+  'lx-source-status': event => {
+    if (event?.payload) store.commit('updateLxRuntimeStatus', event.payload);
+  },
+  'download-android-publish': event => executeAndroidPublish(event?.payload),
+};
+
+async function replayAndroidPublishes() {
+  try {
+    await invokeCmd('download_replay_android_publishes');
+  } catch (_) {
+    // 兼容尚未提供重放命令的后端，复用待发布任务的幂等令牌。
+    const dlState = await refreshDownloadState();
+    if (!Array.isArray(dlState?.tasks)) return;
     for (const t of dlState.tasks) {
       if (
         t.status === 'publishing' &&
@@ -201,6 +299,89 @@ export async function initLxAndDownloadBridge() {
       }
     }
   }
+}
+
+function registerDownloadListener(name) {
+  if (registeredListeners.has(name)) return;
+  const pending = pendingListenerRegistrations.get(name);
+  if (pending) return pending;
+
+  const registration = Promise.resolve()
+    .then(() => window.__TAURI__.event.listen(name, downloadListeners[name]))
+    .then(unlisten => {
+      registeredListeners.set(name, unlisten);
+      const recovered = listenerRetryCounts.has(name);
+      listenerRetryCounts.delete(name);
+      if (
+        recovered &&
+        (name === 'download-state' || name === 'download-progress')
+      ) {
+        refreshDownloadState().catch(() => {});
+      }
+      if (recovered && name === 'lx-source-status') {
+        refreshLxState().catch(() => {});
+      }
+      if (name === 'download-android-publish' && isAndroidEnv()) {
+        flushPendingAndroidConfirmations();
+        replayAndroidPublishes().catch(() => {});
+      }
+    })
+    .catch(error => {
+      const attempt = listenerRetryCounts.get(name) || 0;
+      if (attempt === 0) {
+        console.warn(`[downloadClient] 事件监听注册失败 (${name})`, error);
+      }
+      listenerRetryCounts.set(name, attempt + 1);
+      const delay = listenerRetryDelays[attempt];
+      if (delay === undefined) return;
+      pendingRetryTimers.set(
+        name,
+        setTimeout(() => {
+          pendingRetryTimers.delete(name);
+          registerDownloadListener(name);
+        }, delay)
+      );
+    })
+    .finally(() => pendingListenerRegistrations.delete(name));
+  pendingListenerRegistrations.set(name, registration);
+  return registration;
+}
+
+let lastFocusAndroidReplayAt = 0;
+
+function recoverDownloadListeners() {
+  const ready = Promise.all(
+    Object.keys(downloadListeners).map(name => {
+      if (pendingRetryTimers.has(name)) {
+        clearTimeout(pendingRetryTimers.get(name));
+        pendingRetryTimers.delete(name);
+      }
+      if (listenerRetryCounts.get(name) > listenerRetryDelays.length) {
+        listenerRetryCounts.set(name, 0);
+      }
+      return registerDownloadListener(name);
+    })
+  );
+  if (isAndroidEnv()) {
+    flushPendingAndroidConfirmations();
+    const now = Date.now();
+    if (
+      registeredListeners.has('download-android-publish') &&
+      now - lastFocusAndroidReplayAt >= 1500
+    ) {
+      lastFocusAndroidReplayAt = now;
+      replayAndroidPublishes().catch(() => {});
+    }
+  }
+  return ready;
+}
+
+export async function initLxAndDownloadBridge() {
+  if (!isTauri()) return;
+  window.addEventListener('focus', recoverDownloadListeners);
+  await recoverDownloadListeners();
+  await syncDownloadSessionCookie();
+  await Promise.all([refreshLxState(), refreshDownloadState()]);
 }
 
 // =========================================================================
@@ -285,13 +466,13 @@ export async function lxResolveMusicUrl(
 
 export async function refreshDownloadState() {
   const res = await invokeCmd('download_get_state');
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
 export async function updateDownloadConfig(config) {
   const res = await invokeCmd('download_update_config', { config });
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
@@ -321,7 +502,7 @@ export async function enqueueDownloadBatch({
     },
   });
   if (res?.state) {
-    store.commit('updateDownloadState', res.state);
+    applyDownloadSnapshot(res.state);
   }
   return res;
 }
@@ -423,7 +604,7 @@ export function openBatchDownloadModal(tracks, listName = '', options = {}) {
 
 export async function downloadPauseTask(taskId) {
   const res = await invokeCmd('download_pause_task', { taskId });
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
@@ -431,43 +612,43 @@ export async function downloadResumeTask(taskId) {
   const res = await invokeCmd('download_resume_task', {
     taskId,
   });
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
 export async function downloadCancelTask(taskId) {
   const res = await invokeCmd('download_cancel_task', { taskId });
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
 export async function downloadRemoveTask(taskId) {
   const res = await invokeCmd('download_remove_task', { taskId });
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
 export async function downloadPauseAll() {
   const res = await invokeCmd('download_pause_all');
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
 export async function downloadResumeAll() {
   const res = await invokeCmd('download_resume_all');
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
 export async function downloadRetryFailed() {
   const res = await invokeCmd('download_retry_failed');
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 
 export async function downloadClearCompleted() {
   const res = await invokeCmd('download_clear_completed');
-  if (res) store.commit('updateDownloadState', res);
+  if (res) applyDownloadSnapshot(res);
   return res;
 }
 

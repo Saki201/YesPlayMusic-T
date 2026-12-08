@@ -95,6 +95,11 @@ export default {
   beforeUnmount() {
     this.exitSelectionMode();
   },
+  activated() {
+    this.$nextTick(() => {
+      this.$root?.$refs?.scrollbar?.restorePosition();
+    });
+  },
   deactivated() {
     this.exitSelectionMode();
   },
@@ -107,7 +112,7 @@ export default {
     } else {
       this.show = true;
     }
-    this.$root?.$refs?.main?.scrollTo(0, 0);
+    this.$root?.getActiveScroller?.()?.scrollTo(0, 0);
   },
   methods: {
     ...mapMutations(['updateDailyTracks']),

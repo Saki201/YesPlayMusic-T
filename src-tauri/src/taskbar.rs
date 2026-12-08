@@ -42,10 +42,7 @@ mod win {
         BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, MONITORINFO,
         MONITOR_DEFAULTTONEAREST,
     };
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
-        COINIT_APARTMENTTHREADED,
-    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
     use windows::Win32::UI::Controls::MARGINS;
     use windows::Win32::UI::Shell::{
         DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, TaskbarList,
@@ -61,22 +58,6 @@ mod win {
         WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_STYLECHANGING,
         WS_SYSMENU,
     };
-
-    /// RAII 守卫：CoInitializeEx 返回 S_OK / S_FALSE 时均需配对 CoUninitialize，
-    /// 且先于 COM 接口声明以保证接口先 Release 再反初始化。
-    struct ComGuard(bool);
-    impl ComGuard {
-        unsafe fn init_sta() -> Self {
-            Self(CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok())
-        }
-    }
-    impl Drop for ComGuard {
-        fn drop(&mut self) {
-            if self.0 {
-                unsafe { CoUninitialize() };
-            }
-        }
-    }
 
     const ID_PREV: u32 = 9001;
     const ID_PLAY: u32 = 9002;
@@ -105,6 +86,7 @@ mod win {
         /// 当前任务栏按钮生命周期内是否已挂上按钮（TaskbarButtonCreated 时复位重挂）
         added: bool,
         playing: bool,
+        last_track_id: Value,
         last_title: String,
         /// 当前生效的封面 URL（去重 + 异步下载竞态判定）
         cover_url: String,
@@ -120,6 +102,7 @@ mod win {
     static STATE: Mutex<State> = Mutex::new(State {
         added: false,
         playing: false,
+        last_track_id: Value::Null,
         last_title: String::new(),
         cover_url: String::new(),
         enable_progress: true,
@@ -139,7 +122,6 @@ mod win {
             let mut slot = cell.borrow_mut();
             if slot.is_none() {
                 unsafe {
-                    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
                     if let Ok(tb) =
                         CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER)
                     {
@@ -149,8 +131,10 @@ mod win {
                     }
                 }
             }
-            if let Some(tb) = slot.as_ref() {
-                f(tb);
+            let taskbar = slot.clone();
+            drop(slot);
+            if let Some(taskbar) = taskbar {
+                f(&taskbar);
             }
         });
     }
@@ -247,11 +231,9 @@ mod win {
             }
             _ => return,
         };
-        let app2 = app.clone();
-        let js = js.to_string();
-        let _ = app2.clone().run_on_main_thread(move || {
-            if let Some(win) = app2.get_webview_window("main") {
-                let _ = win.eval(&js);
+        crate::dispatch_after_resume(app, move |app| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.eval(js);
             }
         });
     }
@@ -271,15 +253,15 @@ mod win {
         eprintln!("[taskbar] show_and_open_player ({reason})");
         let app2 = app.clone();
         let _ = app2.clone().run_on_main_thread(move || {
-            if let Some(win) = app2.get_webview_window("main") {
-                let _ = win.show();
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-                let _ = win.emit("openLyrics", serde_json::json!([]));
-                let _ = win.eval(
-                    r#"try{var s=window.__YPM_STORE__;if(s)s.commit('setShowLyrics',true)}catch(e){console.error('[taskbar] openLyrics',e)}"#,
-                );
-            }
+            crate::show_main_window(&app2);
+            crate::dispatch_after_resume(&app2, |app| {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.emit("openLyrics", serde_json::json!([]));
+                    let _ = win.eval(
+                        r#"try{var s=window.__YPM_STORE__;if(s)s.commit('setShowLyrics',true)}catch(e){console.error('[taskbar] openLyrics',e)}"#,
+                    );
+                }
+            });
         });
     }
 
@@ -356,8 +338,8 @@ mod win {
         }
 
         let app2 = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(3));
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             if !STATE.lock().unwrap().added {
                 eprintln!("[taskbar] 未收到 TaskbarButtonCreated，兜底补挂按钮");
                 let app3 = app2.clone();
@@ -573,7 +555,14 @@ mod win {
     }
 
     fn refresh_progress_bar(app: &AppHandle) {
-        let Some(hwnd) = main_hwnd(app) else { return };
+        let Some(win) = app.get_webview_window("main") else {
+            return;
+        };
+        if !win.is_visible().unwrap_or(false) {
+            return;
+        }
+        let Ok(hwnd) = win.hwnd() else { return };
+        let hwnd = HWND(hwnd.0);
         let (enabled, has_track, playing, progress_ms, duration_ms, need_state) = {
             let mut st = STATE.lock().unwrap();
             let desired: u8 = if !st.enable_progress || !st.has_track || st.duration_ms == 0 {
@@ -622,20 +611,7 @@ mod win {
         } else {
             (icons.play, "播放")
         };
-        unsafe {
-            let _com = ComGuard::init_sta();
-            let taskbar: ITaskbarList3 =
-                match CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        eprintln!("[taskbar] CoCreateInstance: {e}");
-                        return;
-                    }
-                };
-            if let Err(e) = taskbar.HrInit() {
-                eprintln!("[taskbar] HrInit: {e}");
-                return;
-            }
+        with_taskbar_list(|taskbar| unsafe {
             let buttons = [
                 make_button(ID_PREV, as_hicon(icons.prev), "上一首"),
                 make_button(ID_PLAY, as_hicon(play_icon), play_tip),
@@ -648,7 +624,7 @@ mod win {
                 }
                 Err(e) => eprintln!("[taskbar] ThumbBarAddButtons: {e}"),
             }
-        }
+        });
     }
 
     unsafe extern "system" fn subclass_proc(
@@ -716,7 +692,7 @@ mod win {
                         } else {
                             let _ = win.maximize();
                         }
-                        let _ = win.emit("isMaximized", serde_json::json!([!maximized]));
+                        crate::emit_maximized(&win, !maximized);
                     }
                     return LRESULT(0);
                 }
@@ -784,42 +760,26 @@ mod win {
             (icons.play, "播放")
         };
         let btn = make_button(ID_PLAY, as_hicon(icon), tip);
-        unsafe {
-            let _com = ComGuard::init_sta();
-            if let Ok(taskbar) =
-                CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER)
-            {
-                if taskbar.HrInit().is_ok() {
-                    let _ = taskbar.ThumbBarUpdateButtons(hwnd, &[btn]);
-                }
-            }
-        }
+        with_taskbar_list(|taskbar| unsafe {
+            let _ = taskbar.ThumbBarUpdateButtons(hwnd, &[btn]);
+        });
     }
 
-    pub fn update_track(app: &AppHandle, state: &Value) {
+    pub fn refresh_visible_progress(app: &AppHandle) {
+        refresh_progress_bar(app);
+    }
+
+    pub fn update_track(app: &AppHandle, state: &Value, metadata_changed: bool) {
         let playing = state
             .get("playing")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let track = state.get("currentTrack").cloned().unwrap_or(Value::Null);
-
-        let artists = track
-            .get("ar")
-            .or_else(|| track.get("artists"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|a| a.get("name").and_then(Value::as_str))
-                    .collect::<Vec<_>>()
-                    .join(" / ")
-            })
-            .unwrap_or_default();
-        let title = match track.get("name").and_then(Value::as_str) {
-            None | Some("") => "YesPlayMusic-T".to_string(),
-            Some(name) if artists.is_empty() => format!("{name} - YesPlayMusic-T"),
-            Some(name) => format!("{name} - {artists} - YesPlayMusic-T"),
-        };
-        let cover = cover_url_from(&track).unwrap_or_default();
+        let track = state.get("currentTrack").unwrap_or(&Value::Null);
+        let track_id = track.get("id").unwrap_or(&Value::Null);
+        let name = track
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty());
         let progress_sec = state
             .get("progress")
             .and_then(Value::as_f64)
@@ -827,41 +787,67 @@ mod win {
             .max(0.0);
         let progress_ms = (progress_sec * 1000.0) as u64;
         let duration_ms = track.get("dt").and_then(Value::as_u64).unwrap_or(0);
-        let has_track = track
-            .get("name")
-            .and_then(Value::as_str)
-            .map(|s| !s.is_empty())
-            .unwrap_or(false);
+        let has_track = name.is_some();
 
         let (playing_changed, title_changed, cover_changed, progress_changed) = {
             let mut st = STATE.lock().unwrap();
-            let pc = st.playing != playing;
-            st.playing = playing;
-            let tc = st.last_title != title;
-            if tc {
-                st.last_title = title.clone();
+            let playing_changed = st.playing != playing;
+            let mut title_changed = None;
+            let mut cover_changed = false;
+            if metadata_changed || &st.last_track_id != track_id || st.last_title.is_empty() {
+                st.last_track_id = track_id.clone();
+                let artists = track
+                    .get("ar")
+                    .or_else(|| track.get("artists"))
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|artist| artist.get("name").and_then(Value::as_str))
+                            .collect::<Vec<_>>()
+                            .join(" / ")
+                    })
+                    .unwrap_or_default();
+                let title = match name {
+                    None => "YesPlayMusic-T".to_string(),
+                    Some(name) if artists.is_empty() => format!("{name} - YesPlayMusic-T"),
+                    Some(name) => format!("{name} - {artists} - YesPlayMusic-T"),
+                };
+                if st.last_title != title {
+                    st.last_title = title.clone();
+                    title_changed = Some(title);
+                }
+                let cover = cover_url_from(track).unwrap_or_default();
+                if st.cover_url != cover {
+                    cover_changed = true;
+                    *COVER.lock().unwrap() = cover.is_empty().then(placeholder_cover);
+                    st.cover_url = cover;
+                }
             }
-            let cc = st.cover_url != cover;
-            if cc {
-                st.cover_url = cover.clone();
-            }
+
             let step = if duration_ms > 0 {
                 progress_ms.min(duration_ms).saturating_mul(200) / duration_ms
             } else {
                 u64::MAX
             };
-            let prc = st.enable_progress
-                && (pc
+            let progress_changed = st.enable_progress
+                && (playing_changed
                     || st.has_track != has_track
                     || st.duration_ms != duration_ms
                     || st.last_progress_step != step);
+            st.playing = playing;
             st.has_track = has_track;
             st.duration_ms = duration_ms;
             st.progress_ms = progress_ms;
-            if prc {
+            if progress_changed {
                 st.last_progress_step = step;
             }
-            (pc, tc, cc, prc)
+            (
+                playing_changed,
+                title_changed,
+                cover_changed,
+                progress_changed,
+            )
         };
 
         if playing_changed {
@@ -872,24 +858,13 @@ mod win {
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || refresh_progress_bar(&app2));
         }
-        if title_changed {
+        if let Some(title) = title_changed {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_title(&title);
             }
         }
         if cover_changed {
-            if cover.is_empty() {
-                let need_placeholder = COVER.lock().unwrap().is_none();
-                if need_placeholder {
-                    *COVER.lock().unwrap() = Some(placeholder_cover());
-                }
-                let app2 = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    if let Some(hwnd) = main_hwnd(&app2) {
-                        unsafe { set_iconic_mode(hwnd, true) };
-                    }
-                });
-            }
+            invalidate_cover(app);
         }
     }
 
@@ -901,19 +876,23 @@ mod win {
         )
     }
 
-    fn cover_url_from(track: &Value) -> Option<String> {
-        let album = track
-            .get("al")
-            .filter(|v| !v.is_null())
-            .or_else(|| track.get("album"))?;
-        let pic = album.get("picUrl").and_then(Value::as_str)?;
-        if pic.is_empty() {
-            return None;
-        }
+    pub(super) fn cover_url_from(track: &Value) -> Option<String> {
+        let pic = ["al", "album"]
+            .into_iter()
+            .filter_map(|key| track.get(key)?.get("picUrl")?.as_str())
+            .find(|pic| !pic.is_empty())
+            .or_else(|| {
+                track.get("al")?.get("pic_str")?.as_str().filter(|pic| {
+                    pic.starts_with("http://") || pic.starts_with("https://") || pic.starts_with('/')
+                })
+            })?;
         Some(normalize_cover_url(pic))
     }
 
-    fn normalize_cover_url(pic: &str) -> String {
+    pub(super) fn normalize_cover_url(pic: &str) -> String {
+        if pic.starts_with('/') {
+            return pic.to_string();
+        }
         let base = pic.split('?').next().unwrap_or(pic);
         let base = base
             .strip_prefix("http://")
@@ -923,16 +902,16 @@ mod win {
     }
 
     /// 前端推送的封面位图
-    pub fn set_cover_bytes(app: &AppHandle, url: &str, bytes: &[u8]) {
+    pub fn set_cover_bytes(app: &AppHandle, url: &str, bytes: &[u8]) -> bool {
         let url = normalize_cover_url(url);
         if STATE.lock().unwrap().cover_url != url {
-            return;
+            return false;
         }
         let img = match image::load_from_memory(bytes) {
             Ok(i) => i,
             Err(e) => {
                 eprintln!("[taskbar] 封面解码失败: {e}");
-                return;
+                return false;
             }
         };
         let rgba = img.to_rgba8();
@@ -948,7 +927,18 @@ mod win {
         };
         let (w, h) = rgba.dimensions();
         eprintln!("[taskbar] 封面就绪 {w}x{h} (from frontend)");
-        *COVER.lock().unwrap() = Some(rgba);
+        {
+            let state = STATE.lock().unwrap();
+            if state.cover_url != url {
+                return false;
+            }
+            *COVER.lock().unwrap() = Some(rgba);
+        }
+        invalidate_cover(app);
+        true
+    }
+
+    fn invalidate_cover(app: &AppHandle) {
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || {
             if let Some(hwnd) = main_hwnd(&app2) {
@@ -993,12 +983,14 @@ mod win {
     }
 
     fn send_cover_thumbnail(hwnd: HWND, maxw: u32, maxh: u32) -> bool {
-        let guard = COVER.lock().unwrap();
-        let Some(img) = guard.as_ref() else {
-            return false;
+        let fitted = {
+            let cover = COVER.lock().unwrap();
+            // DWM 请求新缩略图时，即使新封面尚未到达也提交一张占位图。
+            match cover.as_ref() {
+                Some(img) => fit_cover(img, maxw, maxh),
+                None => fit_cover(&placeholder_cover(), maxw, maxh),
+            }
         };
-        let fitted = fit_cover(img, maxw, maxh);
-        drop(guard);
         unsafe {
             let Some(hbmp) = rgba_to_hbitmap(&fitted) else {
                 return false;
@@ -1083,11 +1075,16 @@ pub fn init(app: &AppHandle) {
     let _ = app;
 }
 
-pub fn update_track(app: &AppHandle, state: &Value) {
+pub fn update_track(app: &AppHandle, state: &Value, metadata_changed: bool) {
     #[cfg(windows)]
-    win::update_track(app, state);
+    win::update_track(app, state, metadata_changed);
     #[cfg(not(windows))]
-    let _ = (app, state);
+    let _ = (app, state, metadata_changed);
+}
+
+#[cfg(windows)]
+pub fn refresh_visible_progress(app: &AppHandle) {
+    win::refresh_visible_progress(app);
 }
 
 pub fn apply_backdrop(app: &AppHandle, mode: &str, dark: bool) {
@@ -1120,28 +1117,66 @@ pub fn set_fullscreen_frame(win: &tauri::WebviewWindow, fullscreen: bool) {
 
 /// 前端推送封面像素（base64 解码后的原始图片字节）
 #[tauri::command]
-pub fn set_taskbar_cover(app: AppHandle, url: String, data_base64: String) {
+pub async fn set_taskbar_cover(app: AppHandle, url: String, data_base64: String) -> bool {
     #[cfg(windows)]
     {
-        use base64::Engine as _;
-        let raw = data_base64
-            .split(',')
-            .last()
-            .unwrap_or(data_base64.as_str());
-        match base64::engine::general_purpose::STANDARD.decode(raw) {
-            Ok(bytes) => win::set_cover_bytes(&app, &url, &bytes),
-            Err(e) => eprintln!("[taskbar] base64 decode: {e}"),
-        }
+        tokio::task::spawn_blocking(move || {
+            use base64::Engine as _;
+            let raw = data_base64.rsplit(',').next().unwrap_or_default();
+            match base64::engine::general_purpose::STANDARD.decode(raw) {
+                Ok(bytes) => win::set_cover_bytes(&app, &url, &bytes),
+                Err(e) => {
+                    eprintln!("[taskbar] 封面 Base64 解码失败: {e}");
+                    false
+                }
+            }
+        })
+        .await
+        .unwrap_or(false)
     }
     #[cfg(not(windows))]
     {
         let _ = (app, url, data_base64);
+        true
     }
 }
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::win::test_transparent_live_preview_hbitmap;
+    use super::win::{cover_url_from, normalize_cover_url, test_transparent_live_preview_hbitmap};
+    use serde_json::json;
+
+    #[test]
+    fn cover_keys_use_pic_url_priority_and_accept_url_pic_str() {
+        let primary = "/local/cover?id=primary";
+        let alternate = "https://example.test/album.jpg";
+        let fallback = "http://example.test/fallback.jpg?old=1";
+        assert_eq!(
+            cover_url_from(&json!({"al": {"picUrl": primary, "pic_str": fallback}, "album": {"picUrl": alternate}})),
+            Some(primary.to_string())
+        );
+        assert_eq!(
+            cover_url_from(&json!({"al": {"picUrl": "", "pic_str": fallback}, "album": {"picUrl": alternate}})),
+            Some(normalize_cover_url(alternate))
+        );
+        for url in [fallback, "https://example.test/fallback.jpg", primary] {
+            assert_eq!(
+                cover_url_from(&json!({"al": {"pic_str": url}})),
+                Some(normalize_cover_url(url))
+            );
+        }
+        assert_eq!(cover_url_from(&json!({"al": {"pic_str": "12345"}})), None);
+        assert_eq!(cover_url_from(&json!({"al": {"pic_str": 12345}})), None);
+    }
+
+    #[test]
+    fn local_cover_keys_preserve_track_id_query() {
+        let first = "/local/cover?id=first%2Ftrack";
+        let second = "/local/cover?id=second";
+        assert_eq!(normalize_cover_url(first), first);
+        assert_eq!(normalize_cover_url(second), second);
+        assert_ne!(normalize_cover_url(first), normalize_cover_url(second));
+    }
 
     #[test]
     fn transparent_live_preview_bitmap_is_1x1_zero_alpha() {

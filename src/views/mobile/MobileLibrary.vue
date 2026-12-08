@@ -5,6 +5,7 @@
       <div class="liked-art">
         <img
           v-if="likedCover"
+          decoding="async"
           :src="likedCover"
           class="liked-img"
           loading="lazy"
@@ -66,7 +67,13 @@
           class="list-row"
           @click="openPlaylist(pl.id)"
         >
-          <img :src="coverOf(pl)" class="row-cover" loading="lazy" alt="" />
+          <img
+            decoding="async"
+            :src="coverOf(pl)"
+            class="row-cover"
+            loading="lazy"
+            alt=""
+          />
           <div class="row-meta">
             <div class="row-title">{{ pl.name }}</div>
             <div class="row-sub">
@@ -92,7 +99,13 @@
           class="list-row"
           @click="openAlbum(al.id)"
         >
-          <img :src="coverOf(al)" class="row-cover" loading="lazy" alt="" />
+          <img
+            decoding="async"
+            :src="coverOf(al)"
+            class="row-cover"
+            loading="lazy"
+            alt=""
+          />
           <div class="row-meta">
             <div class="row-title">{{ al.name }}</div>
             <div class="row-sub">
@@ -119,6 +132,7 @@
           @click="openArtist(ar.id)"
         >
           <img
+            decoding="async"
             :src="coverOf(ar)"
             class="row-cover round"
             loading="lazy"

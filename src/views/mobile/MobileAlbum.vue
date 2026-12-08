@@ -5,14 +5,20 @@
       <div
         v-if="coverUrl"
         class="hero-aura"
-        :style="{ backgroundImage: `url(${coverUrl})` }"
+        :style="{ backgroundImage: `url(${coverAuraUrl})` }"
         aria-hidden="true"
       ></div>
       <div class="hero-aura-fade" aria-hidden="true"></div>
 
       <div class="hero-content">
         <div class="cover-frame">
-          <img v-if="coverUrl" :src="coverUrl" loading="eager" alt="" />
+          <img
+            v-if="coverUrl"
+            decoding="async"
+            :src="coverUrl"
+            loading="eager"
+            alt=""
+          />
           <div v-else class="cover-fallback">♪</div>
         </div>
 
@@ -232,7 +238,7 @@
             @click="openAlbum(al.id)"
           >
             <div class="more-cover">
-              <img :src="coverOf(al)" loading="lazy" alt="" />
+              <img decoding="async" :src="coverOf(al)" loading="lazy" alt="" />
             </div>
             <div class="more-name">{{ al.name }}</div>
             <div class="more-year">{{ formatYear(al.publishTime) }}</div>
@@ -283,7 +289,7 @@
           <div class="bottom-sheet action-sheet">
             <div class="sheet-grab" @click="closeTrackSheet"></div>
             <div class="action-track-head">
-              <img v-if="coverUrl" :src="coverUrl" alt="" />
+              <img v-if="coverUrl" decoding="async" :src="coverUrl" alt="" />
               <div class="at-meta">
                 <div class="at-name">{{ activeTrackMenu.name }}</div>
                 <div class="at-sub">
@@ -389,6 +395,12 @@ export default {
     ...mapState(['player', 'liked', 'settings']),
     isTauri() {
       return process.env.IS_TAURI === true;
+    },
+    coverAuraUrl() {
+      return this.coverUrl.replace(
+        /([?&]param=)\d+y\d+/i,
+        (_, prefix) => `${prefix}64y64`
+      );
     },
     coverUrl() {
       const raw = this.album?.picUrl || '';

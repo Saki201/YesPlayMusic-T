@@ -55,6 +55,9 @@ window
 
 const PLAYER_SKIP_SAVE_KEYS = new Set([
   '_howler',
+  '_loadedTrack',
+  'createdBlobRecords',
+  '_volume',
   '_outgoingHowler',
   '_pendingHowler',
   '_pendingBlobUrl',
@@ -91,12 +94,15 @@ const PLAYER_SKIP_SAVE_KEYS = new Set([
 ]);
 
 let playerSaveTimer = null;
+let volumeSaveTimer = null;
 const rawPlayer = new Player();
 const flushPlayerSave = () => {
   if (playerSaveTimer) {
     clearTimeout(playerSaveTimer);
     playerSaveTimer = null;
   }
+  clearTimeout(volumeSaveTimer);
+  volumeSaveTimer = null;
   rawPlayer.saveSelfToLocalStorage();
   try {
     localStorage.setItem('playerCurrentTrackTime', rawPlayer._progress ?? 0);
@@ -121,7 +127,10 @@ const proxiedPlayer = new Proxy(rawPlayer, {
     ) {
       return ok;
     }
-    if (!PLAYER_SKIP_SAVE_KEYS.has(prop)) {
+    if (prop === '_volume') {
+      clearTimeout(volumeSaveTimer);
+      volumeSaveTimer = setTimeout(flushPlayerSave, 600);
+    } else if (!PLAYER_SKIP_SAVE_KEYS.has(prop)) {
       if (!playerSaveTimer) {
         playerSaveTimer = setTimeout(flushPlayerSave, 1000);
       }
@@ -139,4 +148,4 @@ store.state.player = proxiedPlayer;
 window.yesplaymusic = { player: store.state.player };
 store.state.player.init();
 
-export default store;
+export { store as default };

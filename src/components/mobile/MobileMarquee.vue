@@ -3,7 +3,6 @@
     ref="box"
     class="mobile-marquee"
     :class="{ 'is-overflow': isOverflow, 'is-paused': !active }"
-    :style="boxStyle"
   >
     <div class="marquee-track" :style="trackStyle">
       <span ref="measure" class="marquee-item">{{ text }}</span>
@@ -32,12 +31,6 @@ export default {
     };
   },
   computed: {
-    boxStyle() {
-      if (!this.isOverflow) return {};
-      return {
-        '--mq-dur': `${this.durationSec}s`,
-      };
-    },
     trackStyle() {
       if (!this.isOverflow) return {};
       return {
@@ -100,30 +93,15 @@ export default {
   overflow: hidden;
 
   &.is-overflow {
-    /* 双层羽化遮罩：起跑停顿期首字贴左保持锐利、右侧柔化；开始滑行后左缘同步羽化 */
-    -webkit-mask-image:
-      linear-gradient(90deg, #000 0%, #000 calc(100% - 16px), transparent 100%),
-      linear-gradient(90deg, transparent 0px, #000 14px, #000 100%);
-    mask-image:
-      linear-gradient(90deg, #000 0%, #000 calc(100% - 16px), transparent 100%),
-      linear-gradient(90deg, transparent 0px, #000 14px, #000 100%);
-    -webkit-mask-size:
-      100% 100%,
-      calc(100% + 14px) 100%;
-    mask-size:
-      100% 100%,
-      calc(100% + 14px) 100%;
-    -webkit-mask-position:
-      0 0,
-      -14px 0;
-    mask-position:
-      0 0,
-      -14px 0;
-    -webkit-mask-repeat: no-repeat, no-repeat;
-    mask-repeat: no-repeat, no-repeat;
-    -webkit-mask-composite: source-in;
-    mask-composite: intersect;
-    animation: mobile-marquee-left-feather var(--mq-dur, 10s) linear infinite;
+    $edge-mask: linear-gradient(
+      90deg,
+      transparent,
+      #000 14px,
+      #000 calc(100% - 16px),
+      transparent
+    );
+    -webkit-mask-image: $edge-mask;
+    mask-image: $edge-mask;
 
     .marquee-track {
       gap: var(--mq-gap, 42px);
@@ -157,35 +135,6 @@ export default {
   }
   100% {
     transform: translate3d(var(--mq-shift, -120px), 0, 0);
-  }
-}
-
-@keyframes mobile-marquee-left-feather {
-  0%,
-  16% {
-    -webkit-mask-position:
-      0 0,
-      -14px 0;
-    mask-position:
-      0 0,
-      -14px 0;
-  }
-  20%,
-  95% {
-    -webkit-mask-position:
-      0 0,
-      0 0;
-    mask-position:
-      0 0,
-      0 0;
-  }
-  100% {
-    -webkit-mask-position:
-      0 0,
-      -14px 0;
-    mask-position:
-      0 0,
-      -14px 0;
   }
 }
 

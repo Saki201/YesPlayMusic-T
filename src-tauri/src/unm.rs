@@ -5,51 +5,29 @@
 //!   Bilibili / Kugou 双音源解灰，彻底摆脱 `native-tls-vendored` / `openssl-src` / `winapi`
 //!   交叉编译负担，体积极小且编译零 C 依赖。
 
-use base64::Engine as _;
 use serde_json::Value;
 
-const MAX_BILI_AUDIO_BYTES: usize = 100 * 1024 * 1024;
-const BILI_FETCH_TIMEOUT_SECS: u64 = 30;
 const UNM_SEARCH_TIMEOUT_SECS: u64 = 12;
 const UNM_RETRIEVE_TIMEOUT_SECS: u64 = 10;
 
-/// bilivideo 音频需带 Referer 拉取后转 base64（对照 getBiliVideoFile）
-async fn fetch_bili_base64(url: &str, proxy_uri: Option<&str>) -> Result<String, String> {
-    let mut builder = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(BILI_FETCH_TIMEOUT_SECS));
-    if let Some(proxy_str) = proxy_uri.filter(|s| !s.trim().is_empty()) {
-        if let Ok(proxy) = reqwest::Proxy::all(proxy_str) {
-            builder = builder.proxy(proxy);
-        }
-    }
-    let client = builder.build().map_err(|e| e.to_string())?;
-    let mut resp = client
-        .get(url)
-        .header("Referer", "https://www.bilibili.com/")
-        .header("User-Agent", "okhttp/3.4.1")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .error_for_status()
-        .map_err(|e| e.to_string())?;
+fn bili_headers() -> Vec<(String, String)> {
+    vec![
+        ("Referer".into(), "https://www.bilibili.com/".into()),
+        ("User-Agent".into(), "okhttp/3.4.1".into()),
+    ]
+}
 
-    if let Some(len) = resp.content_length() {
-        if len > MAX_BILI_AUDIO_BYTES as u64 {
-            return Err(format!("bilibili 音频体积超限: {len} bytes"));
-        }
+fn proxy_bili_audio(url: String, proxy: Option<&str>) -> Result<String, String> {
+    if !url.contains("bilivideo.com") && !url.contains("hdslb.com") {
+        return Ok(url);
     }
-
-    let mut buf = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-        if buf.len().saturating_add(chunk.len()) > MAX_BILI_AUDIO_BYTES {
-            return Err("bilibili 音频体积超过 100MB 上限".to_string());
-        }
-        buf.extend_from_slice(&chunk);
-    }
-    if buf.is_empty() {
-        return Err("bilibili 音频响应为空".to_string());
-    }
-    Ok(base64::engine::general_purpose::STANDARD.encode(&buf))
+    let url = crate::net_guard::validate_public_url(&url)?;
+    let token = crate::net_guard::register_audio_grant_with_proxy(
+        url.into(),
+        bili_headers(),
+        crate::net_guard::AudioProxyRoute::Explicit(proxy.map(str::to_owned)),
+    );
+    Ok(format!("/audio-proxy?token={token}"))
 }
 
 #[cfg(desktop)]
@@ -280,15 +258,13 @@ mod desktop_impl {
             }
         };
 
-        if retrieved.url.contains("bilivideo.com") {
-            match fetch_bili_base64(&retrieved.url, ctx.proxy_uri.as_deref()).await {
-                Ok(b64) => retrieved.url = b64,
-                Err(e) => {
-                    eprintln!("[unm] bilibili 音频拉取失败: {e}");
-                    return Value::Null;
-                }
+        retrieved.url = match proxy_bili_audio(retrieved.url, ctx.proxy_uri.as_deref()) {
+            Ok(url) => url,
+            Err(err) => {
+                eprintln!("[unm] bilibili 音频 URL 无效: {err}");
+                return Value::Null;
             }
-        }
+        };
 
         serde_json::to_value(&retrieved).unwrap_or(Value::Null)
     }
@@ -329,11 +305,12 @@ mod desktop_impl {
         if retrieved.url.trim().is_empty() {
             return None;
         }
-        let mut headers = Vec::new();
-        if retrieved.url.contains("bilivideo.com") || retrieved.url.contains("hdslb.com") {
-            headers.push(("Referer".to_string(), "https://www.bilibili.com/".to_string()));
-            headers.push(("User-Agent".to_string(), "okhttp/3.4.1".to_string()));
-        }
+        let headers =
+            if retrieved.url.contains("bilivideo.com") || retrieved.url.contains("hdslb.com") {
+                bili_headers()
+            } else {
+                Vec::new()
+            };
         Some(UnmStreamTarget {
             source: retrieved.source.to_string(),
             url: retrieved.url,
@@ -350,16 +327,24 @@ mod mobile_impl {
     const MOBILE_DEFAULT_SOURCES: &[&str] = &["bilibili", "kugou"];
 
     fn build_http_client(proxy_uri: Option<&str>) -> Option<reqwest::Client> {
-        let mut builder = reqwest::Client::builder()
-            .user_agent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
-            .connect_timeout(std::time::Duration::from_secs(8))
-            .timeout(std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS));
-        if let Some(proxy_str) = proxy_uri.filter(|s| !s.trim().is_empty()) {
-            if let Ok(proxy) = reqwest::Proxy::all(proxy_str) {
-                builder = builder.proxy(proxy);
+        use std::sync::LazyLock;
+        static CLIENTS: LazyLock<crate::net_guard::ProxyClientCache> =
+            LazyLock::new(crate::net_guard::ProxyClientCache::default);
+        let proxy_uri = proxy_uri.map(str::trim).unwrap_or_default();
+        CLIENTS.get(proxy_uri, || {
+            let mut builder = reqwest::Client::builder()
+                .user_agent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                .connect_timeout(std::time::Duration::from_secs(8))
+                .timeout(std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS))
+                .pool_max_idle_per_host(2)
+                .pool_idle_timeout(std::time::Duration::from_secs(30));
+            if !proxy_uri.is_empty() {
+                if let Ok(proxy) = reqwest::Proxy::all(proxy_uri) {
+                    builder = builder.proxy(proxy);
+                }
             }
-        }
-        builder.build().ok()
+            builder.build().map_err(|err| err.to_string())
+        }).ok()
     }
 
     fn build_keyword(track: &Value) -> (String, String, Option<i64>) {
@@ -474,11 +459,7 @@ mod mobile_impl {
             .and_then(|v| v.as_str())?
             .to_string();
 
-        let final_url = if raw_url.contains("bilivideo.com") {
-            fetch_bili_base64(&raw_url, proxy_uri).await.ok()?
-        } else {
-            raw_url
-        };
+        let final_url = proxy_bili_audio(raw_url, proxy_uri).ok()?;
         Some(json!({ "source": "bilibili", "url": final_url }))
     }
 

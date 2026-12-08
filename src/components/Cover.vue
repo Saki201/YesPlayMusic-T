@@ -71,7 +71,11 @@ export default {
     },
     shadowStyles() {
       let styles = {};
-      styles.backgroundImage = `url(${this.imageUrl})`;
+      const url = this.imageUrl?.replace(
+        /([?&]param=)\d+y\d+/i,
+        (_, prefix) => `${prefix}64y64`
+      );
+      styles.backgroundImage = `url(${url || ''})`;
       if (this.type === 'artist') styles.borderRadius = '50%';
       return styles;
     },

@@ -257,3 +257,108 @@ export async function copyLyric(lyric) {
     document.body.removeChild(tempInput);
   }
 }
+
+/** 仅在歌词行切换时更新 Vue 状态，逐字进度直接写入高亮行。 */
+export function createLyricProgress(vm, lineIdPrefix) {
+  let frame = 0;
+  let lastTick = -Infinity;
+  let disposed = false;
+  let wordLine;
+  let wordElements;
+  let fills = [];
+  const visible = () =>
+    !disposed && vm.lyricProgressVisible && !document.hidden;
+  const running = () =>
+    visible() && vm.player.playing && vm.lyricToShow.length > 0;
+
+  function paint(index, words, progress) {
+    const line = document.getElementById(lineIdPrefix + index);
+    if (line !== wordLine) {
+      wordLine = line;
+      wordElements = line?.getElementsByClassName('yrc-word');
+      fills = [];
+    }
+    if (!wordElements) return;
+    for (let i = 0; i < wordElements.length && i < words.length; i++) {
+      const { t, end } = words[i];
+      const fill =
+        progress >= end
+          ? 1000
+          : progress <= t
+            ? 0
+            : Math.round(
+                Math.min(1, (progress - t) / Math.max(0.02, end - t)) * 1000
+              );
+      if (fills[i] !== fill) {
+        fills[i] = fill;
+        wordElements[i].style.setProperty('--wp', `${fill / 10}%`);
+      }
+    }
+  }
+
+  function sync(behavior, forceScroll = false) {
+    if (!visible()) return;
+    const progress = vm.player.seek(null, false) ?? 0;
+    const lines = vm.lyricToShow;
+    let low = 0;
+    let high = lines.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (lines[mid].time <= progress) low = mid + 1;
+      else high = mid;
+    }
+    const index = low - 1;
+    const words = lines[index]?.words;
+    const changed = index !== vm.highlightLyricIndex;
+    if (changed) vm.highlightLyricIndex = index;
+    if (changed || behavior || forceScroll) {
+      // Vue 切换高亮行时会重新挂载逐字节点，在本次 DOM 提交后立即绘制。
+      vm.$nextTick(() => {
+        if (!visible() || index !== vm.highlightLyricIndex) return;
+        wordLine = undefined;
+        if (words?.length) paint(index, words, progress);
+        if (forceScroll || !vm.isUserScrollingLyrics) {
+          vm.scrollToCurrentLyric(behavior || 'smooth');
+        }
+      });
+    } else if (words?.length) {
+      paint(index, words, progress);
+    }
+  }
+
+  function tick(now) {
+    frame = 0;
+    if (!running()) return;
+    const hasWords = vm.lyricToShow[vm.highlightLyricIndex]?.words?.length;
+    if (now - lastTick >= (hasWords ? 32 : 160)) {
+      lastTick = now;
+      sync();
+    }
+    frame = requestAnimationFrame(tick);
+  }
+
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    wordLine = undefined;
+    wordElements = undefined;
+    fills = [];
+  }
+
+  function refresh(behavior, { forceScroll = false } = {}) {
+    if (!running()) stop();
+    sync(behavior, forceScroll);
+    if (running() && !frame) {
+      lastTick = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+  }
+
+  return {
+    refresh,
+    dispose() {
+      disposed = true;
+      stop();
+    },
+  };
+}

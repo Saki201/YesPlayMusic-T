@@ -11,7 +11,7 @@
           <div>
             <h3>下载到队列</h3>
             <p class="bdl-sub">
-              已选 {{ selectedTracks.length }} / {{ allTracks.length }}
+              已选 {{ selectedKeys.size }} / {{ allTracks.length }}
               首在线曲目 · 支持多线程并发与自动写标签
             </p>
           </div>
@@ -25,7 +25,7 @@
               <span class="picker-title">
                 下载曲目清单
                 <span class="picker-badge"
-                  >{{ selectedTracks.length }}/{{ allTracks.length }}</span
+                  >{{ selectedKeys.size }}/{{ allTracks.length }}</span
                 >
               </span>
               <div class="picker-actions">
@@ -71,38 +71,48 @@
               </button>
             </div>
 
-            <div class="bdl-track-list">
-              <div
-                v-for="(item, idx) in filteredTrackItems"
-                :key="item.key"
-                class="bdl-track-row"
-                :class="{ checked: isTrackSelected(item.key) }"
-                role="checkbox"
-                :aria-checked="isTrackSelected(item.key)"
-                tabindex="0"
-                @click="toggleTrack(item.key, idx, $event)"
-                @keydown.space.prevent="toggleTrack(item.key, idx, $event)"
-              >
-                <span
-                  class="bdl-check"
+            <div
+              ref="trackList"
+              class="bdl-track-list"
+              @scroll.passive="updateTrackWindow"
+            >
+              <div class="bdl-track-slice" :style="virtualPadding">
+                <div
+                  v-for="(item, idx) in visibleTrackItems"
+                  :key="item.key"
+                  class="bdl-track-row"
                   :class="{ checked: isTrackSelected(item.key) }"
+                  role="checkbox"
+                  :aria-checked="isTrackSelected(item.key)"
+                  tabindex="0"
+                  :data-picker-index="firstTrackIndex + idx"
+                  @click="toggleTrack(item.key, firstTrackIndex + idx, $event)"
+                  @keydown.tab="onTrackTab(firstTrackIndex + idx, $event)"
+                  @keydown.space.stop.prevent="
+                    toggleTrack(item.key, firstTrackIndex + idx, $event)
+                  "
                 >
-                  <svg
-                    v-if="isTrackSelected(item.key)"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
+                  <span
+                    class="bdl-check"
+                    :class="{ checked: isTrackSelected(item.key) }"
                   >
-                    <path d="M3.5 8.2 6.6 11.3 12.5 5" />
-                  </svg>
-                </span>
-                <span class="bdl-track-idx">{{ item.order }}</span>
-                <div class="bdl-track-meta">
-                  <span class="bdl-track-name">{{ item.name }}</span>
-                  <span class="bdl-track-artist">{{ item.artist }}</span>
+                    <svg
+                      v-if="isTrackSelected(item.key)"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M3.5 8.2 6.6 11.3 12.5 5" />
+                    </svg>
+                  </span>
+                  <span class="bdl-track-idx">{{ item.order }}</span>
+                  <div class="bdl-track-meta">
+                    <span class="bdl-track-name">{{ item.name }}</span>
+                    <span class="bdl-track-artist">{{ item.artist }}</span>
+                  </div>
                 </div>
               </div>
               <div v-if="filteredTrackItems.length === 0" class="bdl-empty">
@@ -172,13 +182,13 @@
           <button class="btn-ghost" @click="close">取消</button>
           <button
             class="btn-primary"
-            :disabled="submitting || selectedTracks.length === 0"
+            :disabled="submitting || selectedKeys.size === 0"
             @click="confirm"
           >
             {{
               submitting
                 ? '正在加入队列…'
-                : `加入下载队列（${selectedTracks.length} 首）`
+                : `加入下载队列（${selectedKeys.size} 首）`
             }}
           </button>
         </footer>
@@ -189,6 +199,7 @@
 
 <script>
 import { mapState } from 'vuex';
+import { getVirtualRows, virtualRowPadding } from '@/utils/virtualRows';
 import {
   observeBackdropCutout,
   refreshBackdropMask,
@@ -201,6 +212,8 @@ import {
   notifyBatchDownloadSubmitted,
 } from '@/utils/downloadClient';
 
+const TRACK_ROW_STRIDE = 33; // 30px 行高 + 3px 间距
+
 export default {
   name: 'ModalBatchDownload',
   data() {
@@ -208,8 +221,11 @@ export default {
       listNameInput: '',
       selectedQuality: 'lossless',
       selectedFolderMode: 'list',
-      selectedKeyMap: {},
+      selectedKeys: new Set(),
       filterQuery: '',
+      appliedFilterQuery: '',
+      virtualStart: 0,
+      virtualEnd: 24,
       lastClickedIdx: -1,
       submitting: false,
     };
@@ -256,7 +272,7 @@ export default {
       });
     },
     filteredTrackItems() {
-      const q = this.filterQuery.trim().toLowerCase();
+      const q = this.appliedFilterQuery.trim().toLowerCase();
       if (!q) return this.trackItems;
       return this.trackItems.filter(
         item =>
@@ -265,9 +281,25 @@ export default {
           item.album.toLowerCase().includes(q)
       );
     },
-    selectedTracks() {
-      return this.allTracks.filter(t =>
-        Boolean(this.selectedKeyMap[String(t.id)])
+    virtualRows() {
+      return this.filteredTrackItems.length > 100;
+    },
+    firstTrackIndex() {
+      return this.virtualRows ? this.virtualStart : 0;
+    },
+    visibleTrackItems() {
+      return this.virtualRows
+        ? this.filteredTrackItems.slice(this.virtualStart, this.virtualEnd)
+        : this.filteredTrackItems;
+    },
+    virtualPadding() {
+      if (!this.virtualRows) return undefined;
+      const count = this.filteredTrackItems.length;
+      return virtualRowPadding(
+        Math.min(this.virtualStart, count),
+        Math.min(this.virtualEnd, count),
+        count,
+        TRACK_ROW_STRIDE
       );
     },
     previewPath() {
@@ -281,6 +313,17 @@ export default {
     },
   },
   watch: {
+    filterQuery(query) {
+      clearTimeout(this.filterTimer);
+      if (!query) {
+        this.applyFilter('');
+        return;
+      }
+      this.filterTimer = setTimeout(() => this.applyFilter(query), 150);
+    },
+    filteredTrackItems() {
+      this.$nextTick(this.updateTrackWindow);
+    },
     'batchDownloadModal.show'(open) {
       if (open) {
         this.listNameInput = this.modal.listName || '';
@@ -289,6 +332,9 @@ export default {
         this.filterQuery = '';
         this.lastClickedIdx = -1;
         this.initAllSelected();
+        this.$nextTick(this.updateTrackWindow);
+      } else {
+        clearTimeout(this.filterTimer);
       }
     },
     'batchDownloadModal.tracks'() {
@@ -300,9 +346,12 @@ export default {
     },
   },
   mounted() {
+    window.addEventListener('resize', this.updateTrackWindow);
     window.addEventListener('keydown', this.onKeydown);
   },
   beforeUnmount() {
+    clearTimeout(this.filterTimer);
+    window.removeEventListener('resize', this.updateTrackWindow);
     window.removeEventListener('keydown', this.onKeydown);
     unobserveBackdropCutout('batch-download-modal');
   },
@@ -320,58 +369,75 @@ export default {
     onModalAfterLeave() {
       unobserveBackdropCutout('batch-download-modal');
     },
+    applyFilter(query) {
+      this.appliedFilterQuery = query;
+      this.lastClickedIdx = -1;
+      const host = this.$refs.trackList;
+      if (host) host.scrollTop = 0;
+    },
+    updateTrackWindow() {
+      const host = this.$refs.trackList;
+      if (!host || !this.virtualRows) return;
+      const { start, end } = getVirtualRows(
+        this.filteredTrackItems.length,
+        TRACK_ROW_STRIDE,
+        host.clientHeight,
+        host.scrollTop
+      );
+      this.virtualStart = start;
+      this.virtualEnd = end;
+    },
+    onTrackTab(index, event) {
+      if (!this.virtualRows) return;
+      const next = index + (event.shiftKey ? -1 : 1);
+      if (next < 0 || next >= this.filteredTrackItems.length) return;
+      if (next >= this.virtualStart && next < this.virtualEnd) return;
+      const host = this.$refs.trackList;
+      event.preventDefault();
+      host.scrollTop = next * TRACK_ROW_STRIDE;
+      this.updateTrackWindow();
+      this.$nextTick(() =>
+        host.querySelector(`[data-picker-index="${next}"]`)?.focus()
+      );
+    },
     initAllSelected() {
-      const next = {};
-      for (const t of this.allTracks) {
-        next[String(t.id)] = true;
-      }
-      this.selectedKeyMap = next;
+      this.selectedKeys = new Set(
+        this.allTracks.map(track => String(track.id))
+      );
+      this.applyFilter('');
     },
     isTrackSelected(key) {
-      return Boolean(this.selectedKeyMap[key]);
+      return this.selectedKeys.has(key);
     },
     toggleTrack(key, filteredIdx, event) {
-      const next = { ...this.selectedKeyMap };
+      const selected = !this.isTrackSelected(key);
       if (event?.shiftKey && this.lastClickedIdx >= 0) {
         const start = Math.min(this.lastClickedIdx, filteredIdx);
         const end = Math.max(this.lastClickedIdx, filteredIdx);
-        const targetState = !this.isTrackSelected(key);
-        for (let i = start; i <= end; i++) {
-          const item = this.filteredTrackItems[i];
-          if (item) {
-            if (targetState) next[item.key] = true;
-            else delete next[item.key];
-          }
+        for (const item of this.filteredTrackItems.slice(start, end + 1)) {
+          if (selected) this.selectedKeys.add(item.key);
+          else this.selectedKeys.delete(item.key);
         }
-      } else if (next[key]) {
-        delete next[key];
+      } else if (selected) {
+        this.selectedKeys.add(key);
       } else {
-        next[key] = true;
+        this.selectedKeys.delete(key);
       }
-      this.selectedKeyMap = next;
       this.lastClickedIdx = filteredIdx;
     },
     selectFiltered() {
-      const next = { ...this.selectedKeyMap };
-      for (const item of this.filteredTrackItems) {
-        next[item.key] = true;
-      }
-      this.selectedKeyMap = next;
+      for (const item of this.filteredTrackItems)
+        this.selectedKeys.add(item.key);
     },
     invertFiltered() {
-      const next = { ...this.selectedKeyMap };
       for (const item of this.filteredTrackItems) {
-        if (next[item.key]) delete next[item.key];
-        else next[item.key] = true;
+        if (!this.selectedKeys.delete(item.key))
+          this.selectedKeys.add(item.key);
       }
-      this.selectedKeyMap = next;
     },
     clearFiltered() {
-      const next = { ...this.selectedKeyMap };
-      for (const item of this.filteredTrackItems) {
-        delete next[item.key];
-      }
-      this.selectedKeyMap = next;
+      for (const item of this.filteredTrackItems)
+        this.selectedKeys.delete(item.key);
     },
     onKeydown(e) {
       if (e.key === 'Escape' && this.modal.show) {
@@ -383,11 +449,13 @@ export default {
       this.$store.commit('closeBatchDownloadModal');
     },
     async confirm() {
-      if (this.submitting || this.selectedTracks.length === 0) return;
+      if (this.submitting || this.selectedKeys.size === 0) return;
       this.submitting = true;
       try {
         const res = await enqueueDownloadBatch({
-          tracks: this.selectedTracks,
+          tracks: this.allTracks.filter(track =>
+            this.selectedKeys.has(String(track.id))
+          ),
           listName: this.listNameInput,
           quality: this.selectedQuality,
           folderMode: this.selectedFolderMode,
@@ -582,14 +650,22 @@ export default {
 .bdl-track-list {
   max-height: 176px;
   overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bdl-track-slice {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding-right: 2px;
+  &:empty {
+    display: none;
+  }
 }
 
 .bdl-track-row {
   display: flex;
+  box-sizing: border-box;
+  height: 30px;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;

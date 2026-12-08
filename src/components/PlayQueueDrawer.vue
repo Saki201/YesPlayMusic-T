@@ -38,7 +38,11 @@
           </div>
         </header>
 
-        <div ref="scrollArea" class="drawer-body">
+        <div
+          ref="scrollArea"
+          class="drawer-body"
+          @scroll.passive="scheduleQueueWindow"
+        >
           <!-- 即将播放（插播队列） -->
           <section v-if="playNextTracks.length" class="queue-section">
             <div class="section-head">
@@ -69,6 +73,7 @@
               <span class="drag-grip" title="拖动排序">⋮⋮</span>
               <img
                 v-if="coverOf(track)"
+                decoding="async"
                 class="cover"
                 :src="coverOf(track)"
                 loading="lazy"
@@ -92,7 +97,7 @@
           <!-- 主播放列表 -->
           <section class="queue-section">
             <div class="section-head">
-              <span>播放列表（{{ player.list.length }}）</span>
+              <span>播放列表（{{ player.list?.length || 0 }}）</span>
               <span class="hint">拖动调整顺序 · 单击播放</span>
             </div>
 
@@ -103,60 +108,64 @@
               加载队列中...
             </div>
 
-            <div
-              v-for="item in listTracks"
-              :key="`list-${item.id}-${item.listIndex}`"
-              :ref="item.listIndex === player.current ? 'currentItem' : null"
-              class="queue-item"
-              :class="{
-                playing: item.listIndex === player.current,
-                'is-dragging-source':
-                  dragging &&
-                  dragType === 'list' &&
-                  dragFrom === item.listIndex,
-                'drag-over-before':
-                  dragging &&
-                  dragHoverKey === `list-${item.listIndex}` &&
-                  dragHoverPos === 'before',
-                'drag-over-after':
-                  dragging &&
-                  dragHoverKey === `list-${item.listIndex}` &&
-                  dragHoverPos === 'after',
-              }"
-              data-drag-type="list"
-              :data-drag-index="item.listIndex"
-              @pointerdown="
-                onItemPointerDown('list', item.listIndex, item.track, $event)
-              "
-              @click="onQueueItemClick($event, () => playListTrack(item.id))"
-            >
-              <span class="drag-grip" title="拖动排序">⋮⋮</span>
-              <img
-                v-if="coverOf(item.track)"
-                class="cover"
-                :src="coverOf(item.track)"
-                loading="lazy"
-              />
-              <div v-else class="cover placeholder">♪</div>
-              <div class="meta">
-                <div class="name">
-                  <span
-                    v-if="item.listIndex === player.current"
-                    class="playing-dot"
-                    >▶</span
-                  >
-                  {{ item.track.name }}
-                </div>
-                <div class="artist">{{ artistOf(item.track) }}</div>
-              </div>
-              <span class="duration">{{ formatDuration(item.track.dt) }}</span>
-              <button
-                class="remove-btn"
-                title="从队列移除"
-                @click.stop="removeListItem(item.listIndex)"
+            <div ref="listRows" class="queue-list-rows" :style="listPadding">
+              <div
+                v-for="item in listTracks"
+                :key="`list-${item.id}-${item.listIndex}`"
+                class="queue-item"
+                :class="{
+                  playing: item.listIndex === player.current,
+                  'is-dragging-source':
+                    dragging &&
+                    dragType === 'list' &&
+                    dragFrom === item.listIndex,
+                  'drag-over-before':
+                    dragging &&
+                    dragHoverKey === `list-${item.listIndex}` &&
+                    dragHoverPos === 'before',
+                  'drag-over-after':
+                    dragging &&
+                    dragHoverKey === `list-${item.listIndex}` &&
+                    dragHoverPos === 'after',
+                }"
+                data-drag-type="list"
+                :data-drag-index="item.listIndex"
+                @pointerdown="
+                  onItemPointerDown('list', item.listIndex, item.track, $event)
+                "
+                @click="onQueueItemClick($event, () => playListTrack(item.id))"
               >
-                ✕
-              </button>
+                <span class="drag-grip" title="拖动排序">⋮⋮</span>
+                <img
+                  v-if="coverOf(item.track)"
+                  decoding="async"
+                  class="cover"
+                  :src="coverOf(item.track)"
+                  loading="lazy"
+                />
+                <div v-else class="cover placeholder">♪</div>
+                <div class="meta">
+                  <div class="name">
+                    <span
+                      v-if="item.listIndex === player.current"
+                      class="playing-dot"
+                      >▶</span
+                    >
+                    {{ item.track.name }}
+                  </div>
+                  <div class="artist">{{ artistOf(item.track) }}</div>
+                </div>
+                <span class="duration">{{
+                  formatDuration(item.track.dt)
+                }}</span>
+                <button
+                  class="remove-btn"
+                  title="从队列移除"
+                  @click.stop="removeListItem(item.listIndex)"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <button
@@ -176,7 +185,12 @@
           :style="dragGhostStyle"
         >
           <span class="drag-grip">⋮⋮</span>
-          <img v-if="dragGhost.cover" class="cover" :src="dragGhost.cover" />
+          <img
+            v-if="dragGhost.cover"
+            decoding="async"
+            class="cover"
+            :src="dragGhost.cover"
+          />
           <div v-else class="cover placeholder">♪</div>
           <div class="meta">
             <div class="name">{{ dragGhost.name }}</div>
@@ -193,6 +207,8 @@ import { mapState } from 'vuex';
 import { getTrackDetail } from '@/api/track';
 import { isLocalTrackId } from '@/utils/Player';
 import { formatTrackTime } from '@/utils/common';
+import { mobileState } from '@/utils/mobile';
+import { getVirtualRows, virtualRowPadding } from '@/utils/virtualRows';
 import {
   observeBackdropCutout,
   refreshBackdropMask,
@@ -205,7 +221,9 @@ export default {
   name: 'PlayQueueDrawer',
   data() {
     return {
-      trackCache: {},
+      trackCache: new Map(),
+      virtualStart: 0,
+      virtualEnd: 32,
       visibleEnd: PAGE_SIZE,
       loading: false,
       dragging: false,
@@ -238,23 +256,48 @@ export default {
         (this.player.list?.length || 0)
       );
     },
+    localTracksById() {
+      return new Map(
+        (this.localMusic?.tracks || []).map(track => [track.id, track])
+      );
+    },
+    playNextIds() {
+      return (this.player.playNextList || []).slice();
+    },
     playNextTracks() {
-      return (this.player.playNextList || [])
-        .map(id => this.resolveTrack(id))
-        .filter(Boolean);
+      return this.playNextIds.map(id => this.resolveTrack(id));
+    },
+    rowHeight() {
+      return mobileState.isMobile ? 54 : 50;
+    },
+    listCount() {
+      return Math.min(this.player.list?.length || 0, this.visibleEnd);
+    },
+    useVirtualRows() {
+      return (this.player.list?.length || 0) > PAGE_SIZE;
     },
     listTracks() {
-      const ids = this.player.list || [];
-      const limit = Math.min(ids.length, this.visibleEnd);
-      const out = [];
-      for (let i = 0; i < limit; i++) {
-        const id = ids[i];
-        const track = this.resolveTrack(id);
-        if (track) {
-          out.push({ id, listIndex: i, track });
-        }
-      }
-      return out;
+      const start = this.useVirtualRows
+        ? Math.min(this.virtualStart, this.listCount)
+        : 0;
+      const end = this.useVirtualRows
+        ? Math.min(this.virtualEnd, this.listCount)
+        : this.listCount;
+      return (this.player.list || []).slice(start, end).map((id, offset) => ({
+        id,
+        listIndex: start + offset,
+        track: this.resolveTrack(id),
+      }));
+    },
+    listPadding() {
+      return this.useVirtualRows
+        ? virtualRowPadding(
+            Math.min(this.virtualStart, this.listCount),
+            Math.min(this.virtualEnd, this.listCount),
+            this.listCount,
+            this.rowHeight
+          )
+        : undefined;
     },
     hasMore() {
       return (this.player.list?.length || 0) > this.visibleEnd;
@@ -263,32 +306,36 @@ export default {
   watch: {
     showQueueDrawer(open) {
       if (open) {
-        const cur = this.player.current || 0;
-        this.visibleEnd = Math.max(PAGE_SIZE, cur + 40);
-        this.fetchMissingTracks().then(() => {
-          this.$nextTick(() => this.scrollToCurrent());
-        });
+        this.visibleEnd = Math.max(PAGE_SIZE, (this.player.current || 0) + 40);
+        this.$nextTick(this.scrollToCurrent);
       } else {
         this.cleanupPointerDrag();
-        // 关闭抽屉时裁剪大队列缓存，避免数百首歌曲元数据持续常驻 Vue 响应式代理
-        if (Object.keys(this.trackCache).length > 120) {
-          this.trackCache = {};
-          this.visibleEnd = PAGE_SIZE;
-        }
+        this.clearQueueWindow();
+        this.trackCache.clear();
+        this.loading = false;
       }
     },
-    'player.list'() {
-      if (this.showQueueDrawer) this.fetchMissingTracks();
+    listCount() {
+      if (this.showQueueDrawer) this.$nextTick(this.updateQueueWindow);
     },
-    'player.playNextList'() {
-      if (this.showQueueDrawer) this.fetchMissingTracks();
+    'player.list'() {
+      if (this.showQueueDrawer) this.$nextTick(this.updateQueueWindow);
+    },
+    playNextIds() {
+      if (this.showQueueDrawer) this.$nextTick(this.updateQueueWindow);
+    },
+    rowHeight() {
+      if (this.showQueueDrawer) this.$nextTick(this.updateQueueWindow);
     },
   },
   mounted() {
     window.addEventListener('keydown', this.onKeydown);
+    window.addEventListener('resize', this.scheduleQueueWindow);
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);
+    window.removeEventListener('resize', this.scheduleQueueWindow);
+    this.clearQueueWindow();
     this.cleanupPointerDrag();
     this.stopMaskTracking();
     unobserveBackdropCutout('play-queue-drawer');
@@ -339,75 +386,135 @@ export default {
       }
     },
     resolveTrack(id) {
-      if (id == null) return null;
       if (
         this.player.currentTrack?.id === id &&
         this.player.currentTrack?.name
       ) {
         return this.player.currentTrack;
       }
-      if (isLocalTrackId(id)) {
-        return (
-          (this.localMusic?.tracks || []).find(t => t.id === id) || {
-            id,
-            name: id,
-            ar: [{ name: '本地音乐' }],
-            al: { picUrl: '' },
-            dt: 0,
-          }
+      const local = isLocalTrackId(id);
+      const cached = local
+        ? this.localTracksById.get(id)
+        : this.trackCache.get(String(id));
+      return (
+        cached || {
+          id,
+          name: local ? id : '未知歌曲',
+          ar: [{ name: local ? '本地音乐' : '未知歌手' }],
+          al: { picUrl: '' },
+          dt: 0,
+        }
+      );
+    },
+    clearQueueWindow() {
+      clearTimeout(this.queueFetchTimer);
+      cancelAnimationFrame(this.queueWindowFrame);
+      this.queueWindowFrame = 0;
+      this.queueRequests = null;
+    },
+    scheduleQueueWindow() {
+      if (this.queueWindowFrame) return;
+      this.queueWindowFrame = requestAnimationFrame(() => {
+        this.queueWindowFrame = 0;
+        this.updateQueueWindow();
+        if (this.dragging) this.updateDropTarget();
+      });
+    },
+    updateQueueWindow() {
+      if (!this.showQueueDrawer) return;
+      const host = this.$refs.scrollArea;
+      const rows = this.$refs.listRows;
+      if (!host || !rows) return;
+      if (this.useVirtualRows) {
+        const top =
+          host.getBoundingClientRect().top - rows.getBoundingClientRect().top;
+        const { start, end } = getVirtualRows(
+          this.listCount,
+          this.rowHeight,
+          host.clientHeight,
+          top
         );
+        this.virtualStart = start;
+        this.virtualEnd = end;
       }
-      return this.trackCache[id] || null;
+      clearTimeout(this.queueFetchTimer);
+      this.queueFetchTimer = setTimeout(this.fetchMissingTracks, 75);
     },
     async fetchMissingTracks() {
-      const ids = new Set();
-      (this.player.playNextList || []).forEach(id => ids.add(id));
-      (this.player.list || [])
-        .slice(0, this.visibleEnd)
-        .forEach(id => ids.add(id));
-
-      const missing = Array.from(ids).filter(
-        id => id != null && !isLocalTrackId(id) && !this.trackCache[id]
+      if (!this.showQueueDrawer) return;
+      const requests = this.queueRequests || (this.queueRequests = new Set());
+      const start = this.useVirtualRows
+        ? Math.max(0, this.virtualStart - 16)
+        : 0;
+      const end = this.useVirtualRows
+        ? Math.min(this.listCount, this.virtualEnd + 16)
+        : this.listCount;
+      const ids = new Set(
+        [
+          ...this.playNextIds,
+          ...(this.player.list || []).slice(start, end),
+        ].map(String)
+      );
+      const missing = [...ids].filter(
+        id =>
+          !isLocalTrackId(id) && !this.trackCache.has(id) && !requests.has(id)
       );
       if (!missing.length) return;
+      missing.forEach(id => requests.add(id));
       this.loading = true;
       try {
-        // 分批 100 首查询，避免 URL 过长
-        for (let i = 0; i < missing.length; i += 100) {
-          const chunk = missing.slice(i, i + 100);
+        for (
+          let i = 0;
+          i < missing.length && requests === this.queueRequests;
+          i += PAGE_SIZE
+        ) {
+          const chunk = missing.slice(i, i + PAGE_SIZE);
           const res = await getTrackDetail(chunk.join(',')).catch(() => null);
-          const songs = res?.songs || [];
-          songs.forEach(song => {
-            if (song && song.id != null) {
-              this.trackCache[song.id] = song;
+          if (requests !== this.queueRequests) return;
+          for (const song of res?.songs || []) {
+            if (song?.id != null) {
+              this.trackCache.set(String(song.id), Object.freeze(song));
             }
-          });
+          }
+          if (this.trackCache.size > 500) {
+            for (const key of this.trackCache.keys()) {
+              if (!ids.has(key)) this.trackCache.delete(key);
+              if (this.trackCache.size <= 500) break;
+            }
+          }
         }
       } finally {
-        this.loading = false;
+        missing.forEach(id => requests.delete(id));
+        if (requests === this.queueRequests) this.loading = requests.size > 0;
       }
     },
     loadMore() {
       this.visibleEnd += PAGE_SIZE;
-      this.fetchMissingTracks();
+      this.$nextTick(this.updateQueueWindow);
     },
     scrollToCurrent() {
-      const cur = this.player.current || 0;
-      if (cur >= this.visibleEnd) {
-        this.visibleEnd = cur + 40;
-        this.fetchMissingTracks().then(() => {
-          this.$nextTick(() => this._doScrollCurrent());
+      const index = this.player.current || 0;
+      if (index >= this.visibleEnd) this.visibleEnd = index + 40;
+      this.$nextTick(() => {
+        const host = this.$refs.scrollArea;
+        const rows = this.$refs.listRows;
+        if (!host || !rows || index >= this.listCount) return;
+        const top =
+          rows.getBoundingClientRect().top - host.getBoundingClientRect().top;
+        const targetTop =
+          host.scrollTop +
+          top +
+          (index + 0.5) * this.rowHeight -
+          host.clientHeight / 2;
+        host.scrollTo({
+          top: targetTop,
+          behavior:
+            Math.abs(targetTop - host.scrollTop) > host.clientHeight
+              ? 'auto'
+              : 'smooth',
         });
-      } else {
-        this._doScrollCurrent();
-      }
-    },
-    _doScrollCurrent() {
-      const ref = this.$refs.currentItem;
-      const el = Array.isArray(ref) ? ref[0] : ref;
-      if (el && el.scrollIntoView) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+        this.updateQueueWindow();
+      });
     },
     coverOf(track) {
       const pic = track?.al?.picUrl || track?.album?.picUrl || '';
@@ -434,10 +541,10 @@ export default {
       action();
     },
     playListTrack(id) {
-      this.player.playTrackOnListByID(id);
+      if (id != null) this.player.playTrackOnListByID(id);
     },
     playNextItem(id) {
-      this.player.addTrackToPlayNext(id, true);
+      if (id != null) this.player.addTrackToPlayNext(id, true);
     },
     removePlayNext(idx) {
       this.player.removeTrackFromQueue(idx);
@@ -510,36 +617,37 @@ export default {
       if (this.dragGhost) {
         this.dragGhost.top = e.clientY - pending.offsetY;
       }
-      this.updateDropTarget(e.clientY);
+      this.updateDropTarget();
     },
-    updateDropTarget(clientY) {
+    updateDropTarget() {
+      if (this.dropTargetFrame) return;
+      this.dropTargetFrame = requestAnimationFrame(() => {
+        this.dropTargetFrame = 0;
+        this.applyDropTarget(this.lastPointerY);
+      });
+    },
+    applyDropTarget(clientY) {
       const container = this.$refs.scrollArea;
       if (!container || !this.dragType) return;
-      const rows = Array.from(
-        container.querySelectorAll(
-          `.queue-item[data-drag-type="${this.dragType}"]`
-        )
-      );
-      if (!rows.length) return;
-
-      let chosenRow = rows[rows.length - 1];
-      let pos = 'after';
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i].getBoundingClientRect();
-        if (clientY < r.top + r.height / 2) {
-          chosenRow = rows[i];
-          pos = 'before';
-          break;
-        }
-        if (clientY <= r.bottom) {
-          chosenRow = rows[i];
-          pos = 'after';
-          break;
-        }
+      let hoveredIdx;
+      let pos;
+      if (this.dragType === 'list') {
+        const rows = this.$refs.listRows;
+        if (!rows || !this.listCount) return;
+        const row =
+          (clientY - rows.getBoundingClientRect().top) / this.rowHeight;
+        hoveredIdx = Math.max(0, Math.min(this.listCount - 1, Math.floor(row)));
+        pos = row < hoveredIdx + 0.5 ? 'before' : 'after';
+      } else {
+        const rows = container.querySelectorAll(
+          '.queue-item[data-drag-type="playNext"]'
+        );
+        if (!rows.length) return;
+        const row =
+          (clientY - rows[0].getBoundingClientRect().top) / this.rowHeight;
+        hoveredIdx = Math.max(0, Math.min(rows.length - 1, Math.floor(row)));
+        pos = row < hoveredIdx + 0.5 ? 'before' : 'after';
       }
-
-      const hoveredIdx = Number(chosenRow.dataset.dragIndex);
-      if (!Number.isFinite(hoveredIdx)) return;
 
       const slot = pos === 'before' ? hoveredIdx : hoveredIdx + 1;
       const rawTarget = this.dragFrom < slot ? slot - 1 : slot;
@@ -579,14 +687,15 @@ export default {
           }
           if (delta !== 0) {
             container.scrollTop += delta;
-            this.updateDropTarget(this.lastPointerY);
+            this.updateDropTarget();
           }
         }
         this.autoScrollRaf = requestAnimationFrame(step);
       };
       this.autoScrollRaf = requestAnimationFrame(step);
     },
-    onPointerUp() {
+    onPointerUp(event) {
+      if (this.dragging) this.applyDropTarget(event.clientY);
       const wasDragging = this.dragging;
       const type = this.dragType;
       const from = this.dragFrom;
@@ -611,6 +720,8 @@ export default {
       }
     },
     cleanupPointerDrag() {
+      cancelAnimationFrame(this.dropTargetFrame);
+      this.dropTargetFrame = 0;
       window.removeEventListener('pointermove', this.onPointerMove);
       window.removeEventListener('pointerup', this.onPointerUp);
       window.removeEventListener('pointercancel', this.onPointerCancel);
@@ -754,6 +865,11 @@ export default {
 .queue-drawer.is-dragging {
   cursor: grabbing;
   user-select: none;
+}
+
+.queue-list-rows .queue-item {
+  height: 50px;
+  box-sizing: border-box;
 }
 
 .queue-item {
@@ -943,6 +1059,10 @@ html[data-mobile='true'] {
 
   .drawer-header {
     padding: 14px 16px 10px;
+  }
+
+  .queue-list-rows .queue-item {
+    height: 54px;
   }
 
   .queue-item {

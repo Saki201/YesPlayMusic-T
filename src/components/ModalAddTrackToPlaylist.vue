@@ -20,6 +20,7 @@
         @click="addTrackToPlaylist(playlist.id)"
       >
         <img
+          decoding="async"
           :src="$filters.resizeImage(playlist.coverImgUrl, 224)"
           loading="lazy"
         />

@@ -6,12 +6,12 @@
       type="playlist"
       dbclick-track-func="none"
     />
-    <h1 v-show="playNextList.length > 0"
+    <h1 v-show="player.playNextList.length > 0"
       >插队播放
       <button @click="player.clearPlayNextList()">清除队列</button>
     </h1>
     <TrackList
-      v-show="playNextList.length > 0"
+      v-show="player.playNextList.length > 0"
       :tracks="playNextTracks"
       type="playlist"
       :highlight-playing-track="false"
@@ -41,7 +41,7 @@ export default {
   },
   data() {
     return {
-      tracks: [],
+      tracks: new Map(),
     };
   },
   computed: {
@@ -49,64 +49,74 @@ export default {
     currentTrack() {
       return this.player.currentTrack;
     },
-    playerShuffle() {
-      return this.player.shuffle;
-    },
-    filteredTracks() {
-      let trackIDs = this.player.list.slice(
+    upcomingIds() {
+      return this.player.list.slice(
         this.player.current + 1,
         this.player.current + 100
       );
-      return trackIDs
-        .map(tid => this.tracks.find(t => t.id === tid))
-        .filter(t => t);
     },
-    playNextList() {
-      return this.player.playNextList;
+    requestedIds() {
+      return [...new Set([...this.upcomingIds, ...this.player.playNextList])];
+    },
+    filteredTracks() {
+      return this.upcomingIds
+        .map(id => this.tracks.get(String(id)))
+        .filter(Boolean);
     },
     playNextTracks() {
-      return this.playNextList.map(tid => {
-        return this.tracks.find(t => t.id === tid);
-      });
+      return this.player.playNextList.map(id => this.tracks.get(String(id)));
     },
   },
-  watch: {
-    currentTrack() {
-      this.loadTracks();
-    },
-    playerShuffle() {
-      this.loadTracks();
-    },
-    playNextList() {
-      this.loadTracks();
-    },
+  mounted() {
+    this.watchQueue();
   },
   activated() {
-    this.loadTracks();
+    this.watchQueue();
     this.$root?.$refs?.scrollbar?.restorePosition();
+  },
+  deactivated() {
+    this.unwatchQueue();
+  },
+  beforeUnmount() {
+    this.unwatchQueue();
   },
   methods: {
     ...mapActions(['playTrackOnListByID']),
-    loadTracks() {
-      // 获取播放列表当前歌曲后100首歌
-      let trackIDs = this.player.list.slice(
-        this.player.current + 1,
-        this.player.current + 100
+    watchQueue() {
+      if (this.stopQueueWatcher) return;
+      this.stopQueueWatcher = this.$watch('requestedIds', this.loadTracks);
+      this.loadTracks();
+    },
+    unwatchQueue() {
+      this.stopQueueWatcher?.();
+      this.stopQueueWatcher = null;
+      this.pendingTracks = null;
+    },
+    async loadTracks() {
+      const ids = new Set(this.requestedIds.map(String));
+      for (const key of this.tracks.keys()) {
+        if (!ids.has(key)) this.tracks.delete(key);
+      }
+      const pending = this.pendingTracks || (this.pendingTracks = new Set());
+      const missing = [...ids].filter(
+        id =>
+          !this.tracks.has(id) && !pending.has(id) && !id.startsWith('local:')
       );
-
-      // 将playNextList的歌曲加进trackIDs
-      trackIDs.push(...this.playNextList);
-
-      // 获取已经加载了的歌曲
-      let loadedTrackIDs = this.tracks.map(t => t.id);
-
-      if (trackIDs.length > 0) {
-        getTrackDetail(trackIDs.join(',')).then(data => {
-          let newTracks = data.songs.filter(
-            t => !loadedTrackIDs.includes(t.id)
-          );
-          this.tracks.push(...newTracks);
-        });
+      if (!missing.length) return;
+      missing.forEach(id => pending.add(id));
+      try {
+        const data = await getTrackDetail(missing.join(','));
+        if (pending !== this.pendingTracks) return;
+        const currentIds = new Set(this.requestedIds.map(String));
+        for (const track of data.songs || []) {
+          if (track && currentIds.has(String(track.id))) {
+            this.tracks.set(String(track.id), Object.freeze(track));
+          }
+        }
+      } catch (_) {
+        /* 下一次播放队列变化时重试 */
+      } finally {
+        missing.forEach(id => pending.delete(id));
       }
     },
   },

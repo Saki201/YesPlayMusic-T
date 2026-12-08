@@ -1,6 +1,7 @@
 <template>
   <div class="comment-item" :class="{ reply: isReply }">
     <img
+      decoding="async"
       class="avatar"
       :src="$filters.resizeImage(comment.user.avatarUrl, 64)"
       loading="lazy"

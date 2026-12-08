@@ -5,10 +5,13 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
+use lofty::config::ParseOptions;
+use lofty::file::FileType;
 use lofty::prelude::*;
 use lofty::probe::Probe;
 use serde::{Deserialize, Serialize};
@@ -22,7 +25,9 @@ use crate::settings::{self, Settings};
 
 const AUDIO_EXTS: &[&str] = &["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus"];
 const MAX_LOCAL_LRC_BYTES: u64 = 2 * 1024 * 1024;
-const INDEX_VERSION: u32 = 1;
+const INDEX_VERSION: u32 = 2;
+const MAX_COVER_BYTES: u64 = 10 * 1024 * 1024;
+const COVER_SIDE: u32 = 512;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LocalTrackEntry {
@@ -69,17 +74,42 @@ pub fn read_cover(id: &str) -> Option<(Vec<u8>, String)> {
         }
         entry.path.clone()
     };
-    let tagged = Probe::open(&path).ok()?.read().ok()?;
+    let tagged = Probe::open(&path)
+        .ok()?
+        .options(ParseOptions::new().read_properties(false))
+        .read()
+        .ok()?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
     let pic = tag.pictures().first()?;
-    if pic.data().is_empty() || pic.data().len() > 10 * 1024 * 1024 {
+    if pic.data().is_empty() || pic.data().len() as u64 > MAX_COVER_BYTES {
         return None;
     }
     let mime = pic
         .mime_type()
-        .map(|m| m.as_str().to_string())
-        .unwrap_or_else(|| "image/jpeg".to_string());
-    Some((pic.data().to_vec(), mime))
+        .map(|mime| mime.as_str())
+        .unwrap_or("image/jpeg");
+    local_cover_bytes(pic.data(), mime)
+}
+
+fn local_cover_bytes(bytes: &[u8], mime: &str) -> Option<(Vec<u8>, String)> {
+    let reader = || image::ImageReader::new(Cursor::new(bytes)).with_guessed_format();
+    let Ok((w, h)) = reader().ok()?.into_dimensions() else {
+        // 保留浏览器能够直接解码的其他格式，如原始 GIF 封面。
+        return Some((bytes.to_vec(), mime.to_owned()));
+    };
+    if w <= COVER_SIDE && h <= COVER_SIDE {
+        return Some((bytes.to_vec(), mime.to_owned()));
+    }
+    let mut reader = reader().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let scaled = reader.decode().ok()?.thumbnail(COVER_SIDE, COVER_SIDE);
+    let mut output = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, 86)
+        .encode_image(&scaled)
+        .ok()?;
+    Some((output, "image/jpeg".to_string()))
 }
 
 /// 解码本地 .lrc 字节：支持 UTF-8（含 BOM）、UTF-16 LE/BE（含 BOM），
@@ -188,7 +218,14 @@ pub fn read_lyric(id: &str) -> Option<String> {
         }
     }
 
-    if let Ok(tagged) = Probe::open(&path).and_then(|p| p.read()) {
+    if let Ok(tagged) = Probe::open(&path).and_then(|p| {
+        p.options(
+            ParseOptions::new()
+                .read_properties(false)
+                .read_cover_art(false),
+        )
+        .read()
+    }) {
         for tag in tagged.tags() {
             if let Some(lrc) = tag.get_string(&ItemKey::Lyrics) {
                 let trimmed = lrc.trim();
@@ -298,6 +335,289 @@ fn file_fingerprint(path: &Path) -> (u64, u64) {
     (size, mtime)
 }
 
+/// 只读封面容器头。非标准标签或无法判定的容器由 Lofty 按原有规则读取。
+fn probe_cover(path: &Path, size: u64, kind: FileType) -> Option<bool> {
+    let mut file = BufReader::new(fs::File::open(path).ok()?);
+    match kind {
+        FileType::Flac => {
+            let mut signature = [0; 4];
+            file.read_exact(&mut signature).ok()?;
+            if &signature != b"fLaC" {
+                return None;
+            }
+            probe_flac_cover(&mut file, size)
+        }
+        FileType::Mpeg | FileType::Aac => probe_id3_cover(&mut file, size),
+        FileType::Mp4 => probe_mp4_cover(&mut file, size),
+        FileType::Wav => probe_wav_cover(&mut file, size),
+        _ => None,
+    }
+}
+
+fn probe_flac_cover(file: &mut (impl Read + Seek), end: u64) -> Option<bool> {
+    let mut first = true;
+    while file.stream_position().ok()?.checked_add(4)? <= end {
+        let mut block = [0; 4];
+        file.read_exact(&mut block).ok()?;
+        let block_type = block[0] & 0x7f;
+        let len = u32::from_be_bytes([0, block[1], block[2], block[3]]) as u64;
+        let next = file.stream_position().ok()?.checked_add(len)?;
+        if next > end
+            || block_type > 6
+            || (first && (block_type != 0 || len != 34))
+            || (!first && block_type == 0)
+            || (block_type == 2 && len < 4)
+            || (block_type == 3 && len % 18 != 0)
+            || (block_type == 5 && len < 396)
+        {
+            return None;
+        }
+        first = false;
+        if block_type == 6 {
+            return (len > 32 && len <= MAX_COVER_BYTES + 64 * 1024).then_some(true);
+        }
+        if block_type == 4 && probe_vorbis_cover(file, next)? {
+            return Some(true);
+        }
+        if block[0] & 0x80 != 0 {
+            return Some(false);
+        }
+        file.seek(SeekFrom::Start(next)).ok()?;
+    }
+    None
+}
+
+fn probe_vorbis_cover(file: &mut (impl Read + Seek), end: u64) -> Option<bool> {
+    fn read_len(file: &mut impl Read) -> Option<u64> {
+        let mut len = [0; 4];
+        file.read_exact(&mut len).ok()?;
+        Some(u32::from_le_bytes(len).into())
+    }
+    if file.stream_position().ok()?.checked_add(4)? > end {
+        return None;
+    }
+    let vendor_len = read_len(file)?;
+    let comments = file.stream_position().ok()?.checked_add(vendor_len)?;
+    if comments.checked_add(4)? > end {
+        return None;
+    }
+    file.seek(SeekFrom::Start(comments)).ok()?;
+    for _ in 0..read_len(file)? {
+        if file.stream_position().ok()?.checked_add(4)? > end {
+            return None;
+        }
+        let len = read_len(file)?;
+        let next = file.stream_position().ok()?.checked_add(len)?;
+        if next > end {
+            return None;
+        }
+        let mut prefix = [0; 23]; // METADATA_BLOCK_PICTURE=
+        let prefix_len = prefix.len().min(len as usize);
+        file.read_exact(&mut prefix[..prefix_len]).ok()?;
+        let prefix = &prefix[..prefix_len];
+        if len <= (MAX_COVER_BYTES * 4 / 3) + 64 * 1024
+            && (prefix.eq_ignore_ascii_case(b"METADATA_BLOCK_PICTURE=")
+                || prefix
+                    .get(..9)
+                    .is_some_and(|key| key.eq_ignore_ascii_case(b"COVERART=")))
+        {
+            return Some(true);
+        }
+        file.seek(SeekFrom::Start(next)).ok()?;
+    }
+    (file.stream_position().ok()? == end).then_some(false)
+}
+
+fn syncsafe(bytes: &[u8]) -> Option<u64> {
+    bytes.iter().try_fold(0, |value, &byte| {
+        (byte < 128).then_some((value << 7) | u64::from(byte))
+    })
+}
+
+fn probe_id3_cover(file: &mut (impl Read + Seek), end: u64) -> Option<bool> {
+    if file.stream_position().ok()?.checked_add(10)? > end {
+        return None;
+    }
+    let mut tag = [0; 10];
+    file.read_exact(&mut tag).ok()?;
+    // 扩展头、反同步、页脚和未知标志由 Lofty 处理。
+    if &tag[..3] != b"ID3" || tag[4] == 0xff || tag[5] & !0x20 != 0 {
+        return None;
+    }
+    let tag_end = file
+        .stream_position()
+        .ok()?
+        .checked_add(syncsafe(&tag[6..])?)?;
+    if tag_end > end {
+        return None;
+    }
+    let frame_header = match tag[3] {
+        2 => 6,
+        3 | 4 => 10,
+        _ => return None,
+    };
+    let id_len = if tag[3] == 2 { 3 } else { 4 };
+    loop {
+        let start = file.stream_position().ok()?;
+        let remaining = tag_end.checked_sub(start)?;
+        if remaining == 0 {
+            break;
+        }
+        let mut frame = [0; 10];
+        let header_bytes = remaining.min(frame_header as u64) as usize;
+        file.read_exact(&mut frame[..header_bytes]).ok()?;
+        if frame[0] == 0 {
+            // 限制快探测的填充检查，避免把非零尾部或截断帧误判为填充。
+            if remaining > 64 * 1024 || frame.iter().any(|&byte| byte != 0) {
+                return None;
+            }
+            let mut padding = [0; 1024];
+            let mut left = remaining - header_bytes as u64;
+            while left > 0 {
+                let count = left.min(padding.len() as u64) as usize;
+                file.read_exact(&mut padding[..count]).ok()?;
+                if padding[..count].iter().any(|&byte| byte != 0) {
+                    return None;
+                }
+                left -= count as u64;
+            }
+            break;
+        }
+        if header_bytes != frame_header
+            || !frame[..id_len]
+                .iter()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        {
+            return None;
+        }
+        let len = match tag[3] {
+            2 => u32::from_be_bytes([0, frame[3], frame[4], frame[5]]).into(),
+            3 => u32::from_be_bytes(frame[4..8].try_into().ok()?).into(),
+            _ => syncsafe(&frame[4..8])?,
+        };
+        let next = file.stream_position().ok()?.checked_add(len)?;
+        if next > tag_end || len == 0 {
+            return None;
+        }
+        if (tag[3] == 2 && &frame[..3] == b"PIC") || (tag[3] != 2 && &frame[..4] == b"APIC") {
+            if tag[3] != 2 && frame[9] != 0 {
+                return None;
+            }
+            return (len <= MAX_COVER_BYTES + 64 * 1024).then_some(true);
+        }
+        file.seek(SeekFrom::Start(next)).ok()?;
+    }
+    if tag_end == end {
+        return Some(false);
+    }
+    if end.checked_sub(tag_end)? < 3 {
+        return None;
+    }
+    let mut next = [0; 3];
+    file.seek(SeekFrom::Start(tag_end)).ok()?;
+    file.read_exact(&mut next).ok()?;
+    // 仅在随后的内容具有 MPEG/ADTS 帧同步字时确认无封面。
+    // 堆叠 ID3（ID3）、页脚（3DI）和其他尾部格式均交由 Lofty。
+    (next[0] == 0xff && next[1] & 0xe0 == 0xe0).then_some(false)
+}
+
+fn probe_mp4_cover(file: &mut (impl Read + Seek), end: u64) -> Option<bool> {
+    fn atoms(file: &mut (impl Read + Seek), end: u64, depth: u8) -> Option<bool> {
+        loop {
+            let start = file.stream_position().ok()?;
+            if start == end {
+                return Some(false);
+            }
+            if start.checked_add(8)? > end {
+                return None;
+            }
+            let mut hdr = [0; 8];
+            file.read_exact(&mut hdr).ok()?;
+            let declared = u32::from_be_bytes(hdr[..4].try_into().ok()?);
+            let len = match declared {
+                0 => end - start,
+                1 => {
+                    if start.checked_add(16)? > end {
+                        return None;
+                    }
+                    let mut extended = [0; 8];
+                    file.read_exact(&mut extended).ok()?;
+                    u64::from_be_bytes(extended)
+                }
+                len => u64::from(len),
+            };
+            let next = start.checked_add(len)?;
+            let data_start = file.stream_position().ok()?;
+            if next < data_start || next > end {
+                return None;
+            }
+            let kind = &hdr[4..];
+            if kind == b"covr" {
+                let mut data = [0; 16];
+                if next - data_start <= data.len() as u64
+                    || next - data_start > MAX_COVER_BYTES + 64 * 1024
+                {
+                    return None;
+                }
+                file.read_exact(&mut data).ok()?;
+                let data_len = u32::from_be_bytes(data[..4].try_into().ok()?) as u64;
+                return (&data[4..8] == b"data" && data_len == next - data_start).then_some(true);
+            }
+            if matches!(kind, b"moov" | b"udta" | b"meta" | b"ilst") {
+                if depth == 0 {
+                    return None;
+                }
+                if kind == b"meta" {
+                    if next < data_start.checked_add(4)? {
+                        return None;
+                    }
+                    let mut flags = [0; 4];
+                    file.read_exact(&mut flags).ok()?;
+                    if flags != [0; 4] {
+                        return None;
+                    }
+                }
+                if atoms(file, next, depth - 1)? {
+                    return Some(true);
+                }
+            }
+            file.seek(SeekFrom::Start(next)).ok()?;
+        }
+    }
+    atoms(file, end, 5)
+}
+
+fn probe_wav_cover(file: &mut (impl Read + Seek), end: u64) -> Option<bool> {
+    if end < 12 {
+        return None;
+    }
+    let mut riff = [0; 12];
+    file.read_exact(&mut riff).ok()?;
+    if &riff[..4] != b"RIFF"
+        || &riff[8..] != b"WAVE"
+        || u64::from(u32::from_le_bytes(riff[4..8].try_into().ok()?)) + 8 != end
+    {
+        return None;
+    }
+    while file.stream_position().ok()?.checked_add(8)? <= end {
+        let mut chunk = [0; 8];
+        file.read_exact(&mut chunk).ok()?;
+        let len = u32::from_le_bytes(chunk[4..].try_into().ok()?) as u64;
+        let next = file.stream_position().ok()?.checked_add(len)?;
+        let padded = next.checked_add(len % 2)?;
+        if padded > end {
+            return None;
+        }
+        if (chunk[..4].eq_ignore_ascii_case(b"id3 ") || chunk[..4].eq_ignore_ascii_case(b"id3\0"))
+            && probe_id3_cover(file, next)?
+        {
+            return Some(true);
+        }
+        file.seek(SeekFrom::Start(padded)).ok()?;
+    }
+    (file.stream_position().ok()? == end).then_some(false)
+}
+
 fn parse_audio_file(path: &Path, size: u64, mtime_secs: u64) -> Option<LocalTrackEntry> {
     let ext = path
         .extension()
@@ -322,7 +642,15 @@ fn parse_audio_file(path: &Path, size: u64, mtime_secs: u64) -> Option<LocalTrac
     let mut replay_gain_track_db = None;
     let mut replay_gain_album_db = None;
 
-    if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
+    let mut cover_hint = None;
+    if let Ok(tagged) = Probe::open(path).and_then(|probe| {
+        cover_hint = probe
+            .file_type()
+            .and_then(|kind| probe_cover(path, size, kind));
+        probe
+            .options(ParseOptions::new().read_cover_art(cover_hint.is_none()))
+            .read()
+    }) {
         let props = tagged.properties();
         duration_ms = props.duration().as_millis() as u64;
         bitrate = props.audio_bitrate().unwrap_or(0);
@@ -346,11 +674,11 @@ fn parse_audio_file(path: &Path, size: u64, mtime_secs: u64) -> Option<LocalTrac
                     album = s.to_string();
                 }
             }
-            if let Some(pic) = tag.pictures().first() {
-                if !pic.data().is_empty() && pic.data().len() <= 10 * 1024 * 1024 {
-                    has_cover = true;
-                }
-            }
+            has_cover = cover_hint.unwrap_or_else(|| {
+                tag.pictures().first().is_some_and(|pic| {
+                    !pic.data().is_empty() && pic.data().len() as u64 <= MAX_COVER_BYTES
+                })
+            });
             let (tg, ag) = extract_replay_gain(tag);
             replay_gain_track_db = tg;
             replay_gain_album_db = ag;
@@ -443,7 +771,7 @@ fn scan_dirs_incremental(
             }
         }
     }
-    list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    list.sort_by_cached_key(|entry| entry.title.to_lowercase());
     *LOCAL_TRACKS.lock().unwrap() = map;
     list
 }
@@ -566,8 +894,9 @@ pub async fn get_local_music(app: AppHandle) -> Result<Value, String> {
         .await
         .map_err(|e| e.to_string())?
     } else {
-        let mut list: Vec<LocalTrackEntry> = LOCAL_TRACKS.lock().unwrap().values().cloned().collect();
-        list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        let mut list: Vec<LocalTrackEntry> =
+            LOCAL_TRACKS.lock().unwrap().values().cloned().collect();
+        list.sort_by_cached_key(|entry| entry.title.to_lowercase());
         list
     };
     let tracks: Vec<Value> = entries.iter().map(entry_to_json).collect();
@@ -596,6 +925,68 @@ pub(crate) fn sanitize_filename(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{decode_lrc_bytes, parse_replay_gain_db, sanitize_filename};
+
+    #[test]
+    fn cover_probes_read_id3_and_flac_headers_without_the_picture_payload() {
+        use std::io::{Cursor, Seek};
+        let mut header = b"ID3".to_vec();
+        header.extend([3, 0, 0, 0, 0, 0, 30]);
+        header.extend(b"APIC");
+        header.extend([0, 0, 0, 20, 0, 0]);
+        let mut id3 = Cursor::new(header);
+        assert_eq!(super::probe_id3_cover(&mut id3, 40), Some(true));
+        assert_eq!(id3.stream_position().unwrap(), 20);
+
+        let mut flac = vec![0, 0, 0, 34];
+        flac.resize(38, 0);
+        flac.extend([0x86, 0x00, 0x40, 0x00]);
+        let mut flac = Cursor::new(flac);
+        assert_eq!(super::probe_flac_cover(&mut flac, 42 + 16384), Some(true));
+        assert_eq!(flac.stream_position().unwrap(), 42);
+        flac.set_position(0);
+        assert_eq!(super::probe_flac_cover(&mut flac, 10), None);
+    }
+
+    #[test]
+    fn stacked_id3_tags_and_ambiguous_trailers_fall_back_to_lofty() {
+        use std::io::Cursor;
+        let empty_tag = b"ID3\x03\0\0\0\0\0\0";
+        let cover_tag = b"ID3\x03\0\0\0\0\0\x0bAPIC\0\0\0\x01\0\0\0";
+        for suffix in [&cover_tag[..], &b"3DI\x04\0\x10\0\0\0\0"[..], &b"ID"[..]] {
+            let bytes = [empty_tag.as_slice(), suffix].concat();
+            let end = bytes.len() as u64;
+            assert_eq!(super::probe_id3_cover(&mut Cursor::new(bytes), end), None);
+        }
+        let bytes = [empty_tag.as_slice(), &b"\xff\xfb\x90"[..]].concat();
+        assert_eq!(super::probe_id3_cover(&mut Cursor::new(bytes), 13), Some(false));
+    }
+
+    #[test]
+    fn malformed_cover_containers_fall_back_to_lofty() {
+        use std::io::Cursor;
+        for bytes in [b"\0\0\0\x08free\x01".as_slice(), b"\0\0\0\x01moov\0\0\0\0"] {
+            assert_eq!(super::probe_mp4_cover(&mut Cursor::new(bytes), bytes.len() as u64), None);
+        }
+        let mut flac = vec![0, 0, 0, 34];
+        flac.resize(38, 0);
+        flac.extend([0x86, 0, 0, 1, 0]);
+        let end = flac.len() as u64;
+        assert_eq!(super::probe_flac_cover(&mut Cursor::new(flac), end), None);
+        let wav = b"RIFF\x0d\0\0\0WAVEdata\x01\0\0\0\0";
+        assert_eq!(super::probe_wav_cover(&mut Cursor::new(wav), wav.len() as u64), None);
+    }
+
+    #[test]
+    fn oversized_local_covers_are_served_as_smaller_jpegs() {
+        use std::io::Cursor;
+        let mut png = Cursor::new(Vec::new());
+        let cover = image::DynamicImage::new_rgb8(800, 600);
+        cover.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let (data, mime) = super::local_cover_bytes(&png.into_inner(), "image/png").unwrap();
+        assert_eq!(mime, "image/jpeg");
+        let decoded = image::load_from_memory(&data).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (512, 384));
+    }
 
     #[test]
     fn sanitize_filename_strips_windows_illegal_chars() {

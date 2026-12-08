@@ -73,6 +73,7 @@
             @click="openArtist(ar.id)"
           >
             <img
+              decoding="async"
               :src="coverOf(ar)"
               class="e-cover round"
               loading="lazy"
@@ -110,6 +111,7 @@
             @click="playSong(track)"
           >
             <img
+              decoding="async"
               :src="songCoverOf(track)"
               class="s-cover"
               loading="lazy"
@@ -149,7 +151,13 @@
             class="entity-row"
             @click="openAlbum(al.id)"
           >
-            <img :src="coverOf(al)" class="e-cover" loading="lazy" alt="" />
+            <img
+              decoding="async"
+              :src="coverOf(al)"
+              class="e-cover"
+              loading="lazy"
+              alt=""
+            />
             <div class="e-meta">
               <div class="e-title">{{ al.name }}</div>
               <div class="e-sub">{{ al.artist?.name || '' }}</div>
@@ -178,7 +186,13 @@
             class="entity-row"
             @click="openPlaylist(pl.id)"
           >
-            <img :src="coverOf(pl)" class="e-cover" loading="lazy" alt="" />
+            <img
+              decoding="async"
+              :src="coverOf(pl)"
+              class="e-cover"
+              loading="lazy"
+              alt=""
+            />
             <div class="e-meta">
               <div class="e-title">{{ pl.name }}</div>
               <div class="e-sub">
@@ -204,7 +218,13 @@
         :class="{ playing: isPlayingTrack(track.id) }"
         @click="playSong(track)"
       >
-        <img :src="songCoverOf(track)" class="s-cover" loading="lazy" alt="" />
+        <img
+          decoding="async"
+          :src="songCoverOf(track)"
+          class="s-cover"
+          loading="lazy"
+          alt=""
+        />
         <div class="s-meta">
           <div class="s-title">{{ track.name }}</div>
           <div class="s-sub">{{ songSubOf(track) }}</div>
@@ -230,7 +250,13 @@
         class="entity-row"
         @click="openArtist(ar.id)"
       >
-        <img :src="coverOf(ar)" class="e-cover round" loading="lazy" alt="" />
+        <img
+          decoding="async"
+          :src="coverOf(ar)"
+          class="e-cover round"
+          loading="lazy"
+          alt=""
+        />
         <div class="e-meta">
           <div class="e-title">{{ ar.name }}</div>
           <div class="e-sub">
@@ -252,7 +278,13 @@
         class="entity-row"
         @click="openAlbum(al.id)"
       >
-        <img :src="coverOf(al)" class="e-cover" loading="lazy" alt="" />
+        <img
+          decoding="async"
+          :src="coverOf(al)"
+          class="e-cover"
+          loading="lazy"
+          alt=""
+        />
         <div class="e-meta">
           <div class="e-title">{{ al.name }}</div>
           <div class="e-sub">{{ al.artist?.name || '' }}</div>
@@ -272,7 +304,13 @@
         class="entity-row"
         @click="openPlaylist(pl.id)"
       >
-        <img :src="coverOf(pl)" class="e-cover" loading="lazy" alt="" />
+        <img
+          decoding="async"
+          :src="coverOf(pl)"
+          class="e-cover"
+          loading="lazy"
+          alt=""
+        />
         <div class="e-meta">
           <div class="e-title">{{ pl.name }}</div>
           <div class="e-sub">

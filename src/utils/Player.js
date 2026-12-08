@@ -14,12 +14,13 @@ import store from '@/store';
 import { isAccountLoggedIn } from '@/utils/auth';
 import {
   cacheTrackSource,
+  getSourceCacheVersion,
   getTrackSource,
   deleteTrackSource,
   migrateTrackSourceToBlob,
 } from '@/utils/db';
 import { isCreateMpris, isCreateTray } from '@/utils/platform';
-import { isAndroidEnv } from '@/utils/mobile';
+import { isAndroidEnv, mobileState, syncAndroidPlayback } from '@/utils/mobile';
 import { lxResolveMusicUrl } from '@/utils/downloadClient';
 import { Howl, Howler } from 'howler';
 import { markRaw } from 'vue';
@@ -28,6 +29,7 @@ import { decode as base642Buffer } from '@/utils/base64';
 import audioEngine, { computeTrackNormalizationDb } from '@/utils/audioEngine';
 import {
   LEVEL_DISPLAY_LABELS,
+  LEVEL_TO_BR,
   detectAudioMagic,
   extToAudioMime,
   extractExtFromUrl,
@@ -120,6 +122,59 @@ const electron =
   process.env.IS_ELECTRON === true ? window.require('electron') : null;
 const ipcRenderer =
   process.env.IS_ELECTRON === true ? electron.ipcRenderer : null;
+const pendingMprisMetadata = new Map();
+let mprisListenerRegistered = false;
+
+function resolveAudioProxyUrl(url) {
+  return url.startsWith('/audio-proxy?')
+    ? new URL(url, window.location.origin).href
+    : url;
+}
+
+function resolveBilibiliSource(track, url, from, cacheVersion) {
+  const streaming =
+    typeof url === 'string' &&
+    (url.startsWith('/audio-proxy?') || /^https?:\/\//i.test(url));
+  let sourceUrl = null;
+  let buffer = null;
+  let mime = 'audio/mp4';
+  let ext = 'm4a';
+  if (streaming) {
+    sourceUrl = resolveAudioProxyUrl(url);
+    ext = extractExtFromUrl(sourceUrl) || ext;
+    mime = extToAudioMime(ext) || mime;
+  } else {
+    buffer = base642Buffer(url);
+    const magic = detectAudioMagic(buffer);
+    if (!magic.valid) return null;
+    mime = magic.mime || mime;
+    ext = magic.ext || ext;
+  }
+  if (store.state.settings.automaticallyCacheSongs) {
+    cacheTrackSource(
+      track,
+      sourceUrl || `data:${mime};base64,${url}`,
+      128000,
+      from,
+      {
+        mime,
+        ext,
+        cacheVersion,
+      }
+    ).catch(() => {});
+  }
+  return { sourceUrl, buffer, mime, ext };
+}
+
+function unmSourcesWithoutBilibili() {
+  const sources = String(store.state.settings.unmSource || '')
+    .split(',')
+    .map(source => source.trim().toLowerCase())
+    .filter(source => source && source !== 'bilibili');
+  if (isAndroidEnv()) return 'kugou';
+  return sources.join(',') || 'pyncm,kugou,ytdl';
+}
+
 const delay = ms =>
   new Promise(resolve => {
     setTimeout(() => {
@@ -128,6 +183,8 @@ const delay = ms =>
   });
 const excludeSaveKeys = [
   '_playing',
+  '_loadedTrack',
+  'createdBlobRecords',
   '_loading',
   '_pendingTrackId',
   '_loadingStage',
@@ -148,6 +205,8 @@ const excludeSaveKeys = [
   '_preloadAttemptedKey',
   '_metaPrewarmKey',
   '_seekGraceUntil',
+  '_lastExplicitSeekGrace',
+  '_lastAndroidForcedSeekGrace',
   '_lastScrobbledKey',
   '_startedPlayKey',
   '_lastNotifiedTrackKey',
@@ -259,6 +318,8 @@ export default class {
     this._preloadAttemptedKey = '';
     this._metaPrewarmKey = '';
     this._seekGraceUntil = 0;
+    this._lastExplicitSeekGrace = 0;
+    this._lastAndroidForcedSeekGrace = 0;
     this._lastScrobbledKey = '';
     this._startedPlayKey = '';
     this._lastNotifiedTrackKey = '';
@@ -379,9 +440,12 @@ export default class {
     let duration = ~~(trackDuration / 1000);
     return duration > 1 ? duration - 1 : duration;
   }
-  _seekHowler(targetTime) {
+  _seekHowler(targetTime, { explicit = true } = {}) {
+    const currentTrack = this._isPersonalFM
+      ? this._personalFMTrack
+      : this._currentTrack;
     const howlerDur = this._howler?.duration();
-    const fallbackDur = (this._currentTrack?.dt || 0) / 1000;
+    const fallbackDur = (currentTrack?.dt || 0) / 1000;
     const maxDur =
       typeof howlerDur === 'number' && howlerDur > 0 ? howlerDur : fallbackDur;
     const num = Number(targetTime);
@@ -390,13 +454,24 @@ export default class {
       : 0;
     // 立即同步响应式 _progress，避免松手瞬间 VueSlider 回弹到旧位置（暂停态同理）
     this._progress = clamped;
-    this._seekGraceUntil = Date.now() + 1200;
+    this._seekGraceUntil = Math.max(
+      Date.now() + 1200,
+      this._seekGraceUntil + 1
+    );
+    if (explicit) this._lastExplicitSeekGrace = this._seekGraceUntil;
     if (this._howler) {
       const soundId = this._howler._sounds?.[0]?._id;
       if (soundId !== undefined) {
         this._howler.seek(clamped, soundId);
       } else {
         this._howler.seek(clamped);
+      }
+    }
+    if (explicit && isAndroidEnv() && mobileState.isMobile) {
+      if (
+        syncAndroidPlayback(currentTrack, clamped, this._playing === true, true)
+      ) {
+        this._lastAndroidForcedSeekGrace = this._seekGraceUntil;
       }
     }
     return clamped;
@@ -471,6 +546,10 @@ export default class {
   }
   _setPlaying(isPlaying) {
     this._playing = isPlaying;
+    if (!isPlaying) {
+      if (this._currentPlayContext) this._currentPlayContext.autoplay = false;
+      audioEngine.suspend();
+    }
     if (isCreateTray) {
       ipcRenderer?.send('updateTrayPlayState', this._playing);
     }
@@ -489,7 +568,7 @@ export default class {
           // HTML5 <audio> 异步 Range seek 未完成前忽略旧位置，防止定时器把进度拉回弹
           if (inSeekGrace) {
             if (Math.abs(seek - this._progress) <= 3) {
-              this._seekGraceUntil = 0;
+              if (!isAndroidEnv()) this._seekGraceUntil = 0;
               if (Math.abs(seek - this._progress) >= 0.2) {
                 this._progress = seek;
               }
@@ -759,6 +838,8 @@ export default class {
         normMode,
         normGainDb
       );
+      if (this._playing) audioEngine.resume(node);
+      else audioEngine.suspend();
     } else if (this.currentTrack?.id) {
       const pos = this.seek(null, false) || 0;
       const wasPlaying = this.playing;
@@ -1067,6 +1148,9 @@ export default class {
       lxScriptId: '',
       lxGeneration: 0,
       unmTried: false,
+      unmSource: '',
+      bilibiliRefreshed: false,
+      bilibiliFallbackTried: false,
       networkRetries: 0,
       playRetries: 0,
       recovering: false,
@@ -1082,6 +1166,7 @@ export default class {
         const node = s?._node;
         if (node) {
           try {
+            audioEngine.detachAudioElement(node);
             node._unlocked = false;
             node.pause?.();
             node.removeAttribute?.('src');
@@ -1160,6 +1245,30 @@ export default class {
     }
     return false;
   }
+  async _recoverBilibiliSource(track, ctx, isStale, onStage) {
+    const attempts = [
+      ['bilibiliRefreshed', 'bilibili', 'Bilibili 音源链接失效，正在刷新…'],
+      [
+        'bilibiliFallbackTried',
+        unmSourcesWithoutBilibili(),
+        '正在匹配其他解灰音源…',
+      ],
+    ];
+    for (const [flag, unmSources, stage] of attempts) {
+      if (ctx[flag] || isStale()) continue;
+      ctx[flag] = true;
+      onStage?.(stage);
+      const resolved = await this._resolveUnmSource(track, unmSources).catch(
+        () => null
+      );
+      if (isStale()) {
+        if (resolved?.blobUrl) URL.revokeObjectURL(resolved.blobUrl);
+        return null;
+      }
+      if (resolved?.sourceUrl) return resolved;
+    }
+    return null;
+  }
   async _handlePendingLoadError(errCode, howler, ctx) {
     if (
       this._pendingHowler !== howler ||
@@ -1207,8 +1316,27 @@ export default class {
         return;
       }
 
+      if (ctx.sourceType === 'unm' && ctx.unmSource === 'bilibili') {
+        const recovered = await this._recoverBilibiliSource(
+          track,
+          ctx,
+          isStale,
+          stage => (this._loadingStage = stage)
+        );
+        if (isStale()) return;
+        if (recovered) {
+          ctx.recovering = false;
+          this._bufferPendingHowler(ctx, recovered);
+          return;
+        }
+      }
+
       // 0. 偶发网络断流（code 1/2）：允许同源重试一次，避免无限循环
-      if ((errCode === 1 || errCode === 2) && ctx.networkRetries < 1) {
+      if (
+        !ctx.bilibiliFallbackTried &&
+        (errCode === 1 || errCode === 2) &&
+        ctx.networkRetries < 1
+      ) {
         ctx.networkRetries += 1;
         this._loadingStage = '网络波动，正在重新连接…';
         const retried = await this._resolveTrackSource(track, {
@@ -1388,6 +1516,12 @@ export default class {
 
     const resumeProgress = this.progress || 0;
     const shouldAutoplay = ctx.autoplay !== false;
+    const switchSeq = this._switchSeq;
+    const isStale = () =>
+      this._switchSeq !== switchSeq ||
+      this._howler !== howler ||
+      this.currentTrackID !== track.id ||
+      this._currentPlayContext?.seq !== ctxSeq;
 
     try {
       // 本地文件无云端降级源，直接给出准确原因并切歌
@@ -1403,6 +1537,25 @@ export default class {
           msg
         );
         return;
+      }
+
+      if (ctx.sourceType === 'unm' && ctx.unmSource === 'bilibili') {
+        const recovered = await this._recoverBilibiliSource(
+          track,
+          ctx,
+          isStale
+        );
+        if (isStale()) return;
+        if (recovered) {
+          ctx.unmSource = recovered.unmSource || '';
+          ctx.ext = recovered.ext || '';
+          ctx.recovering = false;
+          this._audioSourceMeta = recovered.audioSourceMeta;
+          this._replaceBlobRecords(recovered.blobUrl);
+          this._playAudioSource(recovered.sourceUrl, ctx.autoplay !== false);
+          this._seekHowler(resumeProgress, { explicit: false });
+          return;
+        }
       }
 
       // 1. 若当前播放来自 IndexedDB 缓存，先删除可能损坏/失效的缓存并重新在线拉取
@@ -1660,16 +1813,27 @@ export default class {
     this._howler = howler;
 
     // Android 端由 Chromium WebView 独占管理 AudioFocus；若外部应用/来电抢占焦点触发原生 pause，同步回播放状态
-    if (isAndroidEnv()) {
+    if (mobileState.isMobile && isAndroidEnv()) {
       const audioNode = howler._sounds?.[0]?._node;
       if (audioNode && !audioNode.__ypmAndroidPauseBound) {
         audioNode.__ypmAndroidPauseBound = true;
         audioNode.addEventListener('pause', () => {
           if (this._howler !== howler || this._loading) return;
+          if (Date.now() < (this._seekGraceUntil || 0)) return;
           if (audioNode.paused && !audioNode.ended && this._playing) {
             this._setPlaying(false);
           }
         });
+      }
+      if (audioNode && !audioNode.__ypmAudioEnginePlayBound) {
+        audioNode.__ypmAudioEnginePlayBound = true;
+        const resume = () => {
+          if (this._howler === howler && !audioNode.paused) {
+            audioEngine.resume(audioNode);
+          }
+        };
+        audioNode.addEventListener('play', resume);
+        audioNode.addEventListener('playing', resume);
       }
     }
 
@@ -1686,6 +1850,7 @@ export default class {
           normMode,
           this._computeNormGainDb(this._currentTrack)
         );
+        if (!autoplay && !this._playing) audioEngine.suspend();
       }
     }
 
@@ -1696,6 +1861,8 @@ export default class {
       const ctx = this._currentPlayContext;
       const retries = ctx?.networkRetries || 0;
       if (
+        ctx?.unmSource === 'bilibili' ||
+        ctx?.bilibiliFallbackTried ||
         errCode === 3 ||
         errCode === 4 ||
         typeof errCode === 'string' ||
@@ -1719,7 +1886,11 @@ export default class {
       if (this._howler !== howler) return;
       const ctx = this._currentPlayContext;
       const retries = ctx?.playRetries || 0;
-      if (retries >= 1) {
+      if (
+        ctx?.unmSource === 'bilibili' ||
+        ctx?.bilibiliFallbackTried ||
+        retries >= 1
+      ) {
         this._handleMediaLoadError(4, howler);
         return;
       }
@@ -1792,10 +1963,52 @@ export default class {
     this._replaceBlobRecords(source, 0);
     return source;
   }
-  async _getAudioSourceFromCache(id, options = {}) {
+  _sourceQualityRequest(
+    track,
+    { levelOverride = null, prefetch = false } = {}
+  ) {
+    const activeOverride =
+      !prefetch &&
+      String(this._trackQualityOverride?.trackId) === String(track.id)
+        ? this._trackQualityOverride?.level
+        : null;
+    const override = levelOverride || activeOverride;
+    return {
+      requestedLevel: override
+        ? resolveQualityLevel(override)
+        : resolveTrackQualityLevel(store.state.settings?.musicQuality, track),
+      override,
+    };
+  }
+  _isSourceCacheQualityCompatible(record, { requestedLevel, override }) {
+    if (record.from?.startsWith('unm:')) return !override;
+    const level = String(record.level || '')
+      .trim()
+      .toLowerCase();
+    if (level) return level === requestedLevel;
+    if (override) return false;
+    const targetBitRate = Number(LEVEL_TO_BR[requestedLevel]);
+    const cachedBitRate = Number(record.bitRate);
+    // 旧记录没有档位，只有两边的码率都已知时才做粗略比对。
+    return (
+      !targetBitRate ||
+      !cachedBitRate ||
+      Math.abs(cachedBitRate - targetBitRate) <= targetBitRate * 0.1
+    );
+  }
+  async _getAudioSourceFromCache(track, options = {}) {
     const { prefetch = false } = options;
+    const { id } = track;
     const t = await getTrackSource(id);
-    if (!t?.source) return null;
+    if (
+      !t?.source ||
+      this._isLxCacheStale(t) ||
+      !this._isSourceCacheQualityCompatible(
+        t,
+        this._sourceQualityRequest(track, options)
+      )
+    )
+      return null;
     // 过小的缓存几乎一定是试听片段/失败半包，黑胶 VIP 也该丢弃重拉
     // 完整 320k 约 2.4MB/分钟；小于 200KB 直接视为无效
     const size = t.source.size ?? t.source.byteLength ?? (t.source.length || 0);
@@ -1865,17 +2078,8 @@ export default class {
   _getAudioSourceFromNetease(track, options = {}) {
     const { levelOverride = null, prefetch = false } = options;
     if (isAccountLoggedIn()) {
-      const activeOverride =
-        !prefetch &&
-        this._trackQualityOverride &&
-        String(this._trackQualityOverride.trackId) === String(track.id)
-          ? this._trackQualityOverride.level
-          : null;
-      const requestedLevel = levelOverride
-        ? resolveQualityLevel(levelOverride)
-        : activeOverride
-          ? resolveQualityLevel(activeOverride)
-          : resolveTrackQualityLevel(store.state.settings?.musicQuality, track);
+      const { requestedLevel } = this._sourceQualityRequest(track, options);
+      const cacheVersion = getSourceCacheVersion(track.id);
       return getMP3(track.id, requestedLevel).then(result => {
         // API 失败时 result 可能为 undefined（修复 reject 后更常见）
         const info = result?.data?.[0];
@@ -1916,6 +2120,7 @@ export default class {
           cacheTrackSource(track, source, info.br, 'netease', {
             ext: actualExt,
             level: actualLevel,
+            cacheVersion,
           }).catch(() => {});
         }
         return source;
@@ -1965,23 +2170,14 @@ export default class {
     return false;
   }
   async _getAudioSourceFromLxSource(track, options = {}) {
-    const { levelOverride = null, prefetch = false } = options;
+    const { prefetch = false } = options;
     if (process.env.IS_TAURI !== true) return null;
     const lxCfg = store.state.lxSourceState?.config;
     if (!lxCfg || lxCfg.enabled === false || !lxCfg.activeScriptId) {
       return null;
     }
-    const activeOverride =
-      !prefetch &&
-      this._trackQualityOverride &&
-      String(this._trackQualityOverride.trackId) === String(track.id)
-        ? this._trackQualityOverride.level
-        : null;
-    const requestedLevel = levelOverride
-      ? resolveQualityLevel(levelOverride)
-      : activeOverride
-        ? resolveQualityLevel(activeOverride)
-        : resolveTrackQualityLevel(store.state.settings?.musicQuality, track);
+    const { requestedLevel } = this._sourceQualityRequest(track, options);
+    const cacheVersion = getSourceCacheVersion(track.id);
 
     const res = await lxResolveMusicUrl(track, requestedLevel, prefetch).catch(
       () => null
@@ -1989,7 +2185,7 @@ export default class {
     if (!res?.url) return null;
 
     // 优先走受控短期 token 同源代理，兼顾 SSRF 校验、nosniff 与 Web Audio EQ 零 CORS 障碍
-    const playUrl = res.proxyUrl || res.url;
+    const playUrl = resolveAudioProxyUrl(res.proxyUrl || res.url);
     const lxFrom = `lx:${res.scriptName || 'LX'}`;
     const ext = normalizeExt(res.ext) || extractExtFromUrl(res.url) || 'mp3';
     const bitRate = Number(res.bitRate) || 320000;
@@ -2001,6 +2197,7 @@ export default class {
         level: actualLevel,
         lxScriptId: res.scriptId || '',
         lxScriptVersion: res.scriptVersion || '',
+        cacheVersion,
       }).catch(() => {});
     }
 
@@ -2060,6 +2257,7 @@ export default class {
       }
     };
 
+    const cacheVersion = getSourceCacheVersion(track.id);
     const retrieveSongInfo = await ipcRenderer.invoke(
       'unblock-music',
       store.state.settings.unmSource,
@@ -2084,28 +2282,18 @@ export default class {
     const unmFrom = `unm:${retrieveSongInfo.source || 'unm'}`;
 
     if (retrieveSongInfo.source === 'bilibili') {
-      const buffer = base642Buffer(retrieveSongInfo.url);
-      const magic = detectAudioMagic(buffer);
-      if (!magic.valid) {
+      const source = resolveBilibiliSource(
+        track,
+        retrieveSongInfo.url,
+        unmFrom,
+        cacheVersion
+      );
+      if (!source) {
         console.warn('[Player] Bilibili 解灰返回非音频内容，跳过');
         return null;
       }
-      const mime = magic.mime || 'audio/mp4';
-      const ext = magic.ext || 'm4a';
-
-      if (store.state.settings.automaticallyCacheSongs) {
-        cacheTrackSource(
-          track,
-          `data:${mime};base64,${retrieveSongInfo.url}`,
-          128000,
-          unmFrom,
-          { mime, ext }
-        ).catch(() => {});
-      }
-
-      if (prefetch) {
-        return 'cached';
-      }
+      const { sourceUrl, buffer, mime, ext } = source;
+      if (prefetch) return sourceUrl || 'cached';
 
       this._audioSourceMeta = formatQualityBadge(unmFrom, 128000, ext);
       if (
@@ -2113,16 +2301,18 @@ export default class {
         this._currentPlayContext.trackId === track.id
       ) {
         this._currentPlayContext.sourceType = 'unm';
+        this._currentPlayContext.unmSource = sourceUrl ? 'bilibili' : '';
         this._currentPlayContext.ext = ext;
         this._currentPlayContext.unmTried = true;
       }
-      return this._getAudioSourceBlobURL(buffer, mime);
+      return sourceUrl || this._getAudioSourceBlobURL(buffer, mime);
     }
 
     const ext = extractExtFromUrl(retrieveSongInfo.url);
     if (store.state.settings.automaticallyCacheSongs) {
       cacheTrackSource(track, retrieveSongInfo.url, 128000, unmFrom, {
         ext,
+        cacheVersion,
       }).catch(() => {});
     }
 
@@ -2136,6 +2326,7 @@ export default class {
       this._currentPlayContext.trackId === track.id
     ) {
       this._currentPlayContext.sourceType = 'unm';
+      this._currentPlayContext.unmSource = '';
       this._currentPlayContext.ext = ext;
       this._currentPlayContext.unmTried = true;
     }
@@ -2160,7 +2351,7 @@ export default class {
       }
       return Promise.resolve(`/local/audio?id=${encodeURIComponent(track.id)}`);
     }
-    return this._getAudioSourceFromCache(String(track.id), { prefetch })
+    return this._getAudioSourceFromCache(track, { prefetch })
       .then(source => {
         return source ?? this._getAudioSourceFromNetease(track, { prefetch });
       })
@@ -2293,6 +2484,7 @@ export default class {
     ctx.lxScriptId = entry.contextSnapshot?.lxScriptId || '';
     ctx.lxGeneration = Number(entry.contextSnapshot?.lxGeneration) || 0;
     ctx.unmTried = Boolean(entry.contextSnapshot?.unmTried);
+    ctx.unmSource = entry.contextSnapshot?.unmSource || '';
     this._currentPlayContext = ctx;
 
     this._replaceBlobRecords(entry.blobUrl || null, crossfadeMs);
@@ -2355,7 +2547,12 @@ export default class {
     // 1. 优先查 IndexedDB 缓存（若来自已停用/切换的 LX 脚本则跳过陈旧缓存）
     if (!skipCache) {
       const cached = await getTrackSource(String(track.id)).catch(() => null);
-      if (cached?.source && !this._isLxCacheStale(cached)) {
+      const quality = this._sourceQualityRequest(track, options);
+      if (
+        cached?.source &&
+        !this._isLxCacheStale(cached) &&
+        this._isSourceCacheQualityCompatible(cached, quality)
+      ) {
         const size =
           cached.source.size ??
           cached.source.byteLength ??
@@ -2384,10 +2581,7 @@ export default class {
               cached.level || ''
             ),
             sourceType: 'cache',
-            requestedLevel: resolveTrackQualityLevel(
-              store.state.settings?.musicQuality,
-              track
-            ),
+            requestedLevel: quality.requestedLevel,
             actualLevel: cached.level || '',
             ext,
             lxScriptId: String(cached.from || '').startsWith('lx:')
@@ -2406,20 +2600,8 @@ export default class {
     if (!skipNetease) {
       onStage?.('正在获取音源…');
       if (isAccountLoggedIn()) {
-        const activeOverride =
-          !prefetch &&
-          this._trackQualityOverride &&
-          String(this._trackQualityOverride.trackId) === String(track.id)
-            ? this._trackQualityOverride.level
-            : null;
-        const requestedLevel = levelOverride
-          ? resolveQualityLevel(levelOverride)
-          : activeOverride
-            ? resolveQualityLevel(activeOverride)
-            : resolveTrackQualityLevel(
-                store.state.settings?.musicQuality,
-                track
-              );
+        const { requestedLevel } = this._sourceQualityRequest(track, options);
+        const cacheVersion = getSourceCacheVersion(track.id);
         const result = await getMP3(track.id, requestedLevel).catch(() => null);
         const info = result?.data?.[0];
         if (info?.url && !this._isTrialSongUrl(info)) {
@@ -2433,6 +2615,7 @@ export default class {
             cacheTrackSource(track, sourceUrl, info.br, 'netease', {
               ext: actualExt,
               level: actualLevel,
+              cacheVersion,
             }).catch(() => {});
           }
           return {
@@ -2479,24 +2662,15 @@ export default class {
       lxCfg?.activeScriptId
     ) {
       onStage?.('正在通过 LX 自定义源解析…');
-      const activeOverride =
-        !prefetch &&
-        this._trackQualityOverride &&
-        String(this._trackQualityOverride.trackId) === String(track.id)
-          ? this._trackQualityOverride.level
-          : null;
-      const requestedLevel = levelOverride
-        ? resolveQualityLevel(levelOverride)
-        : activeOverride
-          ? resolveQualityLevel(activeOverride)
-          : resolveTrackQualityLevel(store.state.settings?.musicQuality, track);
+      const { requestedLevel } = this._sourceQualityRequest(track, options);
+      const cacheVersion = getSourceCacheVersion(track.id);
       const lxRes = await lxResolveMusicUrl(
         track,
         requestedLevel,
         prefetch
       ).catch(() => null);
       if (lxRes?.url) {
-        const sourceUrl = lxRes.proxyUrl || lxRes.url;
+        const sourceUrl = resolveAudioProxyUrl(lxRes.proxyUrl || lxRes.url);
         const lxFrom = `lx:${lxRes.scriptName || 'LX'}`;
         const ext =
           normalizeExt(lxRes.ext) || extractExtFromUrl(lxRes.url) || 'mp3';
@@ -2508,6 +2682,7 @@ export default class {
             level: actualLevel,
             lxScriptId: lxRes.scriptId || '',
             lxScriptVersion: lxRes.scriptVersion || '',
+            cacheVersion,
           }).catch(() => {});
         }
         return {
@@ -2535,18 +2710,22 @@ export default class {
     }
 
     // 3. 官方与 LX 均无可用源时解析 UNM 解灰源
+    if (skipUnm) return null;
+    onStage?.('正在解灰匹配音源…');
+    return this._resolveUnmSource(track);
+  }
+  async _resolveUnmSource(track, unmSources = store.state.settings.unmSource) {
     if (
-      skipUnm ||
-      (process.env.IS_ELECTRON !== true && process.env.IS_TAURI !== true) ||
+      !ipcRenderer ||
       store.state.settings.enableUnblockNeteaseMusic === false
     ) {
       return null;
     }
-    onStage?.('正在解灰匹配音源…');
     const searchMode =
       store.state.settings.unmSearchMode === 'order-first' ? 1 : 0;
+    const cacheVersion = getSourceCacheVersion(track.id);
     const retrieveSongInfo = await ipcRenderer
-      .invoke('unblock-music', store.state.settings.unmSource, track, {
+      .invoke('unblock-music', unmSources, track, {
         enableFlac: store.state.settings.unmEnableFlac || null,
         proxyUri: store.state.settings.unmProxyUri || null,
         searchMode,
@@ -2561,26 +2740,23 @@ export default class {
 
     const unmFrom = `unm:${retrieveSongInfo.source || 'unm'}`;
     if (retrieveSongInfo.source === 'bilibili') {
-      const buffer = base642Buffer(retrieveSongInfo.url);
-      const magic = detectAudioMagic(buffer);
-      if (!magic.valid) return null;
-      const mime = magic.mime || 'audio/mp4';
-      const ext = magic.ext || 'm4a';
-      if (store.state.settings.automaticallyCacheSongs) {
-        cacheTrackSource(
-          track,
-          `data:${mime};base64,${retrieveSongInfo.url}`,
-          128000,
-          unmFrom,
-          { mime, ext }
-        ).catch(() => {});
-      }
-      const blobUrl = URL.createObjectURL(new Blob([buffer], { type: mime }));
+      const source = resolveBilibiliSource(
+        track,
+        retrieveSongInfo.url,
+        unmFrom,
+        cacheVersion
+      );
+      if (!source) return null;
+      const { sourceUrl, buffer, mime, ext } = source;
+      const blobUrl = sourceUrl
+        ? null
+        : this._createTypedAudioBlobURL(buffer, mime);
       return {
-        sourceUrl: blobUrl,
+        sourceUrl: sourceUrl || blobUrl,
         blobUrl,
         audioSourceMeta: formatQualityBadge(unmFrom, 128000, ext),
         sourceType: 'unm',
+        unmSource: sourceUrl ? 'bilibili' : '',
         requestedLevel: '',
         actualLevel: '',
         ext,
@@ -2592,6 +2768,7 @@ export default class {
     if (store.state.settings.automaticallyCacheSongs) {
       cacheTrackSource(track, retrieveSongInfo.url, 128000, unmFrom, {
         ext,
+        cacheVersion,
       }).catch(() => {});
     }
     return {
@@ -2758,6 +2935,7 @@ export default class {
         lxScriptId: resolved.lxScriptId || '',
         lxGeneration: Number(resolved.lxGeneration) || 0,
         unmTried: resolved.unmTried,
+        unmSource: resolved.unmSource,
       },
       qualityKey,
       eqEnabled,
@@ -2806,6 +2984,7 @@ export default class {
     if (resolved.lxScriptId) ctx.lxScriptId = resolved.lxScriptId;
     if (resolved.lxGeneration) ctx.lxGeneration = resolved.lxGeneration;
     ctx.unmTried = Boolean(ctx.unmTried || resolved.unmTried);
+    ctx.unmSource = resolved.unmSource || '';
 
     const track = ctx.track;
     const eqEnabled = this._isWebAudioNeeded();
@@ -3019,6 +3198,7 @@ export default class {
       ctx.actualLevel = resolved.actualLevel || '';
       ctx.ext = resolved.ext || '';
       ctx.unmTried = Boolean(resolved.unmTried);
+      ctx.unmSource = resolved.unmSource || '';
       this._currentPlayContext = ctx;
       this._audioSourceMeta = resolved.audioSourceMeta;
       this._replaceBlobRecords(resolved.blobUrl || null, 0);
@@ -3127,6 +3307,7 @@ export default class {
         ctx.ext = resolved.ext || '';
         ctx.lxTried = Boolean(resolved.lxTried);
         ctx.unmTried = Boolean(resolved.unmTried);
+        ctx.unmSource = resolved.unmSource || '';
         this._currentPlayContext = ctx;
         this._audioSourceMeta = resolved.audioSourceMeta;
         this._replaceBlobRecords(resolved.blobUrl || null, crossfadeMs);
@@ -3144,6 +3325,7 @@ export default class {
     const player = JSON.parse(localStorage.getItem('player'));
     if (!player) return;
     for (const [key, value] of Object.entries(player)) {
+      if (key === '_loadedTrack' || key === 'createdBlobRecords') continue;
       this[key] = value;
     }
   }
@@ -3230,20 +3412,26 @@ export default class {
       return ipcRenderer?.send('metadata', metadata);
     }
 
-    let lyricContent = await getLyric(track.id);
+    const lyricContent = await getLyric(track.id).catch(() => null);
+    if (this.currentTrackID !== track.id) return;
 
-    if (!lyricContent.lrc || !lyricContent.lrc.lyric) {
+    if (!lyricContent?.lrc?.lyric) {
       return ipcRenderer?.send('metadata', metadata);
     }
 
-    ipcRenderer.send('sendLyrics', {
-      track,
-      lyrics: lyricContent.lrc.lyric,
-    });
-
-    ipcRenderer.on('saveLyricFinished', () => {
-      ipcRenderer?.send('metadata', metadata);
-    });
+    if (!mprisListenerRegistered) {
+      mprisListenerRegistered = true;
+      ipcRenderer.on('saveLyricFinished', (_event, trackId) => {
+        const pending = pendingMprisMetadata.get(trackId);
+        pendingMprisMetadata.delete(trackId);
+        if (pending && trackId === this.currentTrackID) {
+          ipcRenderer.send('metadata', pending);
+        }
+      });
+    }
+    pendingMprisMetadata.clear();
+    pendingMprisMetadata.set(track.id, metadata);
+    ipcRenderer.send('sendLyrics', { track, lyrics: lyricContent.lrc.lyric });
   }
   _updateMediaSessionPositionState() {
     if (isAndroidEnv() || 'mediaSession' in navigator === false) {
@@ -3419,6 +3607,7 @@ export default class {
 
   pause() {
     this._clearGaplessTimer();
+    if (this._currentPlayContext) this._currentPlayContext.autoplay = false;
     const targetHowler = this._howler;
     if (!targetHowler) {
       this._setPlaying(false);
@@ -3445,6 +3634,7 @@ export default class {
   play(fadeInMs = 0) {
     const targetHowler = this._howler;
     if (!targetHowler) return;
+    if (this._currentPlayContext) this._currentPlayContext.autoplay = true;
     if (targetHowler.playing() && this._playing) return;
 
     const isGapless = fadeInMs < 0;
@@ -3478,6 +3668,7 @@ export default class {
         });
       }
     });
+    audioEngine.resume(targetHowler._sounds?.[0]?._node);
     targetHowler.play();
   }
   playOrPause() {
@@ -3753,10 +3944,13 @@ export default class {
     }
     const progress = this.progress;
     const autoplay = this.playing;
+    const switchSeq = ++this._switchSeq;
+    this._cancelPendingSwitch(false);
     this._currentPlayContext = null;
     deleteTrackSource(this.currentTrack.id)
       .catch(() => {})
       .then(() => {
+        if (switchSeq !== this._switchSeq) return;
         return this._replaceCurrentTrackAudio(
           this.currentTrack,
           autoplay,
