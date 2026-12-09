@@ -189,6 +189,7 @@ images/                 README 截图资源
 - YesPlayMusic: https://github.com/qier222/YesPlayMusic
 - NeteaseCloudMusicApi: https://github.com/Binaryify/NeteaseCloudMusicApi
 - UnblockNeteaseMusic: https://github.com/UnblockNeteaseMusic/server
+- [洛雪音乐助手桌面版（LX Music Desktop）](https://github.com/lyswhut/lx-music-desktop)
 
 本项目沿用 MIT License。
 
