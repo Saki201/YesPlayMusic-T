@@ -376,6 +376,14 @@ export default {
       if (host) host.scrollTop = 0;
     },
     updateTrackWindow() {
+      if (
+        !this.modal.show ||
+        document.hidden ||
+        window.innerWidth <= 0 ||
+        window.innerHeight <= 0
+      ) {
+        return;
+      }
       const host = this.$refs.trackList;
       if (!host || !this.virtualRows) return;
       const { start, end } = getVirtualRows(

@@ -1,12 +1,40 @@
+import { markRaw } from 'vue';
 import shortcuts from '@/utils/shortcuts';
 import cloneDeep from 'lodash/cloneDeep';
+
+function scheduleIpcSync(player) {
+  if (!player) return;
+  Promise.resolve().then(() => {
+    player.sendSelfToIpcMain();
+  });
+}
 
 export default {
   updateLikedXXX(state, { name, data }) {
     state.liked[name] = data;
     if (name === 'songs') {
-      state.player.sendSelfToIpcMain();
+      state.liked.songsSet = markRaw(new Set(Array.isArray(data) ? data : []));
+      state.liked.songsRev += 1;
+      scheduleIpcSync(state.player);
     }
+  },
+  setLikedSong(state, { id, like }) {
+    if (id == null) return;
+    if (!state.liked.songsSet) {
+      state.liked.songsSet = markRaw(new Set(state.liked.songs || []));
+    }
+    const has = state.liked.songsSet.has(id);
+    if (like) {
+      if (has) return;
+      state.liked.songsSet.add(id);
+      state.liked.songs = [...state.liked.songs, id];
+    } else {
+      if (!has) return;
+      state.liked.songsSet.delete(id);
+      state.liked.songs = state.liked.songs.filter(d => d !== id);
+    }
+    state.liked.songsRev += 1;
+    scheduleIpcSync(state.player);
   },
   changeLang(state, lang) {
     state.settings.lang = lang;
@@ -51,9 +79,14 @@ export default {
   },
   toggleLyrics(state) {
     state.showLyrics = !state.showLyrics;
+    if (state.showLyrics) state.lyricsOverlayActive = true;
   },
   setShowLyrics(state, show) {
     state.showLyrics = !!show;
+    if (state.showLyrics) state.lyricsOverlayActive = true;
+  },
+  setLyricsOverlayActive(state, active) {
+    state.lyricsOverlayActive = !!active;
   },
   toggleQueueDrawer(state) {
     state.showQueueDrawer = !state.showQueueDrawer;

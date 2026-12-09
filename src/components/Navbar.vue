@@ -162,7 +162,7 @@
           @click="showUserProfileMenu"
         />
         <!-- Win11 融合标题栏控制按钮：释放原 32px 顶栏高度，并上报最大化按钮矩形支持 Snap Layouts -->
-        <div v-if="showWin32Controls" class="win-controls">
+        <div v-if="showWin32Controls" class="win-controls" @mousedown.stop>
           <div
             class="win-btn minimize codicon codicon-chrome-minimize"
             title="最小化"
@@ -260,6 +260,9 @@ export default {
       suggestSeq: 0,
       suggestCache: new Map(),
       maxRectRaf: 0,
+      maxRectTimer: null,
+      cachedMaxRect: null,
+      maxRectDirty: true,
     };
   },
   computed: {
@@ -267,6 +270,7 @@ export default {
       'settings',
       'data',
       'showLyrics',
+      'lyricsOverlayActive',
       'player',
       'showDownloadDrawer',
       'downloadState',
@@ -357,10 +361,32 @@ export default {
     },
   },
   watch: {
-    showLyrics() {
-      requestAnimationFrame(() => this.syncMaxButtonRect());
+    lyricsOverlayActive(active) {
+      if (this.maxRectTimer) {
+        clearTimeout(this.maxRectTimer);
+        this.maxRectTimer = null;
+      }
+      if (active) {
+        // 打开歌词页时直接清零最大化热区，无需触发布局测量
+        this.syncMaxButtonRect();
+      } else if (
+        this.enableWin32Titlebar &&
+        ipcRenderer &&
+        !this.maxRectDirty &&
+        this.cachedMaxRect &&
+        !this.showLyrics &&
+        !document.fullscreenElement &&
+        !this.isFullscreen
+      ) {
+        // 窗口未改变尺寸时直接复用缓存热区，免除 getBoundingClientRect 重排
+        ipcRenderer.send('setMaxButtonRect', ...this.cachedMaxRect);
+      } else {
+        // 歌词页完全收起后再按需测按钮矩形，动画期间零布局查询
+        requestAnimationFrame(() => this.syncMaxButtonRect());
+      }
     },
     isFullscreen() {
+      this.maxRectDirty = true;
       requestAnimationFrame(() => this.syncMaxButtonRect());
     },
   },
@@ -370,6 +396,7 @@ export default {
       this.enableWin32Titlebar = true;
       ipcRenderer?.on('isMaximized', (_, value) => {
         this.isMaximized = value;
+        this.maxRectDirty = true;
         this.$nextTick(() => this.syncMaxButtonRect());
       });
     } else if (
@@ -401,6 +428,10 @@ export default {
       cancelAnimationFrame(this.maxRectRaf);
       this.maxRectRaf = 0;
     }
+    if (this.maxRectTimer) {
+      clearTimeout(this.maxRectTimer);
+      this.maxRectTimer = null;
+    }
     if (this.suggestTimer) {
       clearTimeout(this.suggestTimer);
       this.suggestTimer = null;
@@ -409,6 +440,14 @@ export default {
   },
   methods: {
     scheduleSyncMaxButtonRect() {
+      this.maxRectDirty = true;
+      if (
+        document.hidden ||
+        window.innerWidth <= 0 ||
+        window.innerHeight <= 0
+      ) {
+        return;
+      }
       if (this.maxRectRaf) return;
       this.maxRectRaf = requestAnimationFrame(() => {
         this.maxRectRaf = 0;
@@ -417,6 +456,13 @@ export default {
     },
     syncMaxButtonRect() {
       if (!this.enableWin32Titlebar || !ipcRenderer) return;
+      if (
+        document.hidden ||
+        window.innerWidth <= 0 ||
+        window.innerHeight <= 0
+      ) {
+        return;
+      }
       const btn = this.$refs.maxBtn;
       if (
         !btn ||
@@ -429,13 +475,15 @@ export default {
       }
       const r = btn.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
-      ipcRenderer.send(
-        'setMaxButtonRect',
+      const rect = [
         Math.round(r.left * dpr),
         Math.round(r.top * dpr),
         Math.round(r.width * dpr),
-        Math.round(r.height * dpr)
-      );
+        Math.round(r.height * dpr),
+      ];
+      this.cachedMaxRect = rect;
+      this.maxRectDirty = false;
+      ipcRenderer.send('setMaxButtonRect', ...rect);
     },
     onNavDblClick(e) {
       if (!this.enableWin32Titlebar) return;

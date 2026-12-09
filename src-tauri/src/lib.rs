@@ -24,7 +24,9 @@ mod update;
 #[cfg(desktop)]
 use serde_json::Value;
 #[cfg(desktop)]
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "windows")]
+use std::sync::atomic::AtomicU64;
 #[cfg(desktop)]
 use tauri::{Emitter, Manager};
 #[cfg(not(desktop))]
@@ -43,14 +45,10 @@ const BASE_WEBVIEW_ARGS: &str = "\
 --disable-sync \
 --disable-extensions \
 --disable-spell-checking \
---process-per-site \
---renderer-process-limit=1 \
 --disk-cache-size=33554432 \
 --media-cache-size=16777216 \
---js-flags=\"--max-old-space-size=128 --optimize-for-size\"";
+--js-flags=\"--max-old-space-size=256\"";
 
-#[cfg(desktop)]
-static FOCUS_GEN: AtomicU64 = AtomicU64::new(0);
 #[cfg(desktop)]
 static LAST_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "windows")]
@@ -60,7 +58,16 @@ static WEBVIEW_SUSPENDED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "windows")]
 static WEBVIEW_SUSPEND_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "windows")]
+static WEBVIEW_CONTROLLER_HIDDEN: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static MAIN_WEBVIEW_MEMORY_LOW: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
 static SUSPEND_GENERATION: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "windows")]
+static LOW_MEM_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// 窗口最小化或隐藏至托盘后延迟进入低内存回收的等待秒数，避开 DWM 动画与短时切屏抖动
+#[cfg(target_os = "windows")]
+const LOW_MEM_DELAY_SECS: u64 = 8;
 #[cfg(target_os = "windows")]
 type WakeAction = Box<dyn FnOnce(&tauri::AppHandle) + Send>;
 #[cfg(target_os = "windows")]
@@ -157,6 +164,60 @@ pub fn set_webview_memory_low(win: &tauri::WebviewWindow, low: bool) {
 #[cfg(all(desktop, not(target_os = "windows")))]
 pub fn set_webview_memory_low(_win: &tauri::WebviewWindow, _low: bool) {}
 
+/// 幂等切换主窗口 WebView2 内存占用目标：状态未变化时跳过 COM 调用，避免频繁聚焦/还原卡顿
+#[cfg(target_os = "windows")]
+fn set_main_webview_memory_low(win: &tauri::WebviewWindow, low: bool) {
+    if MAIN_WEBVIEW_MEMORY_LOW.swap(low, Ordering::Relaxed) != low {
+        set_webview_memory_low(win, low);
+    }
+}
+
+#[cfg(all(desktop, not(target_os = "windows")))]
+fn set_main_webview_memory_low(_win: &tauri::WebviewWindow, _low: bool) {}
+
+/// 取消尚未触发的延迟低内存回收任务（窗口还原、聚焦或从托盘显示时调用）
+#[cfg(target_os = "windows")]
+fn cancel_main_low_memory() {
+    LOW_MEM_GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+#[cfg(all(desktop, not(target_os = "windows")))]
+fn cancel_main_low_memory() {}
+
+/// 最小化/隐藏托盘后延迟执行低内存目标切换与宿主工作集修剪：
+/// 避免在 WM_SIZE 最小化动画瞬间同步触发 V8/Skia 缓存回收、HeapCompact 堆锁与热页驱逐导致卡顿。
+#[cfg(target_os = "windows")]
+fn schedule_main_low_memory(app: &tauri::AppHandle) {
+    let generation = LOW_MEM_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(LOW_MEM_DELAY_SECS)).await;
+        if LOW_MEM_GENERATION.load(Ordering::Relaxed) != generation {
+            return;
+        }
+        let main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if LOW_MEM_GENERATION.load(Ordering::Relaxed) != generation {
+                return;
+            }
+            let Some(win) = main.get_webview_window("main") else {
+                return;
+            };
+            let still_inactive = HIDDEN_TO_TRAY.load(Ordering::Relaxed)
+                || win.is_minimized().unwrap_or(false)
+                || !win.is_visible().unwrap_or(true);
+            if !still_inactive {
+                return;
+            }
+            set_main_webview_memory_low(&win, true);
+            tauri::async_runtime::spawn_blocking(trim_host_memory);
+        });
+    });
+}
+
+#[cfg(all(desktop, not(target_os = "windows")))]
+fn schedule_main_low_memory(_app: &tauri::AppHandle) {}
+
 /// 从主线程调用，确保在发送播放指令前同步恢复 WebView2。
 #[cfg(target_os = "windows")]
 fn resume_webview(app: &tauri::AppHandle) {
@@ -171,9 +232,10 @@ fn resume_webview(app: &tauri::AppHandle) {
     if visible {
         HIDDEN_TO_TRAY.store(false, Ordering::Relaxed);
     }
-    // 正在挂起时，只恢复可见性；完成回调会根据世代号恢复 WebView。
+    // 仅在 WebView2 真正处于挂起或隐藏控制器态时才执行 COM 恢复，常规聚焦/还原走 O(1) 原子快路径
     let resume = WEBVIEW_SUSPENDED.load(Ordering::Relaxed);
-    if resume || visible {
+    let restore_visible = visible && WEBVIEW_CONTROLLER_HIDDEN.load(Ordering::Relaxed);
+    if resume || restore_visible {
         let _ = win.with_webview(move |webview| unsafe {
             let controller = webview.controller();
             if resume {
@@ -186,8 +248,8 @@ fn resume_webview(app: &tauri::AppHandle) {
                     }
                 }
             }
-            if visible {
-                let _ = controller.SetIsVisible(true);
+            if restore_visible && controller.SetIsVisible(true).is_ok() {
+                WEBVIEW_CONTROLLER_HIDDEN.store(false, Ordering::Relaxed);
             }
         });
         if !visible {
@@ -266,6 +328,7 @@ fn try_suspend_webview(app: &tauri::AppHandle, generation: u64) {
         if controller.SetIsVisible(false).is_err() {
             return;
         }
+        WEBVIEW_CONTROLLER_HIDDEN.store(true, Ordering::Relaxed);
         let on_complete = TrySuspendCompletedHandler::create(Box::new({
             let core = core.clone();
             let controller = controller.clone();
@@ -283,8 +346,8 @@ fn try_suspend_webview(app: &tauri::AppHandle, generation: u64) {
                     if core.Resume().is_ok() {
                         suspended = false;
                     }
-                    if visible {
-                        let _ = controller.SetIsVisible(true);
+                    if visible && controller.SetIsVisible(true).is_ok() {
+                        WEBVIEW_CONTROLLER_HIDDEN.store(false, Ordering::Relaxed);
                     }
                 }
                 WEBVIEW_SUSPENDED.store(suspended, Ordering::Relaxed);
@@ -295,8 +358,10 @@ fn try_suspend_webview(app: &tauri::AppHandle, generation: u64) {
         }));
         WEBVIEW_SUSPEND_PENDING.store(true, Ordering::Relaxed);
         if core.TrySuspend(&on_complete).is_err() {
-            if !HIDDEN_TO_TRAY.load(Ordering::Relaxed) || window.is_visible().unwrap_or(false) {
-                let _ = controller.SetIsVisible(true);
+            if (!HIDDEN_TO_TRAY.load(Ordering::Relaxed) || window.is_visible().unwrap_or(false))
+                && controller.SetIsVisible(true).is_ok()
+            {
+                WEBVIEW_CONTROLLER_HIDDEN.store(false, Ordering::Relaxed);
             }
             WEBVIEW_SUSPENDED.store(false, Ordering::Relaxed);
             WEBVIEW_SUSPEND_PENDING.store(false, Ordering::Relaxed);
@@ -322,11 +387,12 @@ fn schedule_tray_suspend(app: &tauri::AppHandle) {
 #[cfg(desktop)]
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
+        cancel_main_low_memory();
         #[cfg(target_os = "windows")]
         HIDDEN_TO_TRAY.store(false, Ordering::Relaxed);
         let _ = win.show();
         resume_webview(app);
-        set_webview_memory_low(&win, false);
+        set_main_webview_memory_low(&win, false);
         let _ = win.unminimize();
         let _ = win.set_focus();
     }
@@ -338,8 +404,7 @@ fn hide_main_window(app: &tauri::AppHandle) {
         if win.hide().is_ok() {
             #[cfg(target_os = "windows")]
             HIDDEN_TO_TRAY.store(true, Ordering::Relaxed);
-            set_webview_memory_low(&win, true);
-            tauri::async_runtime::spawn_blocking(trim_host_memory);
+            schedule_main_low_memory(app);
             #[cfg(target_os = "windows")]
             schedule_tray_suspend(app);
         }
@@ -539,39 +604,27 @@ pub fn run() {
                 win.on_window_event(move |event| match event {
                     tauri::WindowEvent::Resized(_) => {
                         let is_minimized = w.is_minimized().unwrap_or(false);
-                        if is_minimized && !minimized.swap(is_minimized, Ordering::Relaxed) {
-                            set_webview_memory_low(&w, true);
-                            tauri::async_runtime::spawn_blocking(trim_host_memory);
-                        } else if !is_minimized {
-                            minimized.store(false, Ordering::Relaxed);
+                        if minimized.swap(is_minimized, Ordering::Relaxed) != is_minimized {
+                            if is_minimized {
+                                schedule_main_low_memory(w.app_handle());
+                            } else {
+                                cancel_main_low_memory();
+                                set_main_webview_memory_low(&w, false);
+                            }
                         }
-                        if let Ok(maximized) = w.is_maximized() {
-                            emit_maximized(&w, maximized);
+                        // 最小化态下 IsZoomed 返回 false，跳过 emit_maximized 避免最大化窗口最小化时误发状态翻转 IPC
+                        if !is_minimized {
+                            if let Ok(maximized) = w.is_maximized() {
+                                emit_maximized(&w, maximized);
+                            }
                         }
                     }
                     tauri::WindowEvent::Focused(true) => {
-                        FOCUS_GEN.fetch_add(1, Ordering::Relaxed);
+                        cancel_main_low_memory();
                         resume_webview(w.app_handle());
-                        set_webview_memory_low(&w, false);
+                        set_main_webview_memory_low(&w, false);
                         #[cfg(target_os = "windows")]
                         taskbar::refresh_visible_progress(w.app_handle());
-                    }
-                    tauri::WindowEvent::Focused(false) => {
-                        let gen = FOCUS_GEN.fetch_add(1, Ordering::Relaxed) + 1;
-                        let w_bg = w.clone();
-                        tauri::async_runtime::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-                            if FOCUS_GEN.load(Ordering::Relaxed) != gen {
-                                return;
-                            }
-                            if !w_bg.is_focused().unwrap_or(true)
-                                && w_bg.is_visible().unwrap_or(false)
-                                && !w_bg.is_minimized().unwrap_or(true)
-                            {
-                                set_webview_memory_low(&w_bg, true);
-                                let _ = tokio::task::spawn_blocking(trim_host_memory).await;
-                            }
-                        });
                     }
                     tauri::WindowEvent::CloseRequested { api, .. } => {
                         let app = w.app_handle();
@@ -642,15 +695,28 @@ mod tests {
     fn browser_args_include_memory_flags_and_optional_proxy() {
         let base = build_browser_args("");
         assert_eq!(base, BASE_WEBVIEW_ARGS);
-        assert!(base.contains("--process-per-site"));
-        assert!(base.contains("--renderer-process-limit=1"));
+        assert!(!base.contains("--process-per-site"));
+        assert!(!base.contains("--renderer-process-limit=1"));
         assert!(base.contains("--disk-cache-size=33554432"));
         assert!(base.contains("--media-cache-size=16777216"));
-        assert!(base.contains("--max-old-space-size=128"));
-        assert!(base.contains("--optimize-for-size"));
+        assert!(base.contains("--max-old-space-size=256"));
+        assert!(!base.contains("--optimize-for-size"));
 
         let with_proxy = build_browser_args("http://127.0.0.1:7890");
         assert!(with_proxy.starts_with(BASE_WEBVIEW_ARGS));
         assert!(with_proxy.ends_with("--proxy-server=http://127.0.0.1:7890"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn cancel_main_low_memory_advances_generation_and_delay_is_nonzero() {
+        use super::{cancel_main_low_memory, LOW_MEM_DELAY_SECS, LOW_MEM_GENERATION};
+        use std::sync::atomic::Ordering;
+
+        assert!(LOW_MEM_DELAY_SECS >= 5);
+        let before = LOW_MEM_GENERATION.load(Ordering::Relaxed);
+        cancel_main_low_memory();
+        let after = LOW_MEM_GENERATION.load(Ordering::Relaxed);
+        assert!(after > before);
     }
 }

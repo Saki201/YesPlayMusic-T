@@ -6,10 +6,17 @@
         'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
         'no-layout-transition': !layoutTransitionEnabled,
         'has-lyrics-bg': settings.lyricsBackground !== false,
+        'desktop-sheet': !isMobile,
+        'is-closed': !isMobile && sheetState === 'closed',
+        'is-standby': !isMobile && sheetState === 'standby',
+        'is-opening': !isMobile && sheetState === 'opening',
+        'is-open': !isMobile && sheetState === 'open',
+        'is-closing': !isMobile && sheetState === 'closing',
       },
       isMobile ? `mobile-tab-${mobileTab}` : '',
     ]"
     :data-theme="theme"
+    @transitionend.self="onSheetTransitionEnd"
   >
     <div
       v-if="
@@ -22,39 +29,83 @@
         v-if="bgLayerA"
         class="lyrics-background"
         :class="{
+          'is-preblurred': bgLayerAPreblurred,
           'dynamic-background': settings.lyricsBackground === 'dynamic',
           'is-paused':
-            !player.playing || !showLyrics || !layoutTransitionEnabled,
+            !player.playing ||
+            (!isMobile && (sheetState !== 'open' || sheetAnimating)) ||
+            (isMobile && (!showLyrics || !layoutTransitionEnabled)),
           'is-visible': activeBgLayer === 'a',
         }"
       >
-        <div
-          class="top-right"
-          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
-        />
-        <div
-          class="bottom-left"
-          :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
-        />
+        <template v-if="bgLayerAPreblurred">
+          <img class="bg-base" :src="bgLayerA" alt="" decoding="async" />
+          <template v-if="settings.lyricsBackground === 'dynamic' && bgOrbA">
+            <img
+              class="top-right bg-orb"
+              :src="bgOrbA"
+              alt=""
+              decoding="async"
+            />
+            <img
+              class="bottom-left bg-orb"
+              :src="bgOrbA"
+              alt=""
+              decoding="async"
+            />
+          </template>
+        </template>
+        <template v-else>
+          <div
+            class="top-right"
+            :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
+          />
+          <div
+            class="bottom-left"
+            :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
+          />
+        </template>
       </div>
       <div
         v-if="bgLayerB"
         class="lyrics-background"
         :class="{
+          'is-preblurred': bgLayerBPreblurred,
           'dynamic-background': settings.lyricsBackground === 'dynamic',
           'is-paused':
-            !player.playing || !showLyrics || !layoutTransitionEnabled,
+            !player.playing ||
+            (!isMobile && (sheetState !== 'open' || sheetAnimating)) ||
+            (isMobile && (!showLyrics || !layoutTransitionEnabled)),
           'is-visible': activeBgLayer === 'b',
         }"
       >
-        <div
-          class="top-right"
-          :style="{ backgroundImage: `url(${bgLayerB})` }"
-        />
-        <div
-          class="bottom-left"
-          :style="{ backgroundImage: `url(${bgLayerB})` }"
-        />
+        <template v-if="bgLayerBPreblurred">
+          <img class="bg-base" :src="bgLayerB" alt="" decoding="async" />
+          <template v-if="settings.lyricsBackground === 'dynamic' && bgOrbB">
+            <img
+              class="top-right bg-orb"
+              :src="bgOrbB"
+              alt=""
+              decoding="async"
+            />
+            <img
+              class="bottom-left bg-orb"
+              :src="bgOrbB"
+              alt=""
+              decoding="async"
+            />
+          </template>
+        </template>
+        <template v-else>
+          <div
+            class="top-right"
+            :style="{ backgroundImage: `url(${bgLayerB})` }"
+          />
+          <div
+            class="bottom-left"
+            :style="{ backgroundImage: `url(${bgLayerB})` }"
+          />
+        </template>
       </div>
     </div>
     <div
@@ -135,10 +186,13 @@
             </div>
             <div
               class="shadow"
+              :class="{ 'is-preblurred': Boolean(shadowBlurredUrl) }"
               :style="{
-                backgroundImage: thumbImageUrl
-                  ? `url(${thumbImageUrl})`
-                  : 'none',
+                backgroundImage: shadowBlurredUrl
+                  ? `url(${shadowBlurredUrl})`
+                  : thumbImageUrl
+                    ? `url(${thumbImageUrl})`
+                    : 'none',
               }"
             ></div>
           </div>
@@ -203,6 +257,8 @@
               </div>
               <div class="buttons">
                 <button-icon
+                  class="lyrics-like-btn"
+                  :class="{ 'is-liked': player.isCurrentTrackLiked }"
                   :title="$t('player.like')"
                   @click="likeATrack(player.currentTrack.id)"
                 >
@@ -225,10 +281,10 @@
             </div>
           </div>
           <div class="progress-bar">
-            <span>{{ formatTrackTime(player.progress) || '0:00' }}</span>
+            <span>{{ formatTrackTime(displayProgress) || '0:00' }}</span>
             <div class="slider">
               <vue-slider
-                v-model="player.progress"
+                v-model="displayProgress"
                 :min="0"
                 :max="player.currentTrackDuration"
                 :interval="1"
@@ -376,6 +432,11 @@
             v-for="(line, index) in lyricToShow"
             :id="`line${index}`"
             :key="index"
+            v-memo="[
+              highlightLyricIndex === index,
+              settings.showLyricsTranslation,
+              line,
+            ]"
             class="line"
             :class="{
               highlight: highlightLyricIndex === index,
@@ -593,7 +654,12 @@
         </div>
       </div>
     </div>
-    <div v-if="!isMobile" class="close-button" @click="toggleLyrics">
+    <div
+      v-if="!isMobile"
+      class="close-button"
+      @mousedown.left.prevent.stop="onCloseBtnMouseDown"
+      @click="onCloseBtnClick"
+    >
       <button>
         <svg-icon icon-class="arrow-down" />
       </button>
@@ -654,6 +720,7 @@ import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
 import { mobileState } from '@/utils/mobile';
 import { isLocalTrackId } from '@/utils/Player';
+import { getBlurredImage, peekBlurredImage } from '@/utils/blurImage';
 import locale from '@/locale';
 
 const USER_SCROLL_RESUME_MS = 4500;
@@ -677,6 +744,16 @@ export default {
       layoutTransitionEnabled: false,
       layoutTransitionTimer: null,
       openWorkTimer: null,
+      sheetState: 'closed',
+      sheetAnimating: false,
+      sheetTimer: null,
+      standbyTimer: null,
+      sheetRaf: 0,
+      sheetRaf2: 0,
+      frozenProgress: 0,
+      lastScrolledLyricKey: '',
+      suppressNextCloseClick: false,
+      suppressCloseClickTimer: null,
       lyricType: 'translation', // or 'romaPronunciation'
       highlightLyricIndex: -1,
       isUserScrollingLyrics: false,
@@ -685,6 +762,13 @@ export default {
       background: '',
       bgLayerA: '',
       bgLayerB: '',
+      bgOrbA: '',
+      bgOrbB: '',
+      bgLayerAPreblurred: false,
+      bgLayerBPreblurred: false,
+      shadowBlurredUrl: '',
+      blurRequestSeq: 0,
+      isDarkTheme: false,
       activeBgLayer: 'a',
       bgCleanupTimer: null,
       lastCoverColorUrl: '',
@@ -711,6 +795,14 @@ export default {
   computed: {
     ...mapState(['player', 'settings', 'showLyrics']),
     lyricProgressVisible() {
+      if (!this.isMobile) {
+        return (
+          this.showLyrics &&
+          this.sheetState === 'open' &&
+          !this.sheetAnimating &&
+          this.rightPanel === 'lyrics'
+        );
+      }
       return this.showLyrics && this.rightPanel === 'lyrics';
     },
     currentTrack() {
@@ -727,6 +819,21 @@ export default {
         this.player.volume = value;
       },
     },
+    // 开合动画与后台待机期间保持冻结进度值，杜绝连续开关时进度条在 0 与当前秒之间反复重绘
+    displayProgress: {
+      get() {
+        if (!this.isMobile) {
+          if (this.sheetState === 'open' && !this.sheetAnimating) {
+            return this.player.progress;
+          }
+          return this.frozenProgress;
+        }
+        return this.showLyrics ? this.player.progress : 0;
+      },
+      set(value) {
+        this.player.progress = value;
+      },
+    },
     imageUrl() {
       const pic = this.player.currentTrack?.al?.picUrl || '';
       if (!pic) return '';
@@ -740,8 +847,19 @@ export default {
       return `${pic.replace(/^http:/, 'https:')}?param=224y224`;
     },
     bgImageUrl() {
-      // 复用全站已缓存的 224x224 封面，避免背景与阴影二次请求 CDN 导致滞后
-      return this.thumbImageUrl;
+      // 使用独立的 128x128 参数避免与 Player.vue 无 crossorigin 的 224x224 内存缓存冲突，且带宽减半
+      const pic = this.player.currentTrack?.al?.picUrl || '';
+      if (!pic) return '';
+      if (pic.startsWith('/')) return pic;
+      return `${pic.replace(/^http:/, 'https:')}?param=128y128`;
+    },
+    bgBlurFilter() {
+      return this.isDarkTheme
+        ? 'contrast(125%) brightness(50%)'
+        : 'contrast(75%) brightness(150%)';
+    },
+    bgBlurKey() {
+      return `${this.bgImageUrl}|${this.bgBlurFilter}`;
     },
     isShowLyricTypeSwitch() {
       return this.romalyric.length > 0 && this.tlyric.length > 0;
@@ -865,49 +983,92 @@ export default {
       });
     },
     lyricToShow() {
+      this.lastScrolledLyricKey = '';
       this.lyricProgress?.refresh('auto', { forceScroll: false });
     },
     'player.playing': 'refreshLyricProgress',
     'player._lastExplicitSeekGrace'(until) {
       if (until > 0) this.lyricProgress?.refresh('auto', { forceScroll: true });
     },
-    bgImageUrl: {
+    bgBlurKey: {
       immediate: true,
-      handler(newUrl) {
+      handler() {
+        const newUrl = this.bgImageUrl;
+        const extraFilter = this.bgBlurFilter;
+        const reqSeq = ++this.blurRequestSeq;
         if (!newUrl) {
           clearTimeout(this.bgCleanupTimer);
           this.bgCleanupTimer = null;
           this.bgLayerA = '';
           this.bgLayerB = '';
+          this.bgOrbA = '';
+          this.bgOrbB = '';
+          this.bgLayerAPreblurred = false;
+          this.bgLayerBPreblurred = false;
+          this.shadowBlurredUrl = '';
           this.activeBgLayer = 'a';
           this.background = '';
           this.lastCoverColorUrl = '';
           return;
         }
-        const curActive =
-          this.activeBgLayer === 'a' ? this.bgLayerA : this.bgLayerB;
-        if (curActive === newUrl) return;
-        clearTimeout(this.bgCleanupTimer);
-        if (!curActive) {
-          this.bgLayerA = newUrl;
-          this.activeBgLayer = 'a';
+        const cachedBase = peekBlurredImage(newUrl, {
+          size: 128,
+          blur: 18,
+          extraFilter,
+          mode: 'base',
+        });
+        const cachedOrb = peekBlurredImage(newUrl, {
+          size: 128,
+          blur: 14,
+          extraFilter,
+          mode: 'orb',
+        });
+        const cachedShadow = peekBlurredImage(newUrl, {
+          size: 128,
+          blur: 8,
+          mode: 'shadow',
+        });
+        if (cachedShadow) {
+          this.shadowBlurredUrl = cachedShadow;
+        } else {
+          this.shadowBlurredUrl = '';
+          getBlurredImage(newUrl, { size: 128, blur: 8, mode: 'shadow' }).then(
+            blurred => {
+              if (reqSeq !== this.blurRequestSeq) return;
+              if (blurred) this.shadowBlurredUrl = blurred;
+            }
+          );
+        }
+
+        if (cachedBase !== undefined && cachedOrb !== undefined) {
+          this.commitBgLayer(
+            cachedBase || newUrl,
+            cachedOrb || '',
+            Boolean(cachedBase)
+          );
           return;
         }
-        const toA = this.activeBgLayer === 'b';
-        const incoming = toA ? 'bgLayerA' : 'bgLayerB';
-        const outgoing = toA ? 'bgLayerB' : 'bgLayerA';
-        this[incoming] = newUrl;
-        this.$nextTick(() => {
-          if (this[incoming] !== newUrl) return;
-          // 先提交新图层的初始透明度，再触发交叉淡化。
-          this.$el.querySelector('.lyrics-background')?.getBoundingClientRect();
-          this.activeBgLayer = toA ? 'a' : 'b';
-          this.bgCleanupTimer = setTimeout(() => {
-            this[outgoing] = '';
-            this.bgCleanupTimer = null;
-          }, 850);
+        Promise.all([
+          getBlurredImage(newUrl, {
+            size: 128,
+            blur: 18,
+            extraFilter,
+            mode: 'base',
+          }),
+          getBlurredImage(newUrl, {
+            size: 128,
+            blur: 14,
+            extraFilter,
+            mode: 'orb',
+          }),
+        ]).then(([baseUrl, orbUrl]) => {
+          if (reqSeq !== this.blurRequestSeq) return;
+          this.commitBgLayer(baseUrl || newUrl, orbUrl || '', Boolean(baseUrl));
         });
       },
+    },
+    'settings.appearance'() {
+      this.$nextTick(() => this.syncDarkTheme());
     },
     currentTrack(newVal, oldVal) {
       this.getLyric();
@@ -916,6 +1077,7 @@ export default {
       }
       // 切歌时重置评论（乐观更新会让 currentTrack 对象替换两次，按 id 去重）
       if (newVal?.id !== oldVal?.id) {
+        this.lastScrolledLyricKey = '';
         this.clearUserScrollPause();
         this.resetComments();
         if (this.showLyrics && this.rightPanel === 'comments') {
@@ -925,16 +1087,50 @@ export default {
     },
     showLyrics(show) {
       this.clearUserScrollPause();
+      this.clearSheetTimers();
+      this.clearStandbyTimer();
       if (show) {
-        if (isLocalTrackId(this.currentTrack?.id)) this.getLyric(true);
+        const curProgress = this.player.progress || 0;
+        if (this.frozenProgress !== curProgress) {
+          this.frozenProgress = curProgress;
+        }
+        if (!this.isMobile) {
+          this.$store.commit('setLyricsOverlayActive', true);
+          this.sheetAnimating = true;
+          if (this.sheetState === 'closed') {
+            // 冷启动首次唤醒：先提交 1 帧 visibility: visible 位于底部 100%，下一帧纯 GPU 滑入
+            this.sheetState = 'opening';
+            this.sheetRaf = requestAnimationFrame(() => {
+              this.sheetRaf = 0;
+              if (!this.showLyrics) return;
+              this.sheetState = 'open';
+              this.scheduleOpenSettle();
+            });
+          } else {
+            // 热保活（standby）或关闭中途折返（closing）：零延迟直接启动/无缝反转 GPU transform
+            this.sheetState = 'open';
+            this.scheduleOpenSettle();
+          }
+        }
+        if (isLocalTrackId(this.currentTrack?.id) && this.lyric.length === 0) {
+          this.getLyric(true);
+        }
         if (this.isMobile) {
           this.mobileTab = 'cover';
           this.rightPanel = 'lyrics';
         }
-        this.lockLayoutTransitionDuringOpen();
-        this.initDate();
-        // 先轻量同步一次高亮行，把 Vibrant 取色推迟到 260ms 展开动画完成后启动，
-        // 避免开歌词首帧主线程与 GPU 动画抢帧
+        if (
+          !this.layoutTransitionEnabled ||
+          this.lyricLoading ||
+          this.noLyric
+        ) {
+          this.lockLayoutTransitionDuringOpen();
+        }
+        if (this.settings.showLyricsTime) {
+          this.initDate();
+        }
+        this.syncInitialLyricPosition();
+        // 把 Vibrant 取色推迟到展开动画完成后启动，避免开歌词首帧主线程与 GPU 动画抢帧
         this.schedulePostOpenWork();
         if (
           this.rightPanel === 'comments' &&
@@ -946,52 +1142,262 @@ export default {
       } else {
         this.clearLayoutTransitionTimer();
         this.clearOpenWorkTimer();
-        this.layoutTransitionEnabled = false;
         clearInterval(this.timer);
         this.timer = null;
-        // 隐藏歌词页时释放大评论列表与楼中楼 DOM / 头像位图，回显时按需重拉
-        if (this.comments.length > 40) {
-          this.resetComments();
+        if (!this.isMobile) {
+          this.frozenProgress = this.player.progress || 0;
+          if (this.sheetState === 'open') {
+            // 直接触发纯 GPU transform 收起（无 prepare-close 离屏 FBO 与双 rAF 冻结，支持中途无缝折返）
+            this.sheetAnimating = true;
+            this.sheetState = 'closing';
+            this.sheetTimer = setTimeout(() => {
+              this.sheetTimer = null;
+              this.finishSheetClose();
+            }, 250);
+          } else if (this.sheetState === 'opening') {
+            this.finishSheetClose();
+          } else {
+            this.sheetAnimating = false;
+            this.$store.commit('setLyricsOverlayActive', false);
+          }
+        } else {
+          this.layoutTransitionEnabled = false;
+          if (this.comments.length > 40) {
+            this.resetComments();
+          }
         }
+      }
+    },
+    'settings.showLyricsTime'(enabled) {
+      if (enabled && this.showLyrics) {
+        this.initDate();
+      } else {
+        clearInterval(this.timer);
+        this.timer = null;
       }
     },
   },
   created() {
+    this.syncDarkTheme();
     initFullscreenSync();
     // 优先同步读取内存缓存：在首帧渲染前确定有词/无词布局，杜绝首开时的左右横向跳动
     this.hydrateLyricFromMemory();
     this.getLyric();
     if (this.showLyrics) {
+      this.frozenProgress = this.player.progress || 0;
+      if (!this.isMobile) {
+        this.sheetAnimating = true;
+        this.sheetState = 'opening';
+        this.sheetRaf = requestAnimationFrame(() => {
+          this.sheetRaf = 0;
+          if (!this.showLyrics) return;
+          this.sheetState = 'open';
+          this.scheduleOpenSettle();
+        });
+      }
       this.lockLayoutTransitionDuringOpen();
-      this.initDate();
+      if (this.settings.showLyricsTime) {
+        this.initDate();
+      }
       this.schedulePostOpenWork();
     }
   },
   mounted() {
+    this.syncDarkTheme();
+    this._themeObserver =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => this.syncDarkTheme())
+        : null;
+    if (this._themeObserver && document.body) {
+      this._themeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      });
+    }
     this.lyricProgress = createLyricProgress(this, 'line');
     document.addEventListener('visibilitychange', this.refreshLyricProgress);
     this.refreshLyricProgress();
   },
   beforeUnmount() {
+    this._themeObserver?.disconnect?.();
+    this._themeObserver = null;
     document.removeEventListener('visibilitychange', this.refreshLyricProgress);
     this.lyricProgress.dispose();
     clearTimeout(this.bgCleanupTimer);
     this.clearUserScrollPause();
     this.clearLayoutTransitionTimer();
     this.clearOpenWorkTimer();
+    this.clearSheetTimers();
+    this.clearStandbyTimer();
+    if (this.suppressCloseClickTimer) {
+      clearTimeout(this.suppressCloseClickTimer);
+      this.suppressCloseClickTimer = null;
+    }
     this.commentRequest = null;
     if (this.timer) {
       clearInterval(this.timer);
+    }
+    if (!this.isMobile && !this.showLyrics) {
+      this.$store.commit('setLyricsOverlayActive', false);
     }
   },
   methods: {
     ...mapMutations(['toggleLyrics', 'updateModal']),
     ...mapActions(['likeATrack']),
+    onCloseBtnMouseDown() {
+      this.suppressNextCloseClick = true;
+      if (this.suppressCloseClickTimer) {
+        clearTimeout(this.suppressCloseClickTimer);
+      }
+      this.suppressCloseClickTimer = setTimeout(() => {
+        this.suppressNextCloseClick = false;
+        this.suppressCloseClickTimer = null;
+      }, 400);
+      this.toggleLyrics();
+    },
+    onCloseBtnClick() {
+      if (this.suppressNextCloseClick) {
+        this.suppressNextCloseClick = false;
+        if (this.suppressCloseClickTimer) {
+          clearTimeout(this.suppressCloseClickTimer);
+          this.suppressCloseClickTimer = null;
+        }
+        return;
+      }
+      this.toggleLyrics();
+    },
+    syncDarkTheme() {
+      if (typeof document === 'undefined') return;
+      this.isDarkTheme = document.body?.getAttribute('data-theme') === 'dark';
+    },
+    clearSheetTimers() {
+      if (this.sheetTimer) {
+        clearTimeout(this.sheetTimer);
+        this.sheetTimer = null;
+      }
+      if (this.sheetRaf) {
+        cancelAnimationFrame(this.sheetRaf);
+        this.sheetRaf = 0;
+      }
+      if (this.sheetRaf2) {
+        cancelAnimationFrame(this.sheetRaf2);
+        this.sheetRaf2 = 0;
+      }
+    },
+    clearStandbyTimer() {
+      if (this.standbyTimer) {
+        clearTimeout(this.standbyTimer);
+        this.standbyTimer = null;
+      }
+    },
+    scheduleOpenSettle() {
+      if (this.sheetTimer) clearTimeout(this.sheetTimer);
+      this.sheetTimer = setTimeout(() => {
+        this.sheetTimer = null;
+        this.finishSheetOpen();
+      }, 260);
+    },
+    finishSheetOpen() {
+      if (!this.showLyrics || this.isMobile || this.sheetState !== 'open') {
+        return;
+      }
+      this.sheetAnimating = false;
+    },
+    syncInitialLyricPosition() {
+      if (this.isMobile || this.rightPanel !== 'lyrics') return;
+      const lines = this.lyricToShow;
+      if (!lines.length) return;
+      const progress = this.player.seek(null, false) ?? 0;
+      let low = 0;
+      let high = lines.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (lines[mid].time <= progress) low = mid + 1;
+        else high = mid;
+      }
+      const index = low - 1;
+      const key = `${this.currentTrack?.id || ''}:${index}:${this.rightPanel}`;
+      const needHighlight = index !== this.highlightLyricIndex;
+      if (needHighlight) this.highlightLyricIndex = index;
+      if (key === this.lastScrolledLyricKey && !needHighlight) return;
+      this.$nextTick(() => {
+        if (!this.showLyrics || this.rightPanel !== 'lyrics') return;
+        this.scrollToCurrentLyric('auto');
+      });
+    },
+    commitBgLayer(layerUrl, orbUrl, preblurred) {
+      const curActive =
+        this.activeBgLayer === 'a' ? this.bgLayerA : this.bgLayerB;
+      if (curActive === layerUrl) return;
+      clearTimeout(this.bgCleanupTimer);
+      if (!curActive) {
+        this.bgLayerA = layerUrl;
+        this.bgOrbA = orbUrl;
+        this.bgLayerAPreblurred = preblurred;
+        this.activeBgLayer = 'a';
+        return;
+      }
+      const toA = this.activeBgLayer === 'b';
+      const incoming = toA ? 'bgLayerA' : 'bgLayerB';
+      const incomingOrb = toA ? 'bgOrbA' : 'bgOrbB';
+      const incomingFlag = toA ? 'bgLayerAPreblurred' : 'bgLayerBPreblurred';
+      const outgoing = toA ? 'bgLayerB' : 'bgLayerA';
+      const outgoingOrb = toA ? 'bgOrbB' : 'bgOrbA';
+      const outgoingFlag = toA ? 'bgLayerBPreblurred' : 'bgLayerAPreblurred';
+      this[incoming] = layerUrl;
+      this[incomingOrb] = orbUrl;
+      this[incomingFlag] = preblurred;
+      this.$nextTick(() => {
+        if (this[incoming] !== layerUrl) return;
+        if (this.showLyrics) {
+          this.$el.querySelector('.lyrics-background')?.getBoundingClientRect();
+        }
+        this.activeBgLayer = toA ? 'a' : 'b';
+        this.bgCleanupTimer = setTimeout(() => {
+          this[outgoing] = '';
+          this[outgoingOrb] = '';
+          this[outgoingFlag] = false;
+          this.bgCleanupTimer = null;
+        }, 850);
+      });
+    },
+    onSheetTransitionEnd(e) {
+      if (e?.propertyName !== 'transform' || this.isMobile) {
+        return;
+      }
+      if (this.sheetState === 'closing') {
+        this.clearSheetTimers();
+        this.finishSheetClose();
+      } else if (this.sheetState === 'open' && this.sheetAnimating) {
+        this.clearSheetTimers();
+        this.finishSheetOpen();
+      }
+    },
+    finishSheetClose() {
+      if (this.showLyrics || this.isMobile) return;
+      this.sheetAnimating = false;
+      // 进入 15 秒热保活离屏态（维持 GPU 图层与瓦片缓存），连续开合零重光栅开销
+      this.sheetState = 'standby';
+      this.$store.commit('setLyricsOverlayActive', false);
+      this.clearStandbyTimer();
+      this.standbyTimer = setTimeout(() => {
+        this.standbyTimer = null;
+        if (this.showLyrics || this.isMobile || this.sheetState !== 'standby') {
+          return;
+        }
+        this.sheetState = 'closed';
+        this.layoutTransitionEnabled = false;
+        // 空闲落定后再释放大评论列表 DOM，连续开关期间零主线程抖动
+        if (this.comments.length > 40) {
+          this.resetComments();
+        }
+      }, 15000);
+    },
     initDate() {
-      var _this = this;
+      this.date = this.formatTime(new Date());
       clearInterval(this.timer);
-      this.timer = setInterval(function () {
-        _this.date = _this.formatTime(new Date());
+      this.timer = setInterval(() => {
+        this.date = this.formatTime(new Date());
       }, 1000);
     },
     formatTime(value) {
@@ -1134,6 +1540,7 @@ export default {
     },
     onUserLyricScroll() {
       if (this.noLyric || this.rightPanel !== 'lyrics') return;
+      this.lastScrolledLyricKey = '';
       this.isUserScrollingLyrics = true;
       if (this.userScrollTimer) {
         clearTimeout(this.userScrollTimer);
@@ -1166,6 +1573,10 @@ export default {
       if (container.clientHeight <= 0) return;
       const el = document.getElementById(`line${this.highlightLyricIndex}`);
       if (!el) return;
+      const key = `${this.currentTrack?.id || ''}:${this.highlightLyricIndex}:${this.rightPanel}`;
+      if (behavior === 'auto' && this.lastScrolledLyricKey === key) {
+        return;
+      }
       const cRect = container.getBoundingClientRect();
       const eRect = el.getBoundingClientRect();
       const targetTop =
@@ -1173,6 +1584,7 @@ export default {
         (eRect.top - cRect.top) -
         container.clientHeight / 2 +
         eRect.height / 2;
+      this.lastScrolledLyricKey = key;
       container.scrollTo({
         top: Math.max(0, targetTop),
         behavior,
@@ -1579,7 +1991,7 @@ export default {
 <style lang="scss" scoped>
 .lyrics-page {
   position: fixed;
-  inset: -1px;
+  inset: 0;
   z-index: 200;
   background: var(--color-solid-bg, var(--color-body-bg));
   display: flex;
@@ -1587,9 +1999,53 @@ export default {
   overscroll-behavior: contain;
   contain: layout style paint;
   backface-visibility: hidden;
+  -webkit-app-region: no-drag;
 
   &.has-lyrics-bg {
     background: #14161a;
+  }
+
+  &.desktop-sheet {
+    transform: translate3d(0, 100%, 0);
+    will-change: transform;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+
+    &.is-closed {
+      transform: translate3d(0, 100%, 0);
+      visibility: hidden;
+      pointer-events: none;
+      will-change: auto;
+      transition: none;
+      contain: strict;
+    }
+
+    &.is-standby {
+      transform: translate3d(0, 100%, 0);
+      visibility: visible;
+      pointer-events: none;
+      transition: none;
+    }
+
+    &.is-opening {
+      transform: translate3d(0, 100%, 0);
+      visibility: visible;
+      pointer-events: none;
+      transition: none;
+    }
+
+    &.is-open {
+      transform: translate3d(0, 0, 0);
+      visibility: visible;
+      pointer-events: auto;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    &.is-closing {
+      transform: translate3d(0, 100%, 0);
+      visibility: visible;
+      pointer-events: none;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
   }
 }
 
@@ -1611,8 +2067,8 @@ export default {
   contain: strict;
 }
 
-/* 1/4 尺寸离屏模糊 + 4x GPU 放大：等效全屏柔光，GPU 像素填充与高斯模糊开销降低约 12 倍，
-   同时移除触发全屏回读混合的 mix-blend-mode: luminosity，滑入滑出丝滑不掉帧 */
+/* 1/4 尺寸裁切离屏模糊 + 4x GPU 放大：overflow: hidden 严格锁死高斯模糊输入纹理尺寸，
+   避免 38vmax 旋转子层溢出放大模糊画布导致展开/收起掉帧 */
 .lyrics-background {
   filter: blur(14px) contrast(var(--contrast-lyrics-background))
     brightness(var(--brightness-lyrics-background));
@@ -1621,6 +2077,8 @@ export default {
   left: -12px;
   height: calc(25% + 24px);
   width: calc(25% + 24px);
+  overflow: hidden;
+  contain: strict;
   transform: scale(4) translateZ(0);
   transform-origin: 0 0;
   opacity: 0;
@@ -1628,14 +2086,15 @@ export default {
   &.is-visible {
     opacity: 1;
   }
-  &:not(.is-visible) > div {
+  &:not(.is-visible) > .top-right,
+  &:not(.is-visible) > .bottom-left {
     animation-play-state: paused;
   }
   .top-right,
   .bottom-left {
     z-index: 0;
-    width: 38vmax;
-    height: 38vmax;
+    width: 24vmax;
+    height: 24vmax;
     opacity: 0.56;
     position: absolute;
     background-size: cover;
@@ -1653,6 +2112,53 @@ export default {
     animation-direction: reverse;
     animation-delay: 10s;
   }
+
+  /* 离屏 128x128 预模糊 + 明暗烘焙纹理路径：全出血纯不透明底图 + 轻量径向光斑，降低 GPU 填充率 4 倍 */
+  &.is-preblurred {
+    filter: none;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: none;
+    .bg-base {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 1;
+      pointer-events: none;
+      user-select: none;
+    }
+    .bg-orb {
+      display: block;
+      object-fit: cover;
+      pointer-events: none;
+      user-select: none;
+      width: 14vmax;
+      height: 14vmax;
+      opacity: 0.56;
+      transform-origin: center center;
+      transform: scale(4.2);
+    }
+    .top-right.bg-orb {
+      right: 12vmax;
+      top: 8vmax;
+      opacity: 0.48;
+    }
+    .bottom-left.bg-orb {
+      left: 12vmax;
+      bottom: 8vmax;
+    }
+    &.dynamic-background > .bg-orb {
+      animation: rotate-orb 150s linear infinite;
+    }
+    &.dynamic-background.is-paused > .bg-orb,
+    &:not(.is-visible) > .bg-orb {
+      animation-play-state: paused;
+    }
+  }
 }
 
 .dynamic-background > div {
@@ -1669,6 +2175,15 @@ export default {
   }
   100% {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes rotate-orb {
+  0% {
+    transform: scale(4.2) rotate(0deg);
+  }
+  100% {
+    transform: scale(4.2) rotate(360deg);
   }
 }
 
@@ -1759,6 +2274,10 @@ export default {
           .svg-icon {
             height: 18px;
             width: 18px;
+          }
+
+          .lyrics-like-btn.is-liked .svg-icon {
+            animation: lyrics-heart-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
           }
         }
       }
@@ -1899,14 +2418,27 @@ export default {
 
   .shadow {
     position: absolute;
-    top: 12px;
-    height: 54vh;
-    width: 54vh;
-    filter: blur(14px) opacity(0.55);
-    transform: scale(0.92, 0.96) translateZ(0);
+    top: calc(13.5vh + 12px);
+    left: 13.5vh;
+    height: 27vh;
+    width: 27vh;
+    filter: blur(7px) opacity(0.55);
+    transform: scale(1.84, 1.92) translateZ(0);
     z-index: -1;
     background-size: cover;
-    border-radius: 0.75em;
+    border-radius: 0.375em;
+    pointer-events: none;
+
+    &.is-preblurred {
+      top: calc(-18% + 12px);
+      left: -18%;
+      height: 136%;
+      width: 136%;
+      filter: none;
+      opacity: 0.58;
+      transform: scale(0.94, 0.96);
+      border-radius: 0;
+    }
   }
 }
 
@@ -1963,7 +2495,6 @@ export default {
     padding-left: 78px;
     max-width: 460px;
     overflow-y: auto;
-    transition: 0.5s;
     scrollbar-width: none; // firefox
 
     .line {
@@ -1978,8 +2509,8 @@ export default {
 
       .content {
         transform-origin: center left;
-        transform: scale(0.95);
-        transition: transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        font-size: 0.95em;
+        transition: transform 0.28s cubic-bezier(0.25, 0.46, 0.45, 0.94);
         user-select: none;
 
         span {
@@ -2027,7 +2558,7 @@ export default {
     }
 
     .highlight div.content {
-      transform: scale(1);
+      transform: scale(1.0526);
       span {
         opacity: 0.98;
         display: inline-block;
@@ -2213,10 +2744,12 @@ export default {
   display: flex;
   justify-content: center;
   align-items: center;
+  cursor: pointer;
   opacity: 0.28;
   transition:
     opacity 0.2s,
-    background-color 0.2s;
+    background-color 0.2s,
+    transform 0.12s ease;
   -webkit-app-region: no-drag;
 
   .svg-icon {
@@ -2230,6 +2763,11 @@ export default {
   &:hover {
     background: var(--color-secondary-bg-for-transparent);
     opacity: 0.88;
+  }
+
+  &:active {
+    transform: scale(0.9);
+    opacity: 1;
   }
 }
 
@@ -2278,11 +2816,15 @@ export default {
 }
 
 .slide-fade-enter-active {
-  transition: all 0.5s ease;
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease;
 }
 
 .slide-fade-leave-active {
-  transition: all 0.5s cubic-bezier(0.2, 0.2, 0, 1);
+  transition:
+    transform 0.28s cubic-bezier(0.2, 0.2, 0, 1),
+    opacity 0.24s ease;
 }
 
 .slide-fade-enter-from,
@@ -2306,6 +2848,18 @@ export default {
 @keyframes lyrics-cover-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes lyrics-heart-pop {
+  0% {
+    transform: scale(0.85);
+  }
+  55% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
   }
 }
 

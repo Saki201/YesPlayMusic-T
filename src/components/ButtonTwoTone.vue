@@ -72,7 +72,10 @@ button {
   background-color: var(--color-primary-bg);
   color: var(--color-primary);
   margin-right: 12px;
-  transition: 0.2s;
+  transition:
+    transform 0.18s ease,
+    background-color 0.18s ease,
+    opacity 0.18s ease;
   user-select: none;
   .svg-icon {
     width: 16px;

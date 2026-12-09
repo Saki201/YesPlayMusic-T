@@ -159,16 +159,29 @@ export function closeMobileSearch() {
 
 function updateViewportMode() {
   if (typeof window === 'undefined') return;
+  // 窗口最小化时视口会暂时变为 0×0，跳过避免无意义的模式判定与根节点属性重算
+  if (
+    bridgeInitialized &&
+    (window.innerWidth <= 0 || window.innerHeight <= 0)
+  ) {
+    return;
+  }
   const android = isAndroidEnv();
   const isDesktopTauri = process.env.IS_TAURI === true && !android;
   const narrow = window.innerWidth <= 767;
   const isMobile = android || (!isDesktopTauri && narrow);
-  mobileState.isAndroid = android;
-  mobileState.isMobile = isMobile;
+  if (mobileState.isAndroid !== android) mobileState.isAndroid = android;
+  if (mobileState.isMobile !== isMobile) mobileState.isMobile = isMobile;
   const root = document.documentElement;
   if (root) {
-    root.setAttribute('data-mobile', isMobile ? 'true' : 'false');
-    root.setAttribute('data-android', android ? 'true' : 'false');
+    const nextMobile = isMobile ? 'true' : 'false';
+    const nextAndroid = android ? 'true' : 'false';
+    if (root.getAttribute('data-mobile') !== nextMobile) {
+      root.setAttribute('data-mobile', nextMobile);
+    }
+    if (root.getAttribute('data-android') !== nextAndroid) {
+      root.setAttribute('data-android', nextAndroid);
+    }
   }
   if (android) {
     hydrateAndroidSafeInsets();

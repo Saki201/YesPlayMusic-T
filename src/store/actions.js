@@ -14,6 +14,17 @@ import {
   userAccount,
 } from '@/api/user';
 
+const likeRequestSeq = new Map();
+let likedDetailsDebounceTimer = null;
+
+function scheduleLikedSongsWithDetailsRefresh(dispatch) {
+  if (likedDetailsDebounceTimer) clearTimeout(likedDetailsDebounceTimer);
+  likedDetailsDebounceTimer = setTimeout(() => {
+    likedDetailsDebounceTimer = null;
+    dispatch('fetchLikedSongsWithDetails');
+  }, 1200);
+}
+
 export default {
   showToast({ state, commit }, text) {
     if (state.toast.timer !== null) {
@@ -37,27 +48,30 @@ export default {
       dispatch('showToast', '此操作需要登录网易云账号');
       return;
     }
-    let like = true;
-    if (state.liked.songs.includes(id)) like = false;
-    likeATrack({ id, like })
-      .then(() => {
-        if (like === false) {
-          commit('updateLikedXXX', {
-            name: 'songs',
-            data: state.liked.songs.filter(d => d !== id),
-          });
-        } else {
-          let newLikeSongs = state.liked.songs;
-          newLikeSongs.push(id);
-          commit('updateLikedXXX', {
-            name: 'songs',
-            data: newLikeSongs,
-          });
+    const wasLiked = state.liked.songsSet
+      ? state.liked.songsSet.has(id)
+      : state.liked.songs.includes(id);
+    const like = !wasLiked;
+    const seq = (likeRequestSeq.get(id) || 0) + 1;
+    likeRequestSeq.set(id, seq);
+
+    // 乐观更新：首帧立即翻转红心状态，网络失败时按最新序号安全回滚
+    commit('setLikedSong', { id, like });
+
+    return likeATrack({ id, like })
+      .then(res => {
+        if (res && res.code !== undefined && res.code !== 200) {
+          throw new Error(res.msg || res.message || `code=${res.code}`);
         }
-        dispatch('fetchLikedSongsWithDetails');
+        if (likeRequestSeq.get(id) === seq) {
+          scheduleLikedSongsWithDetailsRefresh(dispatch);
+        }
       })
       .catch(() => {
-        dispatch('showToast', '操作失败，专辑下架或版权锁定');
+        if (likeRequestSeq.get(id) === seq) {
+          commit('setLikedSong', { id, like: wasLiked });
+          dispatch('showToast', '操作失败，专辑下架或版权锁定');
+        }
       });
   },
   fetchLikedSongs: ({ state, commit }) => {

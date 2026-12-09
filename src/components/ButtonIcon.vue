@@ -17,7 +17,10 @@ button {
   background: transparent;
   margin: 4px;
   border-radius: 25%;
-  transition: 0.2s;
+  transition:
+    background-color 0.18s ease,
+    transform 0.16s ease,
+    opacity 0.18s ease;
   :deep(.svg-icon) {
     color: var(--color-text);
     height: 16px;

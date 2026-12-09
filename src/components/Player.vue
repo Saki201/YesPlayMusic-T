@@ -114,6 +114,7 @@
           </div>
           <div class="like-button">
             <button-icon
+              :class="{ 'is-liked': player.isCurrentTrackLiked }"
               :title="
                 player.isCurrentTrackLiked
                   ? $t('player.unlike')
@@ -274,7 +275,8 @@
             class="lyrics-button"
             title="歌词"
             style="margin-left: 12px"
-            @click="toggleLyrics"
+            @mousedown.left.prevent.stop="onLyricsBtnMouseDown"
+            @click.stop="onLyricsBtnClick"
             ><svg-icon icon-class="arrow-up"
           /></button-icon>
         </div>
@@ -344,6 +346,8 @@ export default {
   data() {
     return {
       mouseDownTarget: null,
+      suppressNextLyricsClick: false,
+      suppressLyricsClickTimer: null,
       desktopLyricOn: false,
       desktopLyricPoll: null,
       sleepAction: 'pause',
@@ -507,6 +511,10 @@ export default {
   beforeUnmount() {
     window.removeEventListener('keydown', this.handleKeydown);
     window.removeEventListener('focus', this.refreshDesktopLyricState);
+    if (this.suppressLyricsClickTimer) {
+      clearTimeout(this.suppressLyricsClickTimer);
+      this.suppressLyricsClickTimer = null;
+    }
   },
   methods: {
     ...mapMutations(['toggleLyrics']),
@@ -539,13 +547,49 @@ export default {
       // 稍后与 Rust 真实状态对齐
       setTimeout(this.refreshDesktopLyricState, 300);
     },
+    armSuppressNextLyricsClick() {
+      this.suppressNextLyricsClick = true;
+      if (this.suppressLyricsClickTimer) {
+        clearTimeout(this.suppressLyricsClickTimer);
+      }
+      this.suppressLyricsClickTimer = setTimeout(() => {
+        this.suppressNextLyricsClick = false;
+        this.suppressLyricsClickTimer = null;
+      }, 400);
+    },
+    consumeSuppressedLyricsClick() {
+      if (!this.suppressNextLyricsClick) return false;
+      this.suppressNextLyricsClick = false;
+      if (this.suppressLyricsClickTimer) {
+        clearTimeout(this.suppressLyricsClickTimer);
+        this.suppressLyricsClickTimer = null;
+      }
+      return true;
+    },
+    onLyricsBtnMouseDown() {
+      this.armSuppressNextLyricsClick();
+      this.toggleLyrics();
+    },
+    onLyricsBtnClick() {
+      if (this.consumeSuppressedLyricsClick()) return;
+      this.toggleLyrics();
+    },
     handleClick(event) {
+      if (this.consumeSuppressedLyricsClick()) return;
       if (event.target == this.mouseDownTarget) {
         this.toggleLyrics();
       }
     },
     handleMouseDown(event) {
       this.mouseDownTarget = event.target;
+      if (
+        !this.isMobile &&
+        event.button === 0 &&
+        !event.target?.closest?.('.container, .progress-bar, button, a, input')
+      ) {
+        this.armSuppressNextLyricsClick();
+        this.toggleLyrics();
+      }
     },
     playPrevTrack() {
       this.player.playPrevTrack();
@@ -905,7 +949,10 @@ export default {
       background: var(--color-secondary-bg-for-transparent);
       color: var(--color-text);
       opacity: 0.78;
-      transition: 0.15s;
+      transition:
+        opacity 0.15s ease,
+        background-color 0.15s ease,
+        color 0.15s ease;
       &:hover {
         opacity: 1;
         background: var(--color-primary-bg-for-transparent);
@@ -1053,7 +1100,10 @@ export default {
     font-size: 12px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    transition: 0.15s;
+    transition:
+      opacity 0.15s ease,
+      background-color 0.15s ease,
+      color 0.15s ease;
 
     .sleep-icon {
       width: 16px;
@@ -1082,6 +1132,21 @@ export default {
 .like-button {
   flex-shrink: 0;
   margin-left: 12px;
+  .is-liked :deep(.svg-icon) {
+    animation: player-heart-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes player-heart-pop {
+  0% {
+    transform: scale(0.85);
+  }
+  55% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .button-icon.disabled {

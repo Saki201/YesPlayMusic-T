@@ -98,7 +98,12 @@
 
     <div v-if="showLikeButton" class="actions">
       <button @click.stop="likeThisSong">
-        <svg-icon v-if="isLiked" icon-class="heart-solid"></svg-icon>
+        <svg-icon
+          v-if="isLiked"
+          class="heart-solid-icon"
+          :class="{ 'just-liked': justLiked }"
+          icon-class="heart-solid"
+        ></svg-icon>
         <svg-icon v-else class="hover-heart" icon-class="heart"></svg-icon>
       </button>
     </div>
@@ -151,7 +156,11 @@ export default {
   },
 
   data() {
-    return { trackStyle: {} };
+    return {
+      trackStyle: {},
+      justLiked: false,
+      justLikedTimer: null,
+    };
   },
 
   computed: {
@@ -216,10 +225,12 @@ export default {
       return this.type === 'playlist';
     },
     isLiked() {
-      if (this.$parent.likedSongSet) {
-        return this.$parent.likedSongSet.has(this.track?.id);
+      const liked = this.$store.state.liked;
+      void liked?.songsRev;
+      if (liked?.songsSet) {
+        return liked.songsSet.has(this.track?.id);
       }
-      return this.$parent.liked?.songs?.includes(this.track?.id) === true;
+      return liked?.songs?.includes(this.track?.id) === true;
     },
     isPlaying() {
       // currentTrack 可能尚未初始化为完整对象
@@ -275,6 +286,13 @@ export default {
     },
   },
 
+  beforeUnmount() {
+    if (this.justLikedTimer) {
+      clearTimeout(this.justLikedTimer);
+      this.justLikedTimer = null;
+    }
+  },
+
   methods: {
     openMobileMenu(e) {
       if (typeof this.$parent?.openMenu === 'function') {
@@ -292,6 +310,14 @@ export default {
       this.$parent.playThisList(this.track.id);
     },
     likeThisSong() {
+      if (!this.isLiked) {
+        this.justLiked = true;
+        if (this.justLikedTimer) clearTimeout(this.justLikedTimer);
+        this.justLikedTimer = setTimeout(() => {
+          this.justLiked = false;
+          this.justLikedTimer = null;
+        }, 240);
+      }
       this.$parent.likeATrack(this.track.id);
     },
   },
@@ -312,11 +338,26 @@ button {
     width: 16px;
     color: var(--color-primary);
   }
+  .heart-solid-icon.just-liked {
+    animation: track-heart-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
   &:hover {
     transform: scale(1.12);
   }
   &:active {
     transform: scale(0.96);
+  }
+}
+
+@keyframes track-heart-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  55% {
+    transform: scale(1.26);
+  }
+  100% {
+    transform: scale(1);
   }
 }
 
@@ -327,9 +368,7 @@ button {
   border-radius: 12px;
   user-select: none;
   cursor: pointer;
-  transition:
-    background-color 0.16s ease,
-    box-shadow 0.16s ease;
+  transition: background-color 0.14s ease;
 
   .no {
     display: flex;
@@ -386,8 +425,7 @@ button {
       display: flex;
       align-items: center;
       justify-content: center;
-      background: rgba(0, 0, 0, 0.46);
-      backdrop-filter: blur(1.5px);
+      background: rgba(0, 0, 0, 0.52);
     }
   }
 

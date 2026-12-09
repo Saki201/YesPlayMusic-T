@@ -1157,6 +1157,7 @@
           state.dir = -1;
           state.holdUntil = 0;
           viewport.classList.add('marquee');
+          startLoop();
         }
         function setSpotlightTarget(state, track, highlightPx, immediate) {
           if (!state.active || state.maxShift <= 0) return;
@@ -1760,7 +1761,6 @@
         }
 
         function render() {
-          elPlayPath.setAttribute('d', playing ? PAUSE_D : PLAY_D);
           var t = now();
           var idx = lines.length ? currentIndex(t) : -1;
 
@@ -1822,10 +1822,12 @@
           }
         }
         function startLoop() {
-          if (rafId) return;
+          if (rafId || !playing || !(lines.length || marquee.active || tMarquee.active)) return;
           rafId = requestAnimationFrame(loop);
         }
         function renderOnce() {
+          var icon = playing ? PAUSE_D : PLAY_D;
+          if (elPlayPath.getAttribute('d') !== icon) elPlayPath.setAttribute('d', icon);
           render();
           if (playing) {
             startLoop();
@@ -1839,10 +1841,8 @@
           var nowTs = typeof ts === 'number' ? ts : performance.now();
           tickMarquee(marquee, elLineTrack, nowTs);
           tickMarquee(tMarquee, elTlineTrack, nowTs);
-          // 仅在播放态维持 60fps 循环，暂停态自动停帧以节省 GPU/渲染进程开销
-          if (playing) {
-            rafId = requestAnimationFrame(loop);
-          }
+          // 静止歌名不需要逐帧刷新，歌词加载或测出文字溢出后再继续。
+          startLoop();
         }
         renderOnce();
 

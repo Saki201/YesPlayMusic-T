@@ -26,6 +26,7 @@
         <div
           v-if="focus || alwaysShowShadow"
           class="shadow"
+          :class="{ 'is-preblurred': Boolean(preblurredShadowUrl) }"
           :style="shadowStyles"
         ></div>
       </transition>
@@ -34,6 +35,8 @@
 </template>
 
 <script>
+import { getBlurredImage, peekBlurredImage } from '@/utils/blurImage';
+
 export default {
   props: {
     id: { type: Number, required: true },
@@ -51,6 +54,8 @@ export default {
   data() {
     return {
       focus: false,
+      preblurredShadowUrl: '',
+      shadowBlurSeq: 0,
     };
   },
   computed: {
@@ -69,15 +74,48 @@ export default {
       styles.height = this.playButtonSize + '%';
       return styles;
     },
+    shadowSourceUrl() {
+      return (
+        this.imageUrl?.replace(
+          /([?&]param=)\d+y\d+/i,
+          (_, prefix) => `${prefix}128y128`
+        ) || ''
+      );
+    },
     shadowStyles() {
       let styles = {};
-      const url = this.imageUrl?.replace(
-        /([?&]param=)\d+y\d+/i,
-        (_, prefix) => `${prefix}64y64`
-      );
-      styles.backgroundImage = `url(${url || ''})`;
+      const url = this.preblurredShadowUrl || this.shadowSourceUrl;
+      styles.backgroundImage = url ? `url(${url})` : 'none';
       if (this.type === 'artist') styles.borderRadius = '50%';
       return styles;
+    },
+  },
+  watch: {
+    shadowSourceUrl: {
+      immediate: true,
+      handler(url) {
+        if (!this.alwaysShowShadow || !url) {
+          this.preblurredShadowUrl = '';
+          return;
+        }
+        const seq = ++this.shadowBlurSeq;
+        const cached = peekBlurredImage(url, {
+          size: 128,
+          blur: 8,
+          mode: 'shadow',
+        });
+        if (cached !== undefined) {
+          this.preblurredShadowUrl = cached || '';
+          return;
+        }
+        this.preblurredShadowUrl = '';
+        getBlurredImage(url, { size: 128, blur: 8, mode: 'shadow' }).then(
+          blurred => {
+            if (seq !== this.shadowBlurSeq) return;
+            this.preblurredShadowUrl = blurred || '';
+          }
+        );
+      },
     },
   },
   methods: {
@@ -141,7 +179,10 @@ img {
   width: 22%;
   border-radius: 50%;
   cursor: default;
-  transition: 0.2s;
+  transition:
+    background-color 0.18s ease,
+    transform 0.16s ease,
+    opacity 0.18s ease;
   .svg-icon {
     width: 50%;
     margin: {
@@ -167,6 +208,17 @@ img {
   background-size: cover;
   border-radius: 0.75em;
   aspect-ratio: 1 / 1;
+
+  &.is-preblurred {
+    top: calc(-16% + 12px);
+    left: -16%;
+    height: 132%;
+    width: 132%;
+    filter: none;
+    opacity: 0.62;
+    transform: scale(0.92, 0.96);
+    border-radius: 0;
+  }
 }
 
 .fade-enter-active,

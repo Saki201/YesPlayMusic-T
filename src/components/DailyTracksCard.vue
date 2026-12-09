@@ -1,7 +1,7 @@
 <template>
   <div
     class="daily-recommend-card"
-    :class="{ 'is-paused': !active }"
+    :class="{ 'is-paused': !active || lyricsOverlayActive }"
     @click="goToDailyTracks"
   >
     <img :src="coverUrl" loading="lazy" decoding="async" />
@@ -43,7 +43,7 @@ export default {
     return { useAnimation: false };
   },
   computed: {
-    ...mapState(['dailyTracks']),
+    ...mapState(['dailyTracks', 'lyricsOverlayActive']),
     coverUrl() {
       return `${
         this.dailyTracks[0]?.al.picUrl || sample(defaultCovers)
@@ -155,7 +155,9 @@ img {
   align-items: center;
   height: 44px;
   width: 44px;
-  transition: 0.2s;
+  transition:
+    background-color 0.18s ease,
+    transform 0.16s ease;
   cursor: default;
 
   .svg-icon {

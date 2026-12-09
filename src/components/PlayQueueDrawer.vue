@@ -416,6 +416,14 @@ export default {
       this.queueRequests = null;
     },
     onQueueResize() {
+      if (
+        !this.showQueueDrawer ||
+        document.hidden ||
+        window.innerWidth <= 0 ||
+        window.innerHeight <= 0
+      ) {
+        return;
+      }
       if (this.dragging) {
         this.dragScroll.update(this.$refs.scrollArea, this.lastPointerY);
       }

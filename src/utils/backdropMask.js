@@ -62,6 +62,15 @@ function buildRoundedHole(rect, mainRect, radius) {
     .join(' ');
 }
 
+function isViewportHidden() {
+  return (
+    typeof document !== 'undefined' &&
+    (document.hidden ||
+      (typeof window !== 'undefined' &&
+        (window.innerWidth <= 0 || window.innerHeight <= 0)))
+  );
+}
+
 function applyMaskNow() {
   if (!hostEl) return;
   if (cutouts.size === 0 || !isSystemBackdropOnly()) {
@@ -70,6 +79,7 @@ function applyMaskNow() {
     }
     return;
   }
+  if (isViewportHidden()) return;
 
   const mainRect = hostEl.getBoundingClientRect();
   const mainW = +mainRect.width.toFixed(2);
@@ -112,6 +122,7 @@ function scheduleRefresh() {
 }
 
 function onWindowResize() {
+  if (isViewportHidden()) return;
   scheduleRefresh();
 }
 

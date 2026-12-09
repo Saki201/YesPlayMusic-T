@@ -14,11 +14,20 @@
       <div
         v-if="hasCustomBackground"
         class="app-bg-image"
+        :class="{ 'is-preblurred': customBgPreblurred }"
         :style="customBgImageStyle"
       ></div>
       <div class="app-bg-veil"></div>
     </div>
-    <Scrollbar v-show="!showLyrics && !isMobile" ref="scrollbar" />
+    <Scrollbar
+      v-if="!isMobile"
+      ref="scrollbar"
+      :style="
+        lyricsOverlayActive
+          ? { visibility: 'hidden', pointerEvents: 'none' }
+          : null
+      "
+    />
     <Navbar v-if="!isMobile" v-show="showNavbar" ref="navbar" />
     <MobileTopBar v-if="isMobile" v-show="showNavbar" />
     <MobileSearchOverlay v-if="isMobile" />
@@ -101,10 +110,10 @@
     <Toast />
     <ModalAddTrackToPlaylist v-if="isAccountLoggedIn" />
     <ModalNewPlaylist v-if="isAccountLoggedIn" />
-    <transition v-if="enablePlayer" name="slide-up">
-      <MobileLyrics v-if="lyricsMounted && isMobile" v-show="showLyrics" />
-      <Lyrics v-else-if="lyricsMounted" v-show="showLyrics" />
+    <transition v-if="enablePlayer && isMobile" name="slide-up">
+      <MobileLyrics v-if="lyricsMounted" v-show="showLyrics" />
     </transition>
+    <Lyrics v-if="enablePlayer && !isMobile && lyricsMounted" />
   </div>
 </template>
 
@@ -128,6 +137,7 @@ import { initLxAndDownloadBridge } from '@/utils/downloadClient';
 import { ipcRenderer } from './electron/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import { setBackdropMaskHost } from '@/utils/backdropMask';
+import { getBlurredImage } from '@/utils/blurImage';
 import { mobileState, setMobileHeader } from '@/utils/mobile';
 import Lyrics from './views/lyrics.vue';
 import HomeView from './views/home.vue';
@@ -207,12 +217,16 @@ export default {
       ],
       mobileKeepAliveComponents: ['Next', 'Login'],
       lyricsMounted: false,
+      lyricsPrewarmTimer: null,
       hiddenTrimTimer: null,
+      customBgBlurredUrl: '',
+      customBgBlurSeq: 0,
     };
   },
   computed: {
     ...mapState([
       'showLyrics',
+      'lyricsOverlayActive',
       'settings',
       'player',
       'enableScrolling',
@@ -260,10 +274,23 @@ export default {
         this.settings?.windowBackdrop || 'none'
       );
     },
+    customBgKey() {
+      const url = String(this.settings?.customBackgroundUrl || '').trim();
+      const blur = Math.max(
+        0,
+        Math.min(40, Number(this.settings?.backgroundBlur ?? 8) || 0)
+      );
+      return `${url}|${blur}`;
+    },
+    customBgPreblurred() {
+      const blur = Number(this.settings?.backgroundBlur ?? 8) || 0;
+      return blur <= 0 || Boolean(this.customBgBlurredUrl);
+    },
     customBgImageStyle() {
       const url = String(this.settings?.customBackgroundUrl || '').trim();
       if (!url) return {};
-      const safeUrl = url.replace(/"/g, '%22');
+      const effectiveUrl = this.customBgBlurredUrl || url;
+      const safeUrl = effectiveUrl.replace(/"/g, '%22');
       return {
         backgroundImage: `url("${safeUrl}")`,
       };
@@ -299,10 +326,44 @@ export default {
         });
       }
     },
+    customBgKey: {
+      immediate: true,
+      handler() {
+        const seq = ++this.customBgBlurSeq;
+        const url = String(this.settings?.customBackgroundUrl || '').trim();
+        const rawBlur = Math.max(
+          0,
+          Math.min(40, Number(this.settings?.backgroundBlur ?? 8) || 0)
+        );
+        if (!url || rawBlur <= 0) {
+          this.customBgBlurredUrl = '';
+          return;
+        }
+        const scaledBlur = Math.max(
+          1,
+          Math.round(
+            rawBlur * (640 / Math.max(window.innerWidth || 1440, 1280))
+          )
+        );
+        getBlurredImage(url, {
+          size: 640,
+          blur: scaledBlur,
+          mode: 'wallpaper',
+        }).then(dataUrl => {
+          if (seq !== this.customBgBlurSeq) return;
+          this.customBgBlurredUrl = dataUrl || '';
+        });
+      },
+    },
     showLyrics: {
       immediate: true,
       handler(val) {
-        if (val) this.lyricsMounted = true;
+        if (val) {
+          this.lyricsMounted = true;
+          this.$store.commit('setLyricsOverlayActive', true);
+        } else if (this.isMobile || !this.lyricsMounted) {
+          this.$store.commit('setLyricsOverlayActive', false);
+        }
       },
     },
   },
@@ -317,6 +378,15 @@ export default {
   },
   mounted() {
     setBackdropMaskHost(this.$refs.main);
+    // 桌面端启动空闲期静默预挂载歌词页（保持隐藏态与零定时开销），消除首次点击展开时的冷挂载掉帧
+    if (!this.isMobile && !this.lyricsMounted) {
+      this.lyricsPrewarmTimer = setTimeout(() => {
+        this.lyricsPrewarmTimer = null;
+        if (!this.isMobile && this.enablePlayer && !this.lyricsMounted) {
+          this.lyricsMounted = true;
+        }
+      }, 1200);
+    }
   },
   beforeUnmount() {
     setBackdropMaskHost(null);
@@ -325,6 +395,10 @@ export default {
       'visibilitychange',
       this.handleVisibilityChange
     );
+    if (this.lyricsPrewarmTimer) {
+      clearTimeout(this.lyricsPrewarmTimer);
+      this.lyricsPrewarmTimer = null;
+    }
     if (this.hiddenTrimTimer) {
       clearTimeout(this.hiddenTrimTimer);
       this.hiddenTrimTimer = null;
@@ -427,6 +501,11 @@ export default {
     background-repeat: no-repeat;
     filter: blur(var(--custom-bg-blur, 0px));
     transform: translateZ(0);
+
+    &.is-preblurred {
+      inset: 0;
+      filter: none;
+    }
   }
 
   .app-bg-veil {

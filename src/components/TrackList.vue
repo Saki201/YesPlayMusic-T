@@ -130,10 +130,10 @@ import { cloudDiskTrackDelete } from '@/api/user';
 import { createDragAutoScroll } from '@/utils/dragAutoScroll';
 import { isAccountLoggedIn } from '@/utils/auth';
 
-const VIRTUAL_THRESHOLD = 120;
+const VIRTUAL_THRESHOLD = 50;
 const VIRTUAL_ROW_HEIGHT = 64;
-const VIRTUAL_OVERSCAN = 12;
-const VIRTUAL_RECOMPUTE_MARGIN = 5;
+const VIRTUAL_OVERSCAN = 6;
+const VIRTUAL_RECOMPUTE_MARGIN = 3;
 const TRACKLIST_GAP = 4;
 
 import TrackListItem from '@/components/TrackListItem.vue';
@@ -234,7 +234,7 @@ export default {
       rightClickedTrackIndex: -1,
       listStyles: {},
       virtualStart: 0,
-      virtualEnd: 68,
+      virtualEnd: 28,
       rootOffsetTop: 0,
       hostClientHeight: 800,
       scrollHost: null,
@@ -263,6 +263,8 @@ export default {
       return process.env.IS_TAURI === true;
     },
     likedSongSet() {
+      void this.liked?.songsRev;
+      if (this.liked?.songsSet) return this.liked.songsSet;
       return new Set(this.liked?.songs || []);
     },
     selectedIdSet() {
@@ -319,7 +321,7 @@ export default {
       };
     },
     isRightClickedTrackLiked() {
-      return this.liked.songs.includes(this.rightClickedTrack?.id);
+      return this.likedSongSet.has(this.rightClickedTrack?.id);
     },
     rightClickedTrackComputed() {
       return this.type === 'cloudDisk'
@@ -424,6 +426,13 @@ export default {
       this.hostClientHeight = host.clientHeight || window.innerHeight;
     },
     onHostResize() {
+      if (
+        document.hidden ||
+        window.innerWidth <= 0 ||
+        window.innerHeight <= 0
+      ) {
+        return;
+      }
       this.dragRowBounds = null;
       if (this.dragState.active) {
         this.dragScroll.update(this.scrollHost, this.dragPointerY);

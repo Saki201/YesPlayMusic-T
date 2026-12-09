@@ -636,7 +636,7 @@ h1 {
   padding: 18px 24px;
   display: flex;
   flex-direction: column;
-  transition: all 0.4s;
+  transition: background-color 0.24s ease;
   box-sizing: border-box;
 
   background: var(--color-primary-bg);
@@ -665,7 +665,10 @@ h1 {
       width: 44px;
       background: var(--color-primary);
       border-radius: 50%;
-      transition: 0.2s;
+      transition:
+        transform 0.18s ease,
+        box-shadow 0.18s ease,
+        background-color 0.18s ease;
       box-shadow: 0 6px 12px -4px rgba(0, 0, 0, 0.2);
       cursor: default;
 
@@ -721,7 +724,9 @@ h1 {
     border-radius: 8px;
     cursor: pointer;
     user-select: none;
-    transition: 0.2s;
+    transition:
+      opacity 0.18s ease,
+      background-color 0.18s ease;
     opacity: 0.68;
     &:hover {
       opacity: 0.88;
@@ -760,7 +765,10 @@ button.tab-button {
   display: flex;
   justify-content: center;
   align-items: center;
-  transition: 0.2s;
+  transition:
+    opacity 0.18s ease,
+    background-color 0.18s ease,
+    transform 0.16s ease;
   opacity: 0.68;
   font-weight: 500;
   .svg-icon {
@@ -784,7 +792,10 @@ button.playHistory-button {
   padding: 6px 8px;
   margin-bottom: 12px;
   margin-right: 4px;
-  transition: 0.2s;
+  transition:
+    opacity 0.18s ease,
+    background-color 0.18s ease,
+    transform 0.16s ease;
   opacity: 0.68;
   font-weight: 500;
   cursor: pointer;

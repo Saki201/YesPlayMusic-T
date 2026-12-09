@@ -188,7 +188,11 @@ pub async fn ipc_send(
         // ---- 窗口控制（仅桌面端生效）----
         #[cfg(desktop)]
         "minimize" => {
-            let _ = window.minimize();
+            // 投递到 Win32 主线程异步执行最小化，避免占用 Tokio 工作线程或跨线程同步等待 WM_SIZE
+            let win = window.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = win.minimize();
+            });
         }
         #[cfg(desktop)]
         "maximizeOrUnmaximize" => {

@@ -1,3 +1,4 @@
+import { markRaw } from 'vue';
 import initLocalStorage from './initLocalStorage';
 import pkg from '../../package.json';
 import updateApp from '@/utils/updateApp';
@@ -12,6 +13,7 @@ updateApp();
 
 export default {
   showLyrics: false,
+  lyricsOverlayActive: false,
   showQueueDrawer: false,
   showDownloadDrawer: false,
   enableScrolling: true,
@@ -75,6 +77,8 @@ export default {
   },
   liked: {
     songs: [],
+    songsSet: markRaw(new Set()),
+    songsRev: 0,
     songsWithDetails: [], // 只有前12首
     playlists: [],
     albums: [],

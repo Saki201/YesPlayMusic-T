@@ -239,7 +239,9 @@ h1 {
   border-radius: 10px;
   background-color: var(--color-secondary-bg);
   color: var(--color-secondary);
-  transition: 0.2s;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
 
   &:hover {
     background-color: var(--color-primary-bg);
@@ -284,7 +286,9 @@ h1 {
     align-items: center;
     font-weight: 500;
     font-size: 16px;
-    transition: 0.2s;
+    transition:
+      color 0.18s ease,
+      opacity 0.18s ease;
     min-width: 98px;
 
     span {

@@ -1158,7 +1158,10 @@ export default {
       color: var(--color-text);
       opacity: 0.68;
       background: var(--color-secondary-bg-for-transparent);
-      transition: 0.15s;
+      transition:
+        opacity 0.15s ease,
+        background-color 0.15s ease,
+        color 0.15s ease;
 
       &:hover {
         opacity: 1;
@@ -1504,7 +1507,9 @@ export default {
   -webkit-app-region: no-drag;
 
   .input {
-    transition: all 0.5s;
+    transition:
+      width 0.28s ease,
+      opacity 0.2s ease;
   }
 
   .container {

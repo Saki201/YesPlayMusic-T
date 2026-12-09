@@ -97,6 +97,8 @@ mod win {
         last_progress_step: u64,
         /// 上次 SetProgressState 的状态（0=未知, 1=NOPROGRESS, 2=NORMAL, 3=PAUSED），未变时跳过冗余 COM 调用
         last_progress_state: u8,
+        /// 上次提交给 explorer.exe 的 SetProgressValue (completed, total)，未变时跳过冗余跨进程 COM
+        last_pushed_value: Option<(u64, u64)>,
         has_track: bool,
     }
     static STATE: Mutex<State> = Mutex::new(State {
@@ -110,6 +112,7 @@ mod win {
         duration_ms: 0,
         last_progress_step: u64::MAX,
         last_progress_state: 0,
+        last_pushed_value: None,
         has_track: false,
     });
     // 主窗口 STA 线程本地缓存 ITaskbarList3，避免每次更新进度都跨进程 CoCreateInstance + HrInit
@@ -549,6 +552,7 @@ mod win {
             st.enable_progress = enabled;
             st.last_progress_step = u64::MAX;
             st.last_progress_state = 0;
+            st.last_pushed_value = None;
         }
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || refresh_progress_bar(&app2));
@@ -559,11 +563,14 @@ mod win {
             return;
         };
         if !win.is_visible().unwrap_or(false) {
+            let mut st = STATE.lock().unwrap();
+            st.last_progress_state = 0;
+            st.last_pushed_value = None;
             return;
         }
         let Ok(hwnd) = win.hwnd() else { return };
         let hwnd = HWND(hwnd.0);
-        let (enabled, has_track, playing, progress_ms, duration_ms, need_state) = {
+        let (enabled, has_track, playing, completed_ms, duration_ms, need_state, need_value) = {
             let mut st = STATE.lock().unwrap();
             let desired: u8 = if !st.enable_progress || !st.has_track || st.duration_ms == 0 {
                 1
@@ -572,17 +579,31 @@ mod win {
             } else {
                 3
             };
-            let changed = st.last_progress_state != desired;
+            let need_state = st.last_progress_state != desired;
             st.last_progress_state = desired;
+            let completed_ms = st.progress_ms.min(st.duration_ms);
+            let need_value = if desired == 1 {
+                st.last_pushed_value = None;
+                false
+            } else {
+                let target = Some((completed_ms, st.duration_ms));
+                let changed = st.last_pushed_value != target;
+                st.last_pushed_value = target;
+                changed
+            };
             (
                 st.enable_progress,
                 st.has_track,
                 st.playing,
-                st.progress_ms,
+                completed_ms,
                 st.duration_ms,
-                changed,
+                need_state,
+                need_value,
             )
         };
+        if !need_state && !need_value {
+            return;
+        }
         with_taskbar_list(|taskbar| unsafe {
             if !enabled || !has_track || duration_ms == 0 {
                 if need_state {
@@ -593,11 +614,9 @@ mod win {
                     let flag = if playing { TBPF_NORMAL } else { TBPF_PAUSED };
                     let _ = taskbar.SetProgressState(hwnd, flag);
                 }
-                let _ = taskbar.SetProgressValue(
-                    hwnd,
-                    progress_ms.min(duration_ms),
-                    duration_ms,
-                );
+                if need_value {
+                    let _ = taskbar.SetProgressValue(hwnd, completed_ms, duration_ms);
+                }
             }
         });
     }
@@ -650,7 +669,11 @@ mod win {
             if MSG_TASKBAR_CREATED.get() == Some(&msg) {
                 eprintln!("[taskbar] TaskbarButtonCreated → 挂缩略图按钮");
                 reset_taskbar_list_cache();
-                STATE.lock().unwrap().last_progress_state = 0;
+                {
+                    let mut st = STATE.lock().unwrap();
+                    st.last_progress_state = 0;
+                    st.last_pushed_value = None;
+                }
                 add_buttons(app);
                 refresh_progress_bar(app);
             }

@@ -23,6 +23,80 @@ const LABEL: &str = "lyrics";
 const DEFAULT_WIDTH: f64 = 780.0;
 const DEFAULT_HEIGHT: f64 = 150.0;
 
+#[cfg(target_os = "windows")]
+mod taskbar_visibility {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, STYLESTRUCT, WM_NCDESTROY, WM_STYLECHANGING,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+
+    fn tool_style(style: u32) -> u32 {
+        (style & !WS_EX_APPWINDOW.0) | WS_EX_TOOLWINDOW.0
+    }
+
+    unsafe extern "system" fn keep_tool_style(
+        hwnd: HWND,
+        msg: u32,
+        wp: WPARAM,
+        lp: LPARAM,
+        id: usize,
+        _: usize,
+    ) -> LRESULT {
+        if msg == WM_STYLECHANGING && wp.0 as i32 == GWL_EXSTYLE.0 {
+            // Tao 在锁定/解锁歌词时会重算扩展样式，保留它更新的点击穿透等标志。
+            let change = &mut *(lp.0 as *mut STYLESTRUCT);
+            change.styleNew = tool_style(change.styleNew);
+        } else if msg == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(hwnd, Some(keep_tool_style), id);
+        }
+        DefSubclassProc(hwnd, msg, wp, lp)
+    }
+
+    pub fn install(win: tauri::WebviewWindow) -> tauri::Result<()> {
+        let window = win.clone();
+        win.run_on_main_thread(move || {
+            let Ok(raw) = window.hwnd() else { return };
+            let hwnd = HWND(raw.0);
+            unsafe {
+                if !SetWindowSubclass(hwnd, Some(keep_tool_style), 1, 0).as_bool() {
+                    eprintln!("[osd] 无法固定桌面歌词的工具窗口样式");
+                }
+                let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+                SetWindowLongW(hwnd, GWL_EXSTYLE, tool_style(style as u32) as i32);
+            }
+            // 若 Explorer 在创建窗口时已注册缩略图，也一并移除。
+            let _ = window.set_skip_taskbar(true);
+        })
+    }
+
+    #[test]
+    fn changing_click_through_preserves_tool_window() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        };
+
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_APPWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 1, 1,
+                None, None, None, None,
+            ).unwrap();
+            assert!(SetWindowSubclass(hwnd, Some(keep_tool_style), 1, 0).as_bool());
+            for pass_through in [0, WS_EX_TRANSPARENT.0, 0] {
+                let requested = WS_EX_APPWINDOW.0 | WS_EX_TOPMOST.0 | pass_through;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, requested as i32);
+                let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                assert_eq!(style & WS_EX_APPWINDOW.0, 0);
+                assert_ne!(style & WS_EX_TOOLWINDOW.0, 0);
+                assert_eq!(style & WS_EX_TRANSPARENT.0, pass_through);
+            }
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+}
+
 /// 读取 osdLyrics 配置对象（缺省为 {}），供 osdGetConfig 返回给页面初始化
 pub fn config(app: &AppHandle) -> Value {
     app.state::<Settings>()
@@ -111,6 +185,8 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     }
 
     let win = builder.build()?;
+    #[cfg(target_os = "windows")]
+    taskbar_visibility::install(win.clone())?;
     // 事件循环侧创建失败时 build() 仍返回 Ok（僵尸窗口）：探测一次窗口通信，
     // 失败则显式报错并清理，避免 enabled 被误持久化、托盘卡在"关闭桌面歌词"
     if let Err(e) = win.is_visible() {
@@ -118,9 +194,9 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         let _ = win.destroy();
         return Err(e);
     }
-    // 恢复上次的锁定（点击穿透）状态，桌面歌词常驻低内存目标以配合主窗口后台回收
+    // 恢复上次的锁定（点击穿透）状态；严禁对桌面歌词调用 SetMemoryUsageTargetLevel(LOW)，
+    // 否则在 WebView2 同环境下会连带压低主窗口缓存并触发持续 GC 卡顿
     let _ = win.set_ignore_cursor_events(is_locked(app));
-    crate::set_webview_memory_low(&win, true);
 
     let app2 = app.clone();
     win.on_window_event(move |event| match event {

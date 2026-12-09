@@ -9,7 +9,7 @@
         :type="'playlist'"
         :items="byAppleMusic"
         sub-text="appleMusic"
-        :image-size="1024"
+        :image-size="512"
       />
     </div>
     <div class="index-row">
@@ -62,7 +62,7 @@
         type="playlist"
         :items="topList.items"
         sub-text="updateFrequency"
-        :image-size="1024"
+        :image-size="512"
       />
     </div>
   </div>

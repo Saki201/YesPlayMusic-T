@@ -223,11 +223,21 @@ if (process.env.IS_TAURI) {
   // （对应 Electron 版 background.js 通过 executeJavaScript 拉取的逻辑）
   // 500ms：桌面歌词逐字进度插值更稳，seek 漂移更小；暂停且状态未变时跳过冗余 IPC
   let lastPushKey = '';
+  let lastSentTrackKey = '';
   let lastSentTrackJson;
   let lastSeenSeekGraceUntil = 0;
   let statePushInFlight = false;
   const getCurrentTrack = player =>
     player?._isPersonalFM ? player._personalFMTrack : player?._currentTrack;
+  const getTrackFastKey = track => {
+    if (!track) return '';
+    const arName = Array.isArray(track.ar)
+      ? track.ar[0]?.name || ''
+      : Array.isArray(track.artists)
+        ? track.artists[0]?.name || ''
+        : '';
+    return `${track.id ?? ''}|${track.name ?? ''}|${track.al?.picUrl || track.album?.picUrl || ''}|${track.dt ?? 0}|${arName}`;
+  };
   setInterval(async () => {
     const player = window.yesplaymusic?.player;
     if (!player) return;
@@ -260,8 +270,13 @@ if (process.env.IS_TAURI) {
       const track = currentTrack?.name ? toRaw(currentTrack) : null;
       const cover = android ? null : updateTaskbarCoverTarget(track);
       if (statePushInFlight || !api) return;
-      const serializedTrack = track ? JSON.stringify(track) : null;
-      const trackChanged = serializedTrack !== lastSentTrackJson;
+      const trackKey = getTrackFastKey(track);
+      let trackChanged = false;
+      let serializedTrack = lastSentTrackJson;
+      if (trackKey !== lastSentTrackKey) {
+        serializedTrack = track ? JSON.stringify(track) : null;
+        trackChanged = serializedTrack !== lastSentTrackJson;
+      }
       const pushKey = `${playing ? 1 : 0}|${loading ? 1 : 0}|${Math.round((progress || 0) * 10)}`;
       if (playing || trackChanged || pushKey !== lastPushKey) {
         const state = { progress, playing, loading };
@@ -272,6 +287,7 @@ if (process.env.IS_TAURI) {
         try {
           await api.invoke('update_player_state', { state });
           lastPushKey = pushKey;
+          lastSentTrackKey = trackKey;
           lastSentTrackJson = serializedTrack;
         } finally {
           statePushInFlight = false;

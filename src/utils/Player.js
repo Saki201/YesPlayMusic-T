@@ -496,7 +496,12 @@ export default class {
     }
   }
   get isCurrentTrackLiked() {
-    return store.state.liked.songs.includes(this.currentTrack.id);
+    const liked = store.state.liked;
+    void liked.songsRev;
+    if (liked.songsSet) {
+      return liked.songsSet.has(this.currentTrack?.id);
+    }
+    return liked.songs.includes(this.currentTrack?.id);
   }
   get audioSourceBadge() {
     return (
@@ -3840,7 +3845,10 @@ export default class {
   sendSelfToIpcMain() {
     if (process.env.IS_ELECTRON !== true) return false;
     const playing = this.playing === true;
-    const liked = store.state.liked.songs.includes(this.currentTrack?.id);
+    const likedState = store.state.liked;
+    const liked = likedState.songsSet
+      ? likedState.songsSet.has(this.currentTrack?.id)
+      : likedState.songs.includes(this.currentTrack?.id);
     if (this._lastIpcPlaying === playing && this._lastIpcLiked === liked) {
       return false;
     }
