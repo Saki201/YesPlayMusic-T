@@ -13,6 +13,7 @@ let localStorage = {
     musicLanguage: 'all',
     appearance: 'auto',
     musicQuality: 'auto',
+    preferredAudioSource: 'netease',
     lyricFontSize: 28,
     outputDevice: 'default',
     showPlaylistsByAppleMusic: true,

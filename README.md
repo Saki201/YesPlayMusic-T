@@ -8,7 +8,7 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ## 项目状态
 
-- **当前版本**：`v1.3.2`
+- **当前版本**：[v1.4.1](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v1.4.1)
 - **桌面端主线**：Tauri 2 + Rust（axum + `ncm-api-rs`）+ WebView2
 - **前端主线**：Vue 3.5 + Vite 6 + Vuex 4 + Vue Router 4 + Vue I18n 9
 - **包管理器**：pnpm（Node.js >= 18）
@@ -16,6 +16,13 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 - **安装包格式**：NSIS 安装包（`YesPlayMusic-T_*_x64-setup.exe`）与绿色便携版（`YesPlayMusic-T_*_x64-portable.zip`）
 
 ## 功能亮点
+
+### v1.4.1 更新
+
+- 在「设置 → 播放与音效 → 优先播放音源」中，可选择网易云音乐、已激活的 LX 自定义音源或已启用的 UNM 解灰音源。已有缓存优先使用，新的选择从下次加载歌曲时生效。
+- 歌词页评论滚动到底部会自动加载下一页。切歌或切换评论排序后，列表只显示当前选择的结果。
+- 桌面悬浮歌词切换长句时批量测量词宽，减少切句时的布局计算。拖动歌曲到歌单或播放队列边缘时，滚动速度按经过的时间计算，在不同刷新率下保持一致。
+- Windows 便携包附带任务栏播放控制图标。升级时解压覆盖同名文件，并保留原有的 `data` 目录。
 
 ### 播放、音质与预加载
 
@@ -173,23 +180,18 @@ images/                 README 截图资源
 
 本项目沿用 MIT License。
 
-## 截图
+## Windows 桌面端截图
 
-![lyrics][lyrics-screenshot]
-![library-dark][library-dark-screenshot]
-![album][album-screenshot]
-![home-2][home-2-screenshot]
-![artist][artist-screenshot]
-![search][search-screenshot]
-![home][home-screenshot]
-![explore][explore-screenshot]
+以下画面取自 Windows 上的独立 WebView2 窗口，加载本机 YesPlayMusic-T v1.4.1 客户端提供的界面资源。
 
-[album-screenshot]: images/album.png
-[artist-screenshot]: images/artist.png
-[explore-screenshot]: images/explore.png
-[home-screenshot]: images/home.png
-[home-2-screenshot]: images/home-2.png
-[lyrics-screenshot]: images/lyrics.png
-[library-screenshot]: images/library.png
-[library-dark-screenshot]: images/library-dark.png
-[search-screenshot]: images/search.png
+### 首页
+
+![首页展示精选歌单和推荐歌单](images/screenshots/v1.4.1/home.png)
+
+### 专辑
+
+![周杰伦《叶惠美》的封面、专辑简介和曲目列表](images/screenshots/v1.4.1/album.png)
+
+### 播放与音效
+
+![播放设置中的音质偏好、优先播放音源和无缝播放选项](images/screenshots/v1.4.1/playback-settings.png)

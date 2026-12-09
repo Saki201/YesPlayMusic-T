@@ -96,6 +96,12 @@ export function isLocalTrackId(id) {
   return typeof id === 'string' && id.startsWith('local:');
 }
 
+const ONLINE_SOURCE_ORDER = {
+  netease: ['netease', 'lx', 'unm'],
+  lx: ['lx', 'netease', 'unm'],
+  unm: ['unm', 'netease', 'lx'],
+};
+
 const INDEX_IN_PLAY_NEXT = -1;
 
 /** ytdl 可执行文件仅允许 PATH 中的 basename，拒绝路径/参数注入 */
@@ -1143,6 +1149,7 @@ export default class {
       resumeProgress: 0,
       failedLevels: new Set(),
       cacheDeleted: false,
+      neteaseTried: false,
       lxTried: false,
       lxRefreshed: false,
       lxScriptId: '',
@@ -1363,8 +1370,6 @@ export default class {
         await deleteTrackSource(track.id).catch(() => {});
         const fresh = await this._resolveTrackSource(track, {
           skipCache: true,
-          skipLx: true,
-          skipUnm: true,
         }).catch(() => null);
         if (isStale()) {
           if (fresh?.blobUrl) URL.revokeObjectURL(fresh.blobUrl);
@@ -1415,7 +1420,7 @@ export default class {
         }
       }
 
-      // 3a. LX 代理短期 token / 链失效：允许同源刷新一次重新签发 /audio-proxy?token=...，再回退 UNM
+      // LX 链接失效时先刷新一次，再按偏好尝试剩余音源。
       if (ctx.sourceType === 'lx' && !ctx.lxRefreshed) {
         ctx.lxRefreshed = true;
         ctx.lxTried = true;
@@ -1437,46 +1442,16 @@ export default class {
         }
       }
 
-      // 3b. 官方音源耗尽：优先尝试 LX 自定义源（QuickJS 兜底）
-      if (!ctx.lxTried) {
-        ctx.lxTried = true;
-        this._loadingStage = '正在通过 LX 自定义源解析…';
-        const lxResolved = await this._resolveTrackSource(track, {
-          skipCache: true,
-          skipNetease: true,
-          skipUnm: true,
-        }).catch(() => null);
-        if (isStale()) {
-          if (lxResolved?.blobUrl) URL.revokeObjectURL(lxResolved.blobUrl);
-          return;
-        }
-        if (lxResolved?.sourceUrl) {
-          store.dispatch('showToast', '官方音源不可用，已通过 LX 自定义源播放');
-          ctx.recovering = false;
-          this._bufferPendingHowler(ctx, lxResolved);
-          return;
-        }
+      const fallback = await this._resolveRemainingSources(track, ctx);
+      if (isStale()) {
+        if (fallback?.blobUrl) URL.revokeObjectURL(fallback.blobUrl);
+        return;
       }
-
-      // 3b. LX 不可用时再回退 UNM 解灰源
-      if (!ctx.unmTried) {
-        ctx.unmTried = true;
-        this._loadingStage = '正在解灰匹配音源…';
-        const unmResolved = await this._resolveTrackSource(track, {
-          skipCache: true,
-          skipNetease: true,
-          skipLx: true,
-        }).catch(() => null);
-        if (isStale()) {
-          if (unmResolved?.blobUrl) URL.revokeObjectURL(unmResolved.blobUrl);
-          return;
-        }
-        if (unmResolved?.sourceUrl) {
-          store.dispatch('showToast', '官方音源不可用，已自动切换解灰源');
-          ctx.recovering = false;
-          this._bufferPendingHowler(ctx, unmResolved);
-          return;
-        }
+      if (fallback) {
+        this._notifySourceFallback(fallback);
+        ctx.recovering = false;
+        this._bufferPendingHowler(ctx, fallback);
+        return;
       }
 
       // 4. 所有可用源耗尽
@@ -1565,18 +1540,17 @@ export default class {
           `[Player] 缓存音源播放失败(code ${errCode})，清理缓存并重新获取 id=${track.id}`
         );
         await deleteTrackSource(track.id).catch(() => {});
-        const freshNetease = await this._getAudioSourceFromNetease(track).catch(
-          () => null
-        );
-        if (
-          track.id !== this.currentTrackID ||
-          this._currentPlayContext?.seq !== ctxSeq
-        ) {
+        const fresh = await this._resolveOnlineSource(track);
+        if (isStale()) {
+          if (fresh?.blobUrl) URL.revokeObjectURL(fresh.blobUrl);
           return;
         }
-        if (freshNetease) {
+        if (fresh) {
+          this._applySourceContext(ctx, fresh);
+          this._audioSourceMeta = fresh.audioSourceMeta;
+          this._replaceBlobRecords(fresh.blobUrl);
           ctx.recovering = false;
-          this._playAudioSource(freshNetease, shouldAutoplay);
+          this._playAudioSource(fresh.sourceUrl, shouldAutoplay);
           if (resumeProgress > 1) this._howler?.seek(resumeProgress);
           return;
         }
@@ -1626,7 +1600,7 @@ export default class {
         }
       }
 
-      // 3a. LX 播放中途链接或短期代理 token 失效：允许同源刷新一次重新签发代理令牌，再回退 UNM
+      // 播放中途 LX 链接失效时允许同源刷新一次。
       if (ctx.sourceType === 'lx' && !ctx.lxRefreshed) {
         ctx.lxRefreshed = true;
         ctx.lxTried = true;
@@ -1650,52 +1624,20 @@ export default class {
         }
       }
 
-      // 3b. 降级无可用源或未登录外链失效：先尝试 LX 自定义源（QuickJS 兜底）
-      if (!ctx.lxTried) {
-        ctx.lxTried = true;
-        console.warn(
-          `[Player] 官方音源不可用(code ${errCode})，尝试 LX 自定义源 id=${track.id}`
-        );
-        const lxSource = await this._getAudioSourceFromLxSource(track).catch(
-          () => null
-        );
-        if (
-          track.id !== this.currentTrackID ||
-          this._currentPlayContext?.seq !== ctxSeq
-        ) {
-          return;
-        }
-        if (lxSource) {
-          store.dispatch('showToast', '官方音源播放失败，已切换 LX 自定义源');
-          ctx.recovering = false;
-          this._playAudioSource(lxSource, shouldAutoplay);
-          if (resumeProgress > 1) this._howler?.seek(resumeProgress);
-          return;
-        }
+      const fallback = await this._resolveRemainingSources(track, ctx);
+      if (isStale()) {
+        if (fallback?.blobUrl) URL.revokeObjectURL(fallback.blobUrl);
+        return;
       }
-
-      // 3b. LX 不可用时回退 UNM 解灰源
-      if (!ctx.unmTried) {
-        ctx.unmTried = true;
-        console.warn(
-          `[Player] 官方音源不可用(code ${errCode})，尝试回退解灰源 id=${track.id}`
-        );
-        const unmSource = await this._getAudioSourceFromUnblockMusic(
-          track
-        ).catch(() => null);
-        if (
-          track.id !== this.currentTrackID ||
-          this._currentPlayContext?.seq !== ctxSeq
-        ) {
-          return;
-        }
-        if (unmSource) {
-          store.dispatch('showToast', '官方音源播放失败，已自动切换解灰源');
-          ctx.recovering = false;
-          this._playAudioSource(unmSource, shouldAutoplay);
-          if (resumeProgress > 1) this._howler?.seek(resumeProgress);
-          return;
-        }
+      if (fallback) {
+        this._notifySourceFallback(fallback);
+        this._applySourceContext(ctx, fallback);
+        this._audioSourceMeta = fallback.audioSourceMeta;
+        this._replaceBlobRecords(fallback.blobUrl);
+        ctx.recovering = false;
+        this._playAudioSource(fallback.sourceUrl, shouldAutoplay);
+        this._seekHowler(resumeProgress, { explicit: false });
+        return;
       }
 
       // 4. 所有可用源均已耗尽，提示准确原因并切下一首
@@ -2332,7 +2274,7 @@ export default class {
     }
     return retrieveSongInfo.url;
   }
-  _getAudioSource(track, options = {}) {
+  async _getAudioSource(track, options = {}) {
     const { prefetch = false } = options;
     if (track?._local || isLocalTrackId(track?.id)) {
       if (!prefetch) {
@@ -2351,27 +2293,22 @@ export default class {
       }
       return Promise.resolve(`/local/audio?id=${encodeURIComponent(track.id)}`);
     }
-    return this._getAudioSourceFromCache(track, { prefetch })
-      .then(source => {
-        return source ?? this._getAudioSourceFromNetease(track, { prefetch });
-      })
-      .catch(err => {
-        console.warn('[Player] 获取网易云音源失败，尝试自定义源与解灰', err);
-        return null;
-      })
-      .then(source => {
-        return source ?? this._getAudioSourceFromLxSource(track, { prefetch });
-      })
-      .catch(() => null)
-      .then(source => {
-        return (
-          source ?? this._getAudioSourceFromUnblockMusic(track, { prefetch })
-        );
-      })
-      .catch(err => {
-        console.warn('[Player] 获取音源失败', err);
-        return null;
-      });
+    const cached = await this._getAudioSourceFromCache(track, options).catch(
+      () => null
+    );
+    if (cached) return cached;
+    const resolvers = {
+      netease: this._getAudioSourceFromNetease,
+      lx: this._getAudioSourceFromLxSource,
+      unm: this._getAudioSourceFromUnblockMusic,
+    };
+    for (const name of this._onlineSourceOrder()) {
+      const url = await resolvers[name]
+        .call(this, track, options)
+        .catch(() => null);
+      if (url) return url;
+    }
+    return null;
   }
   _getUpcomingTrackID() {
     if (this._isPersonalFM) {
@@ -2475,16 +2412,7 @@ export default class {
 
     const ctx = this._createPlayContext(entry.trackId);
     ctx.autoplay = autoplay;
-    ctx.sourceType = entry.contextSnapshot?.sourceType || '';
-    ctx.requestedLevel =
-      entry.contextSnapshot?.requestedLevel || ctx.requestedLevel;
-    ctx.actualLevel = entry.contextSnapshot?.actualLevel || '';
-    ctx.ext = entry.contextSnapshot?.ext || '';
-    ctx.lxTried = Boolean(entry.contextSnapshot?.lxTried);
-    ctx.lxScriptId = entry.contextSnapshot?.lxScriptId || '';
-    ctx.lxGeneration = Number(entry.contextSnapshot?.lxGeneration) || 0;
-    ctx.unmTried = Boolean(entry.contextSnapshot?.unmTried);
-    ctx.unmSource = entry.contextSnapshot?.unmSource || '';
+    this._applySourceContext(ctx, entry.contextSnapshot);
     this._currentPlayContext = ctx;
 
     this._replaceBlobRecords(entry.blobUrl || null, crossfadeMs);
@@ -2515,15 +2443,7 @@ export default class {
     }
   }
   async _resolveTrackSource(track, options = {}) {
-    const {
-      levelOverride = null,
-      skipCache = false,
-      skipNetease = false,
-      skipLx = false,
-      skipUnm = false,
-      prefetch = false,
-      onStage = null,
-    } = options;
+    const { skipCache = false } = options;
     if (!track?.id) return null;
     if (track._local || isLocalTrackId(track.id)) {
       const ext = normalizeExt(track._ext);
@@ -2596,92 +2516,87 @@ export default class {
       }
     }
 
-    // 2. 网易云官方音源（/api/song/url/v1 + 旧接口回退）
-    if (!skipNetease) {
-      onStage?.('正在获取音源…');
-      if (isAccountLoggedIn()) {
-        const { requestedLevel } = this._sourceQualityRequest(track, options);
-        const cacheVersion = getSourceCacheVersion(track.id);
-        const result = await getMP3(track.id, requestedLevel).catch(() => null);
-        const info = result?.data?.[0];
-        if (info?.url && !this._isTrialSongUrl(info)) {
-          const sourceUrl = String(info.url).replace(/^http:/, 'https:');
-          const actualExt =
-            normalizeExt(info.type) || extractExtFromUrl(sourceUrl);
-          const actualLevel = String(info.level || '')
-            .trim()
-            .toLowerCase();
-          if (store.state.settings.automaticallyCacheSongs) {
-            cacheTrackSource(track, sourceUrl, info.br, 'netease', {
-              ext: actualExt,
-              level: actualLevel,
-              cacheVersion,
-            }).catch(() => {});
-          }
-          return {
-            sourceUrl,
-            blobUrl: null,
-            audioSourceMeta: formatQualityBadge(
-              'netease',
-              info.br,
-              actualExt,
-              actualLevel
-            ),
-            sourceType: 'netease',
-            requestedLevel,
-            actualLevel: actualLevel || requestedLevel,
-            ext: actualExt,
-            unmTried: false,
-          };
-        }
-      } else if (!levelOverride) {
+    return this._resolveOnlineSource(track, options);
+  }
+  _onlineSourceOrder() {
+    const preferred = store.state.settings.preferredAudioSource;
+    return Object.hasOwn(ONLINE_SOURCE_ORDER, preferred)
+      ? ONLINE_SOURCE_ORDER[preferred]
+      : ONLINE_SOURCE_ORDER.netease;
+  }
+  async _resolveOnlineSource(track, options = {}) {
+    const { skipNetease, skipLx, skipUnm, onStage } = options;
+    const lxConfig = store.state.lxSourceState?.config;
+    const attempted = new Set();
+    for (const name of this._onlineSourceOrder()) {
+      let source;
+      if (name === 'netease' && !skipNetease) {
+        onStage?.('正在获取网易云音源…');
+        source = await this._resolveNeteaseSource(track, options).catch(
+          () => null
+        );
+      } else if (
+        name === 'lx' &&
+        !skipLx &&
+        process.env.IS_TAURI &&
+        lxConfig?.enabled !== false &&
+        lxConfig?.activeScriptId
+      ) {
+        onStage?.('正在通过 LX 自定义源解析…');
+        source = await this._resolveLxSource(track, options).catch(() => null);
+      } else if (
+        name === 'unm' &&
+        !skipUnm &&
+        ipcRenderer &&
+        store.state.settings.enableUnblockNeteaseMusic !== false
+      ) {
+        onStage?.('正在解灰匹配音源…');
+        source = await this._resolveUnmSource(track).catch(() => null);
+      } else {
+        continue;
+      }
+      attempted.add(name);
+      if (source?.sourceUrl) {
         return {
-          sourceUrl: `https://music.163.com/song/media/outer/url?id=${track.id}`,
-          blobUrl: null,
-          audioSourceMeta: formatQualityBadge(
-            'netease',
-            128000,
-            'mp3',
-            'standard'
-          ),
-          sourceType: 'netease-outer',
-          requestedLevel: 'standard',
-          actualLevel: 'standard',
-          ext: 'mp3',
-          unmTried: false,
+          ...source,
+          neteaseTried: attempted.has('netease'),
+          lxTried: attempted.has('lx'),
+          unmTried: attempted.has('unm'),
         };
       }
     }
-
-    // 2.5 官方无可用源时优先尝试 LX 自定义音源（QuickJS 沙箱 wy 兜底）
-    const lxCfg = store.state.lxSourceState?.config;
-    if (
-      !skipLx &&
-      process.env.IS_TAURI === true &&
-      lxCfg?.enabled !== false &&
-      lxCfg?.activeScriptId
-    ) {
-      onStage?.('正在通过 LX 自定义源解析…');
+    return null;
+  }
+  _resolveRemainingSources(track, ctx) {
+    return this._resolveOnlineSource(track, {
+      skipNetease: ctx.neteaseTried,
+      skipLx: ctx.lxTried,
+      skipUnm: ctx.unmTried,
+    });
+  }
+  _notifySourceFallback(source) {
+    const name = { lx: 'LX 自定义音源', unm: 'UNM 解灰音源' }[
+      source.sourceType
+    ];
+    store.dispatch('showToast', `播放失败，已切换至${name || '网易云音乐'}`);
+  }
+  async _resolveNeteaseSource(track, options) {
+    if (isAccountLoggedIn()) {
       const { requestedLevel } = this._sourceQualityRequest(track, options);
       const cacheVersion = getSourceCacheVersion(track.id);
-      const lxRes = await lxResolveMusicUrl(
-        track,
-        requestedLevel,
-        prefetch
-      ).catch(() => null);
-      if (lxRes?.url) {
-        const sourceUrl = resolveAudioProxyUrl(lxRes.proxyUrl || lxRes.url);
-        const lxFrom = `lx:${lxRes.scriptName || 'LX'}`;
-        const ext =
-          normalizeExt(lxRes.ext) || extractExtFromUrl(lxRes.url) || 'mp3';
-        const bitRate = Number(lxRes.bitRate) || 320000;
-        const actualLevel = String(lxRes.level || '').toLowerCase();
+      const result = await getMP3(track.id, requestedLevel).catch(() => null);
+      const info = result?.data?.[0];
+      if (info?.url && !this._isTrialSongUrl(info)) {
+        const sourceUrl = String(info.url).replace(/^http:/, 'https:');
+        const actualExt =
+          normalizeExt(info.type) || extractExtFromUrl(sourceUrl);
+        const actualLevel = String(info.level || '')
+          .trim()
+          .toLowerCase();
         if (store.state.settings.automaticallyCacheSongs) {
-          cacheTrackSource(track, sourceUrl, bitRate, lxFrom, {
-            ext,
+          cacheTrackSource(track, sourceUrl, info.br, 'netease', {
+            ext: actualExt,
             level: actualLevel,
-            lxScriptId: lxRes.scriptId || '',
-            lxScriptVersion: lxRes.scriptVersion || '',
             cacheVersion,
           }).catch(() => {});
         }
@@ -2689,30 +2604,80 @@ export default class {
           sourceUrl,
           blobUrl: null,
           audioSourceMeta: formatQualityBadge(
-            lxFrom,
-            bitRate,
-            ext,
+            'netease',
+            info.br,
+            actualExt,
             actualLevel
           ),
-          sourceType: 'lx',
+          sourceType: 'netease',
           requestedLevel,
           actualLevel: actualLevel || requestedLevel,
-          ext,
-          lxTried: true,
-          lxScriptId: lxRes.scriptId || '',
-          lxGeneration:
-            Number(lxRes.generation) ||
-            Number(store.state.lxSourceState?.runtime?.generation) ||
-            0,
+          ext: actualExt,
           unmTried: false,
         };
       }
+    } else if (!options.levelOverride) {
+      return {
+        sourceUrl: `https://music.163.com/song/media/outer/url?id=${track.id}`,
+        blobUrl: null,
+        audioSourceMeta: formatQualityBadge(
+          'netease',
+          128000,
+          'mp3',
+          'standard'
+        ),
+        sourceType: 'netease-outer',
+        requestedLevel: 'standard',
+        actualLevel: 'standard',
+        ext: 'mp3',
+        unmTried: false,
+      };
     }
+    return null;
+  }
 
-    // 3. 官方与 LX 均无可用源时解析 UNM 解灰源
-    if (skipUnm) return null;
-    onStage?.('正在解灰匹配音源…');
-    return this._resolveUnmSource(track);
+  async _resolveLxSource(track, options) {
+    const { requestedLevel } = this._sourceQualityRequest(track, options);
+    const cacheVersion = getSourceCacheVersion(track.id);
+    const lxRes = await lxResolveMusicUrl(
+      track,
+      requestedLevel,
+      options.prefetch
+    ).catch(() => null);
+    if (lxRes?.url) {
+      const sourceUrl = resolveAudioProxyUrl(lxRes.proxyUrl || lxRes.url);
+      const lxFrom = `lx:${lxRes.scriptName || 'LX'}`;
+      const ext =
+        normalizeExt(lxRes.ext) || extractExtFromUrl(lxRes.url) || 'mp3';
+      const bitRate = Number(lxRes.bitRate) || 320000;
+      const actualLevel = String(lxRes.level || '').toLowerCase();
+      if (store.state.settings.automaticallyCacheSongs) {
+        cacheTrackSource(track, sourceUrl, bitRate, lxFrom, {
+          ext,
+          level: actualLevel,
+          lxScriptId: lxRes.scriptId || '',
+          lxScriptVersion: lxRes.scriptVersion || '',
+          cacheVersion,
+        }).catch(() => {});
+      }
+      return {
+        sourceUrl,
+        blobUrl: null,
+        audioSourceMeta: formatQualityBadge(lxFrom, bitRate, ext, actualLevel),
+        sourceType: 'lx',
+        requestedLevel,
+        actualLevel: actualLevel || requestedLevel,
+        ext,
+        lxTried: true,
+        lxScriptId: lxRes.scriptId || '',
+        lxGeneration:
+          Number(lxRes.generation) ||
+          Number(store.state.lxSourceState?.runtime?.generation) ||
+          0,
+        unmTried: false,
+      };
+    }
+    return null;
   }
   async _resolveUnmSource(track, unmSources = store.state.settings.unmSource) {
     if (
@@ -2927,6 +2892,7 @@ export default class {
       howler,
       audioSourceMeta: resolved.audioSourceMeta,
       contextSnapshot: {
+        neteaseTried: resolved.neteaseTried,
         sourceType: resolved.sourceType,
         requestedLevel: resolved.requestedLevel,
         actualLevel: resolved.actualLevel,
@@ -2961,6 +2927,18 @@ export default class {
     );
     return true;
   }
+  _applySourceContext(ctx, resolved) {
+    ctx.sourceType = resolved.sourceType || ctx.sourceType;
+    ctx.requestedLevel = resolved.requestedLevel || ctx.requestedLevel;
+    ctx.actualLevel = resolved.actualLevel || '';
+    ctx.ext = resolved.ext || '';
+    ctx.neteaseTried ||= Boolean(resolved.neteaseTried);
+    ctx.lxTried ||= Boolean(resolved.lxTried);
+    ctx.unmTried ||= Boolean(resolved.unmTried);
+    ctx.lxScriptId = resolved.lxScriptId || '';
+    ctx.lxGeneration = Number(resolved.lxGeneration) || 0;
+    ctx.unmSource = resolved.unmSource || '';
+  }
   _bufferPendingHowler(ctx, resolved) {
     this._clearLoadWatchdog();
     if (this._pendingHowler) {
@@ -2976,15 +2954,7 @@ export default class {
       }
     }
 
-    ctx.sourceType = resolved.sourceType || ctx.sourceType;
-    ctx.requestedLevel = resolved.requestedLevel || ctx.requestedLevel;
-    ctx.actualLevel = resolved.actualLevel || '';
-    ctx.ext = resolved.ext || '';
-    ctx.lxTried = Boolean(ctx.lxTried || resolved.lxTried);
-    if (resolved.lxScriptId) ctx.lxScriptId = resolved.lxScriptId;
-    if (resolved.lxGeneration) ctx.lxGeneration = resolved.lxGeneration;
-    ctx.unmTried = Boolean(ctx.unmTried || resolved.unmTried);
-    ctx.unmSource = resolved.unmSource || '';
+    this._applySourceContext(ctx, resolved);
 
     const track = ctx.track;
     const eqEnabled = this._isWebAudioNeeded();
@@ -3193,12 +3163,7 @@ export default class {
       if (!resolved?.sourceUrl) return false;
       const ctx = this._createPlayContext(track.id, track);
       ctx.autoplay = false;
-      ctx.sourceType = resolved.sourceType || '';
-      ctx.requestedLevel = resolved.requestedLevel || ctx.requestedLevel;
-      ctx.actualLevel = resolved.actualLevel || '';
-      ctx.ext = resolved.ext || '';
-      ctx.unmTried = Boolean(resolved.unmTried);
-      ctx.unmSource = resolved.unmSource || '';
+      this._applySourceContext(ctx, resolved);
       this._currentPlayContext = ctx;
       this._audioSourceMeta = resolved.audioSourceMeta;
       this._replaceBlobRecords(resolved.blobUrl || null, 0);
@@ -3301,13 +3266,7 @@ export default class {
         const ctx = this._createPlayContext(track.id, track);
         ctx.switchSeq = switchSeq;
         ctx.autoplay = false;
-        ctx.sourceType = resolved.sourceType || '';
-        ctx.requestedLevel = resolved.requestedLevel || ctx.requestedLevel;
-        ctx.actualLevel = resolved.actualLevel || '';
-        ctx.ext = resolved.ext || '';
-        ctx.lxTried = Boolean(resolved.lxTried);
-        ctx.unmTried = Boolean(resolved.unmTried);
-        ctx.unmSource = resolved.unmSource || '';
+        this._applySourceContext(ctx, resolved);
         this._currentPlayContext = ctx;
         this._audioSourceMeta = resolved.audioSourceMeta;
         this._replaceBlobRecords(resolved.blobUrl || null, crossfadeMs);

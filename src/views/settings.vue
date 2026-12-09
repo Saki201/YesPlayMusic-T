@@ -460,6 +460,32 @@
           </div>
         </div>
 
+        <div v-if="isElectron || isTauri" class="item">
+          <div class="left">
+            <label class="title" for="preferred-audio-source"
+              >优先播放音源</label
+            >
+            <div class="description">
+              在线播放时先尝试所选音源，不可用时自动切换。已有缓存优先使用，更改从下次加载歌曲时生效。
+            </div>
+          </div>
+          <div class="right">
+            <select id="preferred-audio-source" v-model="preferredAudioSource">
+              <option value="netease">网易云音乐（默认）</option>
+              <option v-if="isTauri" value="lx">
+                LX 自定义音源{{
+                  !lxConfig.enabled || !lxConfig.activeScriptId
+                    ? '（未就绪）'
+                    : ''
+                }}
+              </option>
+              <option value="unm">
+                UNM 解灰音源{{ enableUnblockNeteaseMusic ? '' : '（未启用）' }}
+              </option>
+            </select>
+          </div>
+        </div>
+
         <div v-if="isDesktopElectron" class="item">
           <div class="left">
             <div class="title">{{ $t('settings.deviceSelector') }}</div>
@@ -904,7 +930,7 @@
       <section v-show="activeSection === 'network'" class="settings-section">
         <div v-if="isTauri" class="lx-source-section">
           <div class="section-title-row">
-            <h3>LX 自定义音源（QuickJS 沙箱 · 兜底模式）</h3>
+            <h3>LX 自定义音源</h3>
             <span class="lx-status-pill" :class="lxStatusClass">
               {{ lxStatusText }}
             </span>
@@ -912,12 +938,12 @@
 
           <div class="item">
             <div class="left">
-              <div class="title">启用 LX 自定义音源兜底</div>
+              <div class="title">启用 LX 自定义音源</div>
               <div class="description">
                 兼容 LX Music User API v2.0.0（<code>globalThis.lx</code>），在
                 Rust 侧独立 QuickJS 沙箱中隔离运行（64MB 堆上限 + 4s 死循环中断
-                + SSRF 逐跳拦截）。官方无版权或 VIP
-                试听时自动走自定义源解析高音质，再回退 UNM。
+                + SSRF
+                逐跳拦截）。启用并激活脚本后，可在「播放与音效」中设为优先音源。
               </div>
             </div>
             <div class="right">
@@ -2242,6 +2268,18 @@ export default {
         if (this.isElectron) ipcRenderer.send('updateTrayIcon', value);
       },
     },
+    preferredAudioSource: {
+      get() {
+        return this.settings.preferredAudioSource || 'netease';
+      },
+      set(value) {
+        this.$store.commit('updateSettings', {
+          key: 'preferredAudioSource',
+          value,
+        });
+        this.player.clearPreloadedTrack();
+      },
+    },
     musicQuality: {
       get() {
         return String(this.settings.musicQuality ?? 'auto');
@@ -2589,7 +2627,7 @@ export default {
       try {
         await lxSetEnabled(enabled);
         this.showToast(
-          enabled ? '已启用 LX 自定义音源兜底' : '已停用 LX 自定义音源'
+          enabled ? '已启用 LX 自定义音源' : '已停用 LX 自定义音源'
         );
       } catch (err) {
         this.showToast(`切换失败：${err}`);

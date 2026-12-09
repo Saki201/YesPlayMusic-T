@@ -208,6 +208,7 @@ import { getTrackDetail } from '@/api/track';
 import { isLocalTrackId } from '@/utils/Player';
 import { formatTrackTime } from '@/utils/common';
 import { mobileState } from '@/utils/mobile';
+import { createDragAutoScroll } from '@/utils/dragAutoScroll';
 import { getVirtualRows, virtualRowPadding } from '@/utils/virtualRows';
 import {
   observeBackdropCutout,
@@ -235,7 +236,6 @@ export default {
       dragGhost: null,
       dragPending: null,
       suppressClickUntil: 0,
-      autoScrollRaf: 0,
       lastPointerY: 0,
       maskTrackRaf: 0,
     };
@@ -328,13 +328,16 @@ export default {
       if (this.showQueueDrawer) this.$nextTick(this.updateQueueWindow);
     },
   },
+  created() {
+    this.dragScroll = createDragAutoScroll(48, 840, true);
+  },
   mounted() {
     window.addEventListener('keydown', this.onKeydown);
-    window.addEventListener('resize', this.scheduleQueueWindow);
+    window.addEventListener('resize', this.onQueueResize);
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);
-    window.removeEventListener('resize', this.scheduleQueueWindow);
+    window.removeEventListener('resize', this.onQueueResize);
     this.clearQueueWindow();
     this.cleanupPointerDrag();
     this.stopMaskTracking();
@@ -411,6 +414,12 @@ export default {
       cancelAnimationFrame(this.queueWindowFrame);
       this.queueWindowFrame = 0;
       this.queueRequests = null;
+    },
+    onQueueResize() {
+      if (this.dragging) {
+        this.dragScroll.update(this.$refs.scrollArea, this.lastPointerY);
+      }
+      this.scheduleQueueWindow();
     },
     scheduleQueueWindow() {
       if (this.queueWindowFrame) return;
@@ -611,12 +620,12 @@ export default {
           artist: pending.artist,
           cover: pending.cover,
         };
-        this.startAutoScroll();
       }
       e.preventDefault();
       if (this.dragGhost) {
         this.dragGhost.top = e.clientY - pending.offsetY;
       }
+      this.dragScroll.update(this.$refs.scrollArea, e.clientY);
       this.updateDropTarget();
     },
     updateDropTarget() {
@@ -664,36 +673,6 @@ export default {
       this.dragHoverPos = pos;
       this.dragToIndex = clampedTarget;
     },
-    startAutoScroll() {
-      if (this.autoScrollRaf) return;
-      const step = () => {
-        if (!this.dragging) {
-          this.autoScrollRaf = 0;
-          return;
-        }
-        const container = this.$refs.scrollArea;
-        if (container) {
-          const rect = container.getBoundingClientRect();
-          const edge = 48;
-          let delta = 0;
-          if (this.lastPointerY < rect.top + edge) {
-            delta = -Math.ceil(
-              ((rect.top + edge - this.lastPointerY) / edge) * 14
-            );
-          } else if (this.lastPointerY > rect.bottom - edge) {
-            delta = Math.ceil(
-              ((this.lastPointerY - (rect.bottom - edge)) / edge) * 14
-            );
-          }
-          if (delta !== 0) {
-            container.scrollTop += delta;
-            this.updateDropTarget();
-          }
-        }
-        this.autoScrollRaf = requestAnimationFrame(step);
-      };
-      this.autoScrollRaf = requestAnimationFrame(step);
-    },
     onPointerUp(event) {
       if (this.dragging) this.applyDropTarget(event.clientY);
       const wasDragging = this.dragging;
@@ -725,10 +704,7 @@ export default {
       window.removeEventListener('pointermove', this.onPointerMove);
       window.removeEventListener('pointerup', this.onPointerUp);
       window.removeEventListener('pointercancel', this.onPointerCancel);
-      if (this.autoScrollRaf) {
-        cancelAnimationFrame(this.autoScrollRaf);
-        this.autoScrollRaf = 0;
-      }
+      this.dragScroll.stop();
       this.dragging = false;
       this.dragType = '';
       this.dragFrom = -1;

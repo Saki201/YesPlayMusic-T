@@ -43,6 +43,11 @@ fs.rmSync(zipPath, { force: true });
 fs.mkdirSync(stageDir, { recursive: true });
 
 fs.copyFileSync(exePath, path.join(stageDir, 'yesplaymusic-t.exe'));
+fs.cpSync(
+  path.join(rootDir, 'src-tauri', 'icons', 'taskbar'),
+  path.join(stageDir, 'icons', 'taskbar'),
+  { recursive: true }
+);
 fs.writeFileSync(
   path.join(stageDir, 'portable.flag'),
   `YesPlayMusic-T v${version} portable mode marker\r\n`,
@@ -59,7 +64,7 @@ const readmeText = [
   '3. 因同目录存在 portable.flag 标记文件，所有设置（settings.json）、本地曲库索引、',
   '   自定义背景图片与 WebView2 登录态/缓存都会自动保存在本目录的 data\\ 文件夹内，',
   '   不会污染系统 %APPDATA% 目录。',
-  '4. 后续升级便携版时，只需覆盖替换 yesplaymusic-t.exe，保留 data\\ 与 portable.flag 即可无缝继承全部配置与登录态。',
+  '4. 后续升级时，将新版解压到原便携版目录并覆盖同名文件，保留 data\\ 即可继承配置与登录态。',
   '',
 ].join('\r\n');
 fs.writeFileSync(

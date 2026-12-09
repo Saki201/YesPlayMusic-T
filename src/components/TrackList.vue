@@ -127,6 +127,7 @@
 import { mapActions, mapMutations, mapState } from 'vuex';
 import { addOrRemoveTrackFromPlaylist } from '@/api/playlist';
 import { cloudDiskTrackDelete } from '@/api/user';
+import { createDragAutoScroll } from '@/utils/dragAutoScroll';
 import { isAccountLoggedIn } from '@/utils/auth';
 
 const VIRTUAL_THRESHOLD = 120;
@@ -251,7 +252,6 @@ export default {
         ghostY: 0,
         title: '',
       },
-      dragAutoScrollRaf: 0,
       dragPointerY: 0,
       suppressClickUntil: 0,
       lastSelectedIndex: -1,
@@ -348,6 +348,7 @@ export default {
     },
   },
   created() {
+    this.dragScroll = createDragAutoScroll(64, 600);
     if (this.type === 'tracklist') {
       this.listStyles = {
         display: 'grid',
@@ -424,7 +425,10 @@ export default {
     },
     onHostResize() {
       this.dragRowBounds = null;
-      if (this.dragState.active) this.updateDragDropTarget();
+      if (this.dragState.active) {
+        this.dragScroll.update(this.scrollHost, this.dragPointerY);
+        this.updateDragDropTarget();
+      }
       if (!this.useVirtualScroll) return;
       this.measureRootOffset();
       this.updateVirtualWindow(true);
@@ -582,11 +586,11 @@ export default {
         this.dragState.pending = false;
         document.body.style.userSelect = 'none';
         this.dragRowBounds = this.measureDragRows();
-        this.startDragAutoScroll();
       }
       this.dragState.ghostX = e.clientX + 14;
       this.dragState.ghostY = e.clientY - 18;
       this.dragPointerY = e.clientY;
+      this.dragScroll.update(this.scrollHost, e.clientY);
       this.updateDragDropTarget();
     },
     measureDragRows() {
@@ -623,26 +627,6 @@ export default {
         this.dragState.overPos = clientY < hit.middle ? 'before' : 'after';
       }
     },
-    startDragAutoScroll() {
-      const step = () => {
-        if (!this.dragState.active) {
-          this.dragAutoScrollRaf = 0;
-          return;
-        }
-        const host = this.scrollHost;
-        if (host) {
-          const rect = host.getBoundingClientRect();
-          const edge = 64;
-          if (this.dragPointerY < rect.top + edge) {
-            host.scrollTop -= 10;
-          } else if (this.dragPointerY > rect.bottom - edge) {
-            host.scrollTop += 10;
-          }
-        }
-        this.dragAutoScrollRaf = requestAnimationFrame(step);
-      };
-      this.dragAutoScrollRaf = requestAnimationFrame(step);
-    },
     onPointerDragEnd(event) {
       if (event.type === 'pointercancel') {
         this.cleanupPointerDrag();
@@ -673,10 +657,7 @@ export default {
       window.removeEventListener('pointermove', this.onPointerDragMove);
       window.removeEventListener('pointerup', this.onPointerDragEnd);
       window.removeEventListener('pointercancel', this.onPointerDragEnd);
-      if (this.dragAutoScrollRaf) {
-        cancelAnimationFrame(this.dragAutoScrollRaf);
-        this.dragAutoScrollRaf = 0;
-      }
+      this.dragScroll.stop();
       if (this.dragState.active) {
         document.body.style.userSelect = '';
       }

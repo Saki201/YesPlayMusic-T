@@ -511,14 +511,26 @@
                 >
               </div>
             </CommentItem>
+            <CommentPageEnd
+              v-if="
+                rightPanel === 'comments' &&
+                showLyrics &&
+                hasMoreComments &&
+                !commentsLoading &&
+                !commentLoadFailed
+              "
+              @load="loadComments"
+            />
             <button
-              v-if="hasMoreComments && !commentsLoading"
+              v-if="commentLoadFailed"
               class="load-more"
               @click="loadComments"
-              >加载更多</button
+              >重新加载评论</button
             >
             <div v-if="commentsLoading" class="list-hint">加载中...</div>
-            <div v-if="!commentsLoading && !comments.length" class="list-hint"
+            <div
+              v-if="!commentsLoading && !commentLoadFailed && !comments.length"
+              class="list-hint"
               >暂无评论</div
             >
           </div>
@@ -634,6 +646,7 @@ import {
 } from '@/utils/fullscreen';
 import ButtonIcon from '@/components/ButtonIcon.vue';
 import CommentItem from '@/components/CommentItem.vue';
+import CommentPageEnd from '@/components/CommentPageEnd.vue';
 import VibrantModule from 'node-vibrant/dist/vibrant.worker.min.js';
 const Vibrant = VibrantModule.default || VibrantModule;
 import Color from 'color';
@@ -652,6 +665,7 @@ export default {
     ButtonIcon,
     ContextMenu,
     CommentItem,
+    CommentPageEnd,
   },
   data() {
     return {
@@ -685,6 +699,7 @@ export default {
       commentCursor: '',
       commentSortType: 2, // 1 推荐 / 2 热度 / 3 时间
       hasMoreComments: false,
+      commentLoadFailed: false,
       commentRequest: null,
       commentRequestSeq: 0,
       floorState: {}, // commentId -> { open, list, hasMore, time, loading }
@@ -1171,6 +1186,7 @@ export default {
     },
     resetComments() {
       this.commentRequest = null;
+      this.commentLoadFailed = false;
       this.comments = [];
       this.commentTotal = 0;
       this.commentPageNo = 1;
@@ -1201,28 +1217,25 @@ export default {
       // 使用原始递增序号令牌，避免 Vue 3 将对象包装成 Proxy 后 === 比较恒为 false
       const reqId = ++this.commentRequestSeq;
       this.commentRequest = reqId;
+      this.commentLoadFailed = false;
       try {
         const res = await getMusicCommentsNew(params);
         const data = res?.data;
         // 切歌或切换排序后，只接受当前请求的结果。
-        if (
-          this.commentRequest !== reqId ||
-          this.currentTrack?.id !== id ||
-          !data
-        ) {
+        if (this.commentRequest !== reqId || this.currentTrack?.id !== id) {
           return;
         }
-        this.comments =
-          pageNo === 1
-            ? (data.comments ?? [])
-            : this.comments.concat(data.comments ?? []);
+        if (!Array.isArray(data?.comments)) throw new Error('评论响应缺少列表');
+        const page = data.comments;
+        this.comments = pageNo === 1 ? page : this.comments.concat(page);
         this.commentTotal = data.totalCount ?? 0;
-        this.hasMoreComments = data.hasMore ?? false;
+        this.hasMoreComments = Boolean(data.hasMore && page.length);
         this.commentPageNo = pageNo + 1;
         const last = this.comments[this.comments.length - 1];
         this.commentCursor = last?.time ?? '';
       } catch {
         if (this.commentRequest === reqId && this.currentTrack?.id === id) {
+          this.commentLoadFailed = true;
           this.$store.dispatch('showToast', '加载评论失败');
         }
       } finally {

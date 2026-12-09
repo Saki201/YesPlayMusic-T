@@ -737,15 +737,28 @@
                 >
               </div>
             </CommentItem>
+            <CommentPageEnd
+              v-if="
+                showCommentsSheet &&
+                showLyrics &&
+                hasMoreComments &&
+                !commentsLoading &&
+                !commentLoadFailed
+              "
+              @load="loadComments"
+            />
             <button
-              v-if="hasMoreComments && !commentsLoading"
+              v-if="commentLoadFailed"
               class="load-more-btn"
               @click="loadComments"
             >
-              加载更多评论
+              重新加载评论
             </button>
             <div v-if="commentsLoading" class="sheet-hint">加载评论中…</div>
-            <div v-if="!commentsLoading && !comments.length" class="sheet-hint">
+            <div
+              v-if="!commentsLoading && !commentLoadFailed && !comments.length"
+              class="sheet-hint"
+            >
               暂无评论，来写下第一条吧
             </div>
           </div>
@@ -849,6 +862,7 @@
 import { mapState, mapMutations, mapActions } from 'vuex';
 import ContextMenu from '@/components/ContextMenu.vue';
 import CommentItem from '@/components/CommentItem.vue';
+import CommentPageEnd from '@/components/CommentPageEnd.vue';
 import MobileMarquee from '@/components/mobile/MobileMarquee.vue';
 import {
   extractCoverPalette,
@@ -887,7 +901,7 @@ const USER_SCROLL_RESUME_MS = 4500;
 
 export default {
   name: 'MobileLyrics',
-  components: { ContextMenu, CommentItem, MobileMarquee },
+  components: { ContextMenu, CommentItem, CommentPageEnd, MobileMarquee },
   data() {
     return {
       viewMode: 'cover', // 'cover' | 'lyrics'
@@ -935,6 +949,7 @@ export default {
       commentCursor: '',
       commentSortType: 2,
       hasMoreComments: false,
+      commentLoadFailed: false,
       commentRequest: null,
       commentRequestSeq: 0,
       floorState: {},
@@ -1797,6 +1812,7 @@ export default {
     },
     resetComments() {
       this.commentRequest = null;
+      this.commentLoadFailed = false;
       this.comments = [];
       this.commentTotal = 0;
       this.commentPageNo = 1;
@@ -1825,27 +1841,26 @@ export default {
       }
       const reqId = ++this.commentRequestSeq;
       this.commentRequest = reqId;
+      this.commentLoadFailed = false;
       try {
         const res = await getMusicCommentsNew(params);
         const data = res?.data;
-        if (
-          this.commentRequest !== reqId ||
-          this.currentTrack?.id !== id ||
-          !data
-        ) {
+        if (this.commentRequest !== reqId || this.currentTrack?.id !== id) {
           return;
         }
-        this.comments =
-          pageNo === 1
-            ? (data.comments ?? [])
-            : this.comments.concat(data.comments ?? []);
+        if (!Array.isArray(data?.comments)) throw new Error('评论响应缺少列表');
+        const page = data.comments;
+        this.comments = pageNo === 1 ? page : this.comments.concat(page);
         this.commentTotal = data.totalCount ?? 0;
-        this.hasMoreComments = data.hasMore ?? false;
+        this.hasMoreComments = Boolean(data.hasMore && page.length);
         this.commentPageNo = pageNo + 1;
         this.commentCursor =
           this.comments[this.comments.length - 1]?.time ?? '';
       } catch {
-        if (this.commentRequest === reqId) this.showToast('加载评论失败');
+        if (this.commentRequest === reqId && this.currentTrack?.id === id) {
+          this.commentLoadFailed = true;
+          this.showToast('加载评论失败');
+        }
       } finally {
         if (this.commentRequest === reqId) this.commentRequest = null;
       }

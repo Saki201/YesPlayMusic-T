@@ -1447,26 +1447,28 @@
           var measurer = document.createElement('span');
           measurer.style.cssText =
             'position:absolute;visibility:hidden;white-space:pre;font:inherit;';
+          // 先在脱离文档的容器内排好词，再一次挂载、集中读取亚像素宽度。
+          for (var i = 0; i < words.length; i++) {
+            var token = document.createElement('span');
+            token.style.display = 'inline-block';
+            token.textContent = words[i].txt;
+            measurer.appendChild(token);
+          }
           wrap.appendChild(measurer);
           var starts = [];
           var ends = [];
           var x = 0;
-          for (var i = 0; i < words.length; i++) {
-            measurer.textContent = words[i].txt;
-            // 用亚像素 getBoundingClientRect 替代整数 offsetWidth，消除超长句累计像素偏移
-            var w =
-              (measurer.getBoundingClientRect
-                ? measurer.getBoundingClientRect().width
-                : measurer.offsetWidth) || 0;
+          for (var j = 0; j < measurer.children.length; j++) {
+            var w = measurer.children[j].getBoundingClientRect().width;
             starts.push(x);
             x += w;
             ends.push(x);
           }
-          wrap.removeChild(measurer);
           var baseW =
             (base.getBoundingClientRect
               ? base.getBoundingClientRect().width
               : base.offsetWidth) || 0;
+          wrap.removeChild(measurer);
           if (x > 0 && baseW > 0) {
             var scale = baseW / x;
             for (var s = 0; s < starts.length; s++) {
