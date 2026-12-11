@@ -203,6 +203,7 @@
 </template>
 
 <script>
+import { markRaw } from 'vue';
 import { mapState } from 'vuex';
 import { getTrackDetail } from '@/api/track';
 import { isLocalTrackId } from '@/utils/Player';
@@ -222,7 +223,8 @@ export default {
   name: 'PlayQueueDrawer',
   data() {
     return {
-      trackCache: new Map(),
+      trackCache: markRaw(new Map()),
+      trackCacheRev: 0,
       virtualStart: 0,
       virtualEnd: 32,
       visibleEnd: PAGE_SIZE,
@@ -311,7 +313,6 @@ export default {
       } else {
         this.cleanupPointerDrag();
         this.clearQueueWindow();
-        this.trackCache.clear();
         this.loading = false;
       }
     },
@@ -389,6 +390,7 @@ export default {
       }
     },
     resolveTrack(id) {
+      void this.trackCacheRev;
       if (
         this.player.currentTrack?.id === id &&
         this.player.currentTrack?.name
@@ -488,9 +490,11 @@ export default {
           const chunk = missing.slice(i, i + PAGE_SIZE);
           const res = await getTrackDetail(chunk.join(',')).catch(() => null);
           if (requests !== this.queueRequests) return;
+          let updated = false;
           for (const song of res?.songs || []) {
             if (song?.id != null) {
               this.trackCache.set(String(song.id), Object.freeze(song));
+              updated = true;
             }
           }
           if (this.trackCache.size > 500) {
@@ -499,6 +503,7 @@ export default {
               if (this.trackCache.size <= 500) break;
             }
           }
+          if (updated) this.trackCacheRev += 1;
         }
       } finally {
         missing.forEach(id => requests.delete(id));

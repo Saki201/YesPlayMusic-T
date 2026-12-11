@@ -24,6 +24,7 @@
 </template>
 
 <script>
+import { markRaw } from 'vue';
 import { isPopNavigation } from '@/router';
 
 const PRIMARY_TAB_ROUTES = new Set(['home', 'explore', 'library']);
@@ -41,7 +42,7 @@ export default {
       scrollRaf: 0,
       isOnDrag: false,
       onDragClientY: 0,
-      positions: new Map(),
+      positions: markRaw(new Map()),
     };
   },
   computed: {

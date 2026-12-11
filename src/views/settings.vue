@@ -19,7 +19,11 @@
       <!-- 用户信息卡片 -->
       <div v-if="showUserInfo && activeSection === 'general'" class="user">
         <div class="left">
-          <img class="avatar" :src="data.user.avatarUrl" loading="lazy" />
+          <img
+            class="avatar"
+            :src="$filters.resizeImage(data.user.avatarUrl, 128)"
+            loading="lazy"
+          />
           <div class="info">
             <div class="nickname">{{ data.user.nickname }}</div>
             <div class="extra-info">
@@ -2524,7 +2528,7 @@ export default {
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'unmSource',
-          value: value.length && value,
+          value: value ? String(value) : '',
         });
       },
     },
@@ -2554,7 +2558,7 @@ export default {
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'unmProxyUri',
-          value: value.length && value,
+          value: value ? String(value) : '',
         });
       },
     },
@@ -2565,7 +2569,7 @@ export default {
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'unmJooxCookie',
-          value: value.length && value,
+          value: value ? String(value) : '',
         });
       },
     },
@@ -2576,7 +2580,7 @@ export default {
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'unmQQCookie',
-          value: value.length && value,
+          value: value ? String(value) : '',
         });
       },
     },
@@ -2587,7 +2591,7 @@ export default {
       set(value) {
         this.$store.commit('updateSettings', {
           key: 'unmYtDlExe',
-          value: value.length && value,
+          value: value ? String(value) : '',
         });
       },
     },
@@ -3065,8 +3069,10 @@ export default {
     onWebBgFileChange(e) {
       const file = e.target?.files?.[0];
       if (!file) return;
-      if (file.size > 10 * 1024 * 1024) {
-        this.showToast('图片过大，请选择 10MB 以内的图片');
+      if (file.size > 2 * 1024 * 1024) {
+        this.showToast(
+          'Web 模式下背景图片不能超过 2MB（避免超出本地存储配额）'
+        );
         return;
       }
       const reader = new FileReader();

@@ -211,6 +211,108 @@ export function peekCoverPalette(url) {
   return paletteCache.get(url) || null;
 }
 
+const gradientCache = new Map();
+
+function sampleDominantRgb(img, darkMuted = false) {
+  const size = 24;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, size, size);
+  const { data } = ctx.getImageData(0, 0, size, size);
+
+  let bestScore = -1;
+  let bestRgb = null;
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  let sumW = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 24) continue;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const [, s, l] = rgbToHsl(r, g, b);
+    const w = 1 + (s / 100) * 1.5;
+    sumR += r * w;
+    sumG += g * w;
+    sumB += b * w;
+    sumW += w;
+
+    let score;
+    if (darkMuted) {
+      // 偏好低明度、适中饱和度（对照 node-vibrant DarkMuted）
+      const lScore = 1 - Math.min(1, Math.abs(l - 26) / 40);
+      const sScore = 1 - Math.min(1, Math.abs(s - 32) / 55);
+      score = lScore * 0.65 + sScore * 0.35;
+    } else {
+      // 偏好高饱和、适中明度（对照 node-vibrant Vibrant）
+      const lScore = 1 - Math.min(1, Math.abs(l - 50) / 45);
+      score = (s / 100) * 0.72 + lScore * 0.28;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestRgb = [r, g, b];
+    }
+  }
+  if (bestRgb) return bestRgb;
+  return sumW > 0 ? [sumR / sumW, sumG / sumW, sumB / sumW] : null;
+}
+
+function buildVibrantGradientFromRgb([r, g, b]) {
+  const [h, s, l] = rgbToHsl(r, g, b);
+  // 与原 Color.rgb().darken(0.1) / .lighten(0.28).rotate(-30) 视觉一致
+  const [r1, g1, b1] = hslToRgb(h, s, clamp(l * 0.9, 6, 92));
+  const [r2, g2, b2] = hslToRgb(h - 30, s, clamp(l * 1.28, 12, 95));
+  return `linear-gradient(to top left, rgb(${r1}, ${g1}, ${b1}), rgb(${r2}, ${g2}, ${b2}))`;
+}
+
+export function extractCoverGradient(url, { darkMuted = false } = {}) {
+  if (!url || typeof window === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve('');
+  }
+  const cacheKey = `${darkMuted ? 'dm' : 'v'}|${url}`;
+  const cached = gradientCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+    let settled = false;
+    const finish = gradient => {
+      if (settled) return;
+      settled = true;
+      if (gradient) {
+        if (gradientCache.size >= MAX_CACHE) {
+          const first = gradientCache.keys().next().value;
+          if (first !== undefined) gradientCache.delete(first);
+        }
+        gradientCache.set(cacheKey, gradient);
+      }
+      resolve(gradient || '');
+    };
+    const timer = setTimeout(() => finish(''), 2500);
+    img.onload = () => {
+      clearTimeout(timer);
+      try {
+        const rgb = sampleDominantRgb(img, darkMuted);
+        finish(rgb ? buildVibrantGradientFromRgb(rgb) : '');
+      } catch {
+        finish('');
+      }
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      finish('');
+    };
+    img.src = url;
+  });
+}
+
 export function extractCoverPalette(url, seedKey = '') {
   if (!url || typeof window === 'undefined' || typeof Image === 'undefined') {
     return Promise.resolve(fallbackPaletteFromSeed(seedKey));

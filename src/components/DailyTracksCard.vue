@@ -26,7 +26,6 @@ import locale from '@/locale';
 import { mapMutations, mapState, mapActions } from 'vuex';
 import { dailyRecommendTracks } from '@/api/playlist';
 import { isAccountLoggedIn } from '@/utils/auth';
-import sample from 'lodash/sample';
 
 const defaultCovers = [
   'https://p2.music.126.net/0-Ybpa8FrDfRgKYCTJD8Xg==/109951164796696795.jpg',
@@ -39,15 +38,12 @@ export default {
   props: {
     active: { type: Boolean, default: true },
   },
-  data() {
-    return { useAnimation: false };
-  },
   computed: {
     ...mapState(['dailyTracks', 'lyricsOverlayActive']),
     coverUrl() {
-      return `${
-        this.dailyTracks[0]?.al.picUrl || sample(defaultCovers)
-      }?param=512y512`;
+      const fallback =
+        defaultCovers[Math.floor(Math.random() * defaultCovers.length)];
+      return `${this.dailyTracks[0]?.al.picUrl || fallback}?param=512y512`;
     },
   },
   created() {

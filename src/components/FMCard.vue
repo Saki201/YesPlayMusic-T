@@ -39,9 +39,7 @@
 import ButtonIcon from '@/components/ButtonIcon.vue';
 import ArtistsInLine from '@/components/ArtistsInLine.vue';
 import { mapState } from 'vuex';
-import VibrantModule from 'node-vibrant/dist/vibrant.worker.min.js';
-const Vibrant = VibrantModule.default || VibrantModule;
-import Color from 'color';
+import { extractCoverGradient } from '@/utils/coverPalette';
 
 export default {
   name: 'FMCard',
@@ -99,20 +97,11 @@ export default {
       )}?param=256y256`;
       if (cover === this.lastColorCover) return;
       this.lastColorCover = cover;
-      Vibrant.from(cover, { colorCount: 1 })
-        .getPalette()
-        .then(palette => {
-          const color = Color.rgb(palette.Vibrant._rgb)
-            .darken(0.1)
-            .rgb()
-            .string();
-          const color2 = Color.rgb(palette.Vibrant._rgb)
-            .lighten(0.28)
-            .rotate(-30)
-            .rgb()
-            .string();
-          this.background = `linear-gradient(to top left, ${color}, ${color2})`;
-        });
+      extractCoverGradient(cover, { darkMuted: false }).then(gradient => {
+        if (gradient && cover === this.lastColorCover) {
+          this.background = gradient;
+        }
+      });
     },
   },
 };

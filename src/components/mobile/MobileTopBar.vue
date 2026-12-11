@@ -157,7 +157,7 @@ export default {
     },
     avatarUrl() {
       return this.data?.user?.avatarUrl && this.isLoggedIn
-        ? `${this.data.user.avatarUrl.replace(/^http:/, 'https:')}?param=128y128`
+        ? `${this.data.user.avatarUrl.replace(/^http:/, 'https:')}?param=80y80`
         : 'https://s4.music.126.net/style/web2/img/default/default_avatar.jpg?param=80y80';
     },
     primaryTitle() {

@@ -406,6 +406,19 @@ export default {
       this.lastLoadedAt = Date.now();
       this.loadData();
     },
+    loadTabData(tab) {
+      if (!isAccountLoggedIn() && tab !== 'playlists' && tab !== 'localMusic') {
+        return;
+      }
+      if (tab === 'albums') this.$store.dispatch('fetchLikedAlbums');
+      else if (tab === 'artists') this.$store.dispatch('fetchLikedArtists');
+      else if (tab === 'mvs') this.$store.dispatch('fetchLikedMVs');
+      else if (tab === 'cloudDisk') this.$store.dispatch('fetchCloudDisk');
+      else if (tab === 'playHistory') this.$store.dispatch('fetchPlayHistory');
+      else if (tab === 'localMusic' && !this.localMusic.tracks.length) {
+        this.loadLocalMusic();
+      }
+    },
     loadData() {
       if (this.liked.songsWithDetails.length > 0) {
         NProgress.done();
@@ -421,11 +434,7 @@ export default {
       }
       this.$store.dispatch('fetchLikedSongs');
       this.$store.dispatch('fetchLikedPlaylist');
-      this.$store.dispatch('fetchLikedAlbums');
-      this.$store.dispatch('fetchLikedArtists');
-      this.$store.dispatch('fetchLikedMVs');
-      this.$store.dispatch('fetchCloudDisk');
-      this.$store.dispatch('fetchPlayHistory');
+      this.loadTabData(this.currentTab);
     },
     playLikedSongs() {
       this.$store.state.player.playPlaylistByID(
@@ -479,9 +488,7 @@ export default {
         key: 'libraryLastTab',
         value: tab,
       });
-      if (tab === 'localMusic' && !this.localMusic.tracks.length) {
-        this.loadLocalMusic();
-      }
+      this.loadTabData(tab);
       const scroller =
         this.$el?.closest?.('.tab-scroller') ||
         this.$root?.getActiveScroller?.() ||

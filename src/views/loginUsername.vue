@@ -33,7 +33,7 @@
           >
             <img
               class="head"
-              :src="$filters.resizeImage(user.avatarUrl)"
+              :src="$filters.resizeImage(user.avatarUrl, 128)"
               loading="lazy"
             />
             <div class="nickname">

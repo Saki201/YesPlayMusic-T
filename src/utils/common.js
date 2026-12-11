@@ -2,7 +2,6 @@ import { isAccountLoggedIn } from './auth';
 import { refreshCookie } from '@/api/auth';
 import { refreshBackdropMask } from '@/utils/backdropMask';
 import { isAndroidEnv, syncAndroidStatusBar } from '@/utils/mobile';
-import dayjs from 'dayjs';
 import store from '@/store';
 
 export function isTrackPlayable(track) {
@@ -80,19 +79,6 @@ export function randomNum(minNum, maxNum) {
   }
 }
 
-export function shuffleAList(list) {
-  let sortsList = list.map(t => t.sort);
-  for (let i = 1; i < sortsList.length; i++) {
-    const random = Math.floor(Math.random() * (i + 1));
-    [sortsList[i], sortsList[random]] = [sortsList[random], sortsList[i]];
-  }
-  let newSorts = {};
-  list.map(track => {
-    newSorts[track.id] = sortsList.pop();
-  });
-  return newSorts;
-}
-
 export function throttle(fn, time) {
   let isRun = false;
   return function () {
@@ -105,23 +91,16 @@ export function throttle(fn, time) {
   };
 }
 
-export function updateHttps(url) {
-  if (!url) return '';
-  return url.replace(/^http:/, 'https:');
-}
-
 export function dailyTask() {
   let lastDate = store.state.data.lastRefreshCookieDate;
-  if (
-    isAccountLoggedIn() &&
-    (lastDate === undefined || lastDate !== dayjs().date())
-  ) {
+  const today = new Date().getDate();
+  if (isAccountLoggedIn() && (lastDate === undefined || lastDate !== today)) {
     console.debug('[debug][common.js] execute dailyTask');
     refreshCookie().then(() => {
       console.debug('[debug][common.js] 刷新cookie');
       store.commit('updateData', {
         key: 'lastRefreshCookieDate',
-        value: dayjs().date(),
+        value: new Date().getDate(),
       });
     });
   }

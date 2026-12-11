@@ -43,8 +43,10 @@
 import { getTrackDetail } from '@/api/track';
 import { search } from '@/api/others';
 import locale from '@/locale';
-import { camelCase } from 'change-case';
 import NProgress from 'nprogress';
+
+const toCamelCase = str =>
+  String(str || '').replace(/[-_\s]+([a-zA-Z0-9])/g, (_, c) => c.toUpperCase());
 
 import TrackList from '@/components/TrackList.vue';
 import MvRow from '@/components/MvRow.vue';
@@ -52,7 +54,7 @@ import CoverRow from '@/components/CoverRow.vue';
 import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
 
 export default {
-  name: 'Search',
+  name: 'SearchType',
   components: {
     TrackList,
     MvRow,
@@ -72,7 +74,7 @@ export default {
       return this.$route.params.keywords;
     },
     type() {
-      return camelCase(this.$route.params.type || '');
+      return toCamelCase(this.$route.params.type || '');
     },
     searchKey() {
       return JSON.stringify([this.keywords, this.type]);

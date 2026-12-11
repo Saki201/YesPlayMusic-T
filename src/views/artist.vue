@@ -71,7 +71,7 @@
             </div>
           </div>
         </div>
-        <div v-show="latestMV.id" class="container latest-mv">
+        <div v-if="latestMV.id" class="container latest-mv">
           <div
             class="cover"
             @mouseover="mvHover = true"

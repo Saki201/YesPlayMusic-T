@@ -127,7 +127,6 @@
 import ArtistsInLine from '@/components/ArtistsInLine.vue';
 import ExplicitSymbol from '@/components/ExplicitSymbol.vue';
 import { mapState } from 'vuex';
-import { isNil } from 'lodash';
 import { mobileState } from '@/utils/mobile';
 
 export default {
@@ -185,8 +184,8 @@ export default {
     artists() {
       const ar = this.track?.ar;
       const artists = this.track?.artists;
-      if (!isNil(ar)) return ar;
-      if (!isNil(artists)) return artists;
+      if (ar != null) return ar;
+      if (artists != null) return artists;
       return [];
     },
     album() {

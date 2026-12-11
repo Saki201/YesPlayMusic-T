@@ -161,26 +161,58 @@
         />
         <!-- Win11 融合标题栏控制按钮：释放原 32px 顶栏高度，并上报最大化按钮矩形支持 Snap Layouts -->
         <div v-if="showWin32Controls" class="win-controls" @mousedown.stop>
-          <div
-            class="win-btn minimize codicon codicon-chrome-minimize"
-            title="最小化"
-            @click="windowMinimize"
-          ></div>
+          <div class="win-btn minimize" title="最小化" @click="windowMinimize">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M0 5h10" stroke="currentColor" stroke-width="1" />
+            </svg>
+          </div>
           <div
             ref="maxBtn"
-            class="win-btn max-restore codicon"
-            :class="{
-              'codicon-chrome-restore': isMaximized,
-              'codicon-chrome-maximize': !isMaximized,
-            }"
+            class="win-btn max-restore"
             :title="isMaximized ? '向下还原' : '最大化'"
             @click="windowMaxRestore"
-          ></div>
-          <div
-            class="win-btn close codicon codicon-chrome-close"
-            title="关闭"
-            @click="windowClose"
-          ></div>
+          >
+            <svg
+              v-if="isMaximized"
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden="true"
+            >
+              <path
+                d="M2.5 2.5v-2h7v7h-2M0.5 2.5h7v7h-7z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1"
+              />
+            </svg>
+            <svg
+              v-else
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden="true"
+            >
+              <rect
+                x="0.5"
+                y="0.5"
+                width="9"
+                height="9"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1"
+              />
+            </svg>
+          </div>
+          <div class="win-btn close" title="关闭" @click="windowClose">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path
+                d="M0.5 0.5l9 9M9.5 0.5l-9 9"
+                stroke="currentColor"
+                stroke-width="1"
+              />
+            </svg>
+          </div>
         </div>
       </div>
     </nav>
@@ -208,6 +240,7 @@
 </template>
 
 <script>
+import { markRaw } from 'vue';
 import { mapState } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
 import { searchSuggest } from '@/api/others';
@@ -221,10 +254,6 @@ import {
   toggleFullscreen as toggleAppFullscreen,
 } from '@/utils/fullscreen';
 import { mobileState, isAndroidEnv } from '@/utils/mobile';
-
-// import icons for win32 title bar
-// icons by https://github.com/microsoft/vscode-codicons
-import 'vscode-codicons/dist/codicon.css';
 
 import ContextMenu from '@/components/ContextMenu.vue';
 import ButtonIcon from '@/components/ButtonIcon.vue';
@@ -252,7 +281,7 @@ export default {
       suggestActiveIdx: -1,
       suggestTimer: null,
       suggestSeq: 0,
-      suggestCache: new Map(),
+      suggestCache: markRaw(new Map()),
       maxRectRaf: 0,
       maxRectTimer: null,
       cachedMaxRect: null,
@@ -350,8 +379,8 @@ export default {
     },
     avatarUrl() {
       return this.data?.user?.avatarUrl && this.isLooseLoggedIn
-        ? `${this.data?.user?.avatarUrl}?param=128y128`
-        : 'http://s4.music.126.net/style/web2/img/default/default_avatar.jpg?param=60y60';
+        ? `${this.data?.user?.avatarUrl.replace(/^http:/, 'https:')}?param=80y80`
+        : 'https://s4.music.126.net/style/web2/img/default/default_avatar.jpg?param=80y80';
     },
   },
   watch: {

@@ -2,34 +2,52 @@ import request from '@/utils/request';
 import { mapTrackPlayableStatus } from '@/utils/common';
 import { cacheAlbum, getAlbumFromCache, getCacheClearEpoch } from '@/utils/db';
 
+const ALBUM_TTL_MS = 30 * 60 * 1000;
+const albumRequests = new Map();
+
 /**
- * 获取专辑内容
- * 说明 : 调用此接口 , 传入专辑 id, 可获得专辑内容
+ * 获取专辑内容（带 TTL 缓存与并发请求去重）
  * @param {number} id
  */
 export function getAlbum(id) {
-  const fetchLatest = () => {
-    const clearEpoch = getCacheClearEpoch();
-    return request({
+  const key = String(id);
+  const clearEpoch = getCacheClearEpoch();
+  const pending = albumRequests.get(key);
+  if (pending && pending.clearEpoch === clearEpoch) {
+    return pending.promise;
+  }
+
+  const fetchLatest = () =>
+    request({
       url: '/album',
       method: 'get',
-      params: {
-        id,
-      },
+      params: { id },
     }).then(data => {
       cacheAlbum(id, data, clearEpoch);
       data.songs = mapTrackPlayableStatus(data.songs);
       return data;
     });
-  };
-  const latest = fetchLatest();
-  latest.catch(() => {});
-  return getAlbumFromCache(id)
+
+  const promise = getAlbumFromCache(id)
     .catch(() => undefined)
-    .then(result => {
-      if (result) result.songs = mapTrackPlayableStatus(result.songs);
-      return result ?? latest;
+    .then(entry => {
+      if (entry?.album) {
+        entry.album.songs = mapTrackPlayableStatus(entry.album.songs);
+        if (Date.now() - entry.updateTime >= ALBUM_TTL_MS) {
+          fetchLatest().catch(() => {});
+        }
+        return entry.album;
+      }
+      return fetchLatest();
+    })
+    .finally(() => {
+      if (albumRequests.get(key)?.promise === promise) {
+        albumRequests.delete(key);
+      }
     });
+
+  albumRequests.set(key, { promise, clearEpoch });
+  return promise;
 }
 
 /**

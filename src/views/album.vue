@@ -190,7 +190,6 @@ import {
 } from '@/utils/common';
 import NProgress from 'nprogress';
 import { isAccountLoggedIn } from '@/utils/auth';
-import { groupBy, toPairs, sortBy } from 'lodash';
 
 import ExplicitSymbol from '@/components/ExplicitSymbol.vue';
 import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
@@ -273,11 +272,15 @@ export default {
     },
     tracksByDisc() {
       if (this.tracks.length <= 1) return [];
-      const pairs = toPairs(groupBy(this.tracks, 'cd'));
-      return sortBy(pairs, p => p[0]).map(items => ({
-        disc: items[0],
-        tracks: items[1],
-      }));
+      const groups = new Map();
+      for (const track of this.tracks) {
+        const key = String(track.cd ?? '');
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(track);
+      }
+      return Array.from(groups.entries())
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([disc, tracks]) => ({ disc, tracks }));
     },
     downloadableTracks() {
       return (this.tracks || []).filter(isDownloadableTrack);

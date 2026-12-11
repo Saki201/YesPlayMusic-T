@@ -1,7 +1,8 @@
 // Last.fm API documents 👉 https://www.last.fm/api
 
-import axios from 'axios';
-import md5 from 'crypto-js/md5';
+import store from '@/store';
+import md5 from '@/utils/md5';
+import { fetchWithTimeout } from '@/utils/request';
 
 const apiKey = process.env.VUE_APP_LASTFM_API_KEY;
 const apiSharedSecret = process.env.VUE_APP_LASTFM_API_SHARED_SECRET;
@@ -10,25 +11,45 @@ const url = 'https://ws.audioscrobbler.com/2.0/';
 
 const sign = params => {
   const sortParamsKeys = Object.keys(params).sort();
-  const sortedParams = sortParamsKeys.reduce((acc, key) => {
-    acc[key] = params[key];
-    return acc;
-  }, {});
   let signature = '';
-  for (const [key, value] of Object.entries(sortedParams)) {
-    signature += `${key}${value}`;
+  for (const key of sortParamsKeys) {
+    signature += `${key}${params[key]}`;
   }
-  return md5(signature + apiSharedSecret).toString();
+  return md5(signature + apiSharedSecret);
 };
 
-export function auth() {
-  let cbUrl = `${baseUrl}/lastfm/callback`;
-  if (process.env.IS_TAURI) {
-    // Tauri 通过本地 127.0.0.1:27232/lastfm/callback 接收系统浏览器回调并转发回主窗口
-    cbUrl = 'http://127.0.0.1:27232/lastfm/callback';
-  } else if (process.env.IS_ELECTRON) {
-    cbUrl = `${baseUrl}/#/lastfm/callback`;
+async function lastfmRequest(method, params) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null) qs.append(k, String(v));
   }
+  const resp = await fetchWithTimeout(
+    `${url}?${qs.toString()}`,
+    { method },
+    15000
+  );
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const err = new Error(`Last.fm HTTP ${resp.status}`);
+    err.response = { status: resp.status, data };
+    throw err;
+  }
+  return { data, status: resp.status };
+}
+
+function getLastfmSessionKey() {
+  if (store.state.lastfm?.key) return store.state.lastfm.key;
+  try {
+    return JSON.parse(localStorage.getItem('lastfm'))?.key || '';
+  } catch {
+    return '';
+  }
+}
+
+export function auth() {
+  const cbUrl = process.env.IS_TAURI
+    ? 'http://127.0.0.1:27232/lastfm/callback'
+    : `${baseUrl}/lastfm/callback`;
   const authUrl = `https://www.last.fm/api/auth/?api_key=${apiKey}&cb=${encodeURIComponent(
     cbUrl
   )}`;
@@ -38,50 +59,46 @@ export function auth() {
 export function authGetSession(token) {
   const signature = md5(
     `api_key${apiKey}methodauth.getSessiontoken${token}${apiSharedSecret}`
-  ).toString();
-  return axios({
-    url,
-    method: 'GET',
-    params: {
-      method: 'auth.getSession',
-      format: 'json',
-      api_key: apiKey,
-      api_sig: signature,
-      token,
-    },
+  );
+  return lastfmRequest('GET', {
+    method: 'auth.getSession',
+    format: 'json',
+    api_key: apiKey,
+    api_sig: signature,
+    token,
   });
 }
 
 export function trackUpdateNowPlaying(params) {
-  params.api_key = apiKey;
-  params.method = 'track.updateNowPlaying';
-  params.sk = JSON.parse(localStorage.getItem('lastfm'))['key'];
-  const signature = sign(params);
-
-  return axios({
-    url,
-    method: 'POST',
-    params: {
-      ...params,
-      api_sig: signature,
-      format: 'json',
-    },
+  const sk = getLastfmSessionKey();
+  if (!sk) return Promise.resolve({ data: {} });
+  const payload = {
+    ...params,
+    api_key: apiKey,
+    method: 'track.updateNowPlaying',
+    sk,
+  };
+  const signature = sign(payload);
+  return lastfmRequest('POST', {
+    ...payload,
+    api_sig: signature,
+    format: 'json',
   });
 }
 
 export function trackScrobble(params) {
-  params.api_key = apiKey;
-  params.method = 'track.scrobble';
-  params.sk = JSON.parse(localStorage.getItem('lastfm'))['key'];
-  const signature = sign(params);
-
-  return axios({
-    url,
-    method: 'POST',
-    params: {
-      ...params,
-      api_sig: signature,
-      format: 'json',
-    },
+  const sk = getLastfmSessionKey();
+  if (!sk) return Promise.resolve({ data: {} });
+  const payload = {
+    ...params,
+    api_key: apiKey,
+    method: 'track.scrobble',
+    sk,
+  };
+  const signature = sign(payload);
+  return lastfmRequest('POST', {
+    ...payload,
+    api_sig: signature,
+    format: 'json',
   });
 }

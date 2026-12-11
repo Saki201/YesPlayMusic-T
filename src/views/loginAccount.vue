@@ -113,7 +113,7 @@
 
 <script>
 import QRCode from 'qrcode';
-import md5 from 'crypto-js/md5';
+import md5 from '@/utils/md5';
 import NProgress from 'nprogress';
 import { mapMutations } from 'vuex';
 import { setCookies } from '@/utils/auth';
@@ -126,7 +126,7 @@ import {
 } from '@/api/auth';
 
 export default {
-  name: 'Login',
+  name: 'LoginAccount',
   data() {
     return {
       processing: false,
@@ -206,7 +206,7 @@ export default {
           countrycode: this.countryCode.replace('+', '').replace(/\s/g, ''),
           phone: this.phoneNumber.replace(/\s/g, ''),
           password: 'fakePassword',
-          md5_password: md5(this.password).toString(),
+          md5_password: md5(this.password),
         })
           .then(this.handleLoginResponse)
           .catch(error => {
@@ -219,7 +219,7 @@ export default {
         loginWithEmail({
           email: this.email.replace(/\s/g, ''),
           password: 'fakePassword',
-          md5_password: md5(this.password).toString(),
+          md5_password: md5(this.password),
         })
           .then(this.handleLoginResponse)
           .catch(error => {

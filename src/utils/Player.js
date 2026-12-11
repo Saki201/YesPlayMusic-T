@@ -24,8 +24,16 @@ import { isAndroidEnv, mobileState, syncAndroidPlayback } from '@/utils/mobile';
 import { lxResolveMusicUrl } from '@/utils/downloadClient';
 import { Howl, Howler } from 'howler';
 import { markRaw } from 'vue';
-import shuffle from 'lodash/shuffle';
 import { decode as base642Buffer } from '@/utils/base64';
+
+function shuffle(list) {
+  const arr = Array.isArray(list) ? list.slice() : [];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 import audioEngine, { computeTrackNormalizationDb } from '@/utils/audioEngine';
 import {
   LEVEL_DISPLAY_LABELS,
@@ -2787,13 +2795,15 @@ export default class {
   }
   _prewarmUpcomingTracks() {
     const ids = this._getUpcomingTrackIDs(4).filter(id => !isLocalTrackId(id));
-    if (!ids.length) return;
+    if (!ids.length) return null;
     const key = `${this.currentTrackID}|${ids.join(',')}`;
-    if (this._metaPrewarmKey === key) return;
+    if (this._metaPrewarmKey === key && this._metaPrewarmPromise) {
+      return this._metaPrewarmPromise;
+    }
     this._metaPrewarmKey = key;
 
     // 批量预热队列后续 3–4 首的详情、封面与歌词（纯元信息，极低内存开销，连续切歌几乎零等待）
-    getTrackDetail(ids.join(','))
+    const promise = getTrackDetail(ids.join(','))
       .then(data => {
         const songs = data?.songs || [];
         for (const t of songs) {
@@ -2802,8 +2812,11 @@ export default class {
             getLyric(t.id).catch(() => {});
           }
         }
+        return songs;
       })
-      .catch(() => {});
+      .catch(() => []);
+    this._metaPrewarmPromise = promise;
+    return promise;
   }
   _maybePreloadNextTrack(force = false) {
     if (store.state.settings?.preloadNextTrack === false) return;
@@ -2817,7 +2830,7 @@ export default class {
       if (!reachedElapsed && !nearEnd) return;
     }
 
-    this._prewarmUpcomingTracks();
+    const prewarmPromise = this._prewarmUpcomingTracks();
 
     const nextTrackID = this._getUpcomingTrackID();
     if (!nextTrackID || nextTrackID === this.currentTrackID) return;
@@ -2829,9 +2842,9 @@ export default class {
     if (!force && this._preloadAttemptedKey === attemptKey) return;
     this._preloadAttemptedKey = attemptKey;
 
-    this._preloadNextTrack(nextTrackID);
+    this._preloadNextTrack(nextTrackID, prewarmPromise);
   }
-  async _preloadNextTrack(nextTrackID) {
+  async _preloadNextTrack(nextTrackID, prewarmPromise = null) {
     if (
       store.state.settings?.preloadNextTrack === false ||
       !nextTrackID ||
@@ -2848,8 +2861,15 @@ export default class {
     if (isLocalTrackId(nextTrackID)) {
       track = this._findLocalTrack(nextTrackID);
     } else {
-      const data = await getTrackDetail(nextTrackID).catch(() => null);
-      track = data?.songs?.[0] || null;
+      if (prewarmPromise) {
+        const prewarmed = await prewarmPromise.catch(() => []);
+        track =
+          prewarmed.find(s => String(s?.id) === String(nextTrackID)) || null;
+      }
+      if (!track) {
+        const data = await getTrackDetail(nextTrackID).catch(() => null);
+        track = data?.songs?.[0] || null;
+      }
     }
     if (seq !== this._preloadSeq || !track) {
       return false;

@@ -7,7 +7,7 @@
  * 若外部 CDN 不支持 CORS 则返回 null 自动回退 CSS 模糊。
  */
 
-const MAX_CACHE = 32;
+const MAX_CACHE = 8;
 const cache = new Map();
 const inflight = new Map();
 
@@ -54,7 +54,7 @@ export function getBlurredImage(
     img.decoding = 'async';
 
     const fail = () => {
-      touchCache(key, null);
+      // 不将网络瞬时失败的 null 永久写入缓存，避免断网恢复后一直回退 CSS blur
       resolve(null);
     };
 

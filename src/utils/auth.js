@@ -1,6 +1,27 @@
-import Cookies from 'js-cookie';
 import { logout } from '@/api/auth';
 import store from '@/store';
+
+function readBrowserCookie(key) {
+  if (typeof document === 'undefined' || !document.cookie) return undefined;
+  const target = `${encodeURIComponent(key)}=`;
+  const parts = document.cookie.split('; ');
+  for (const part of parts) {
+    if (part.startsWith(target)) {
+      const raw = part.slice(target.length);
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return undefined;
+}
+
+function deleteBrowserCookie(key) {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${encodeURIComponent(key)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+}
 
 function syncRustDownloadCookie(cookie) {
   if (
@@ -39,12 +60,12 @@ export function setCookies(string) {
 }
 
 export function getCookie(key) {
-  const val = Cookies.get(key) ?? localStorage.getItem(`cookie-${key}`);
+  const val = readBrowserCookie(key) ?? localStorage.getItem(`cookie-${key}`);
   return val || undefined;
 }
 
 export function removeCookie(key) {
-  Cookies.remove(key);
+  deleteBrowserCookie(key);
   localStorage.removeItem(`cookie-${key}`);
 }
 

@@ -378,7 +378,7 @@ export default {
       const pic = this.currentTrack?.al?.picUrl || '';
       if (!pic) return '';
       if (pic.startsWith('/')) return pic;
-      return `${pic.replace(/^http:/, 'https:')}?param=224y224`;
+      return `${pic.replace(/^http:/, 'https:')}?param=128y128`;
     },
     qualityOptions() {
       return getTrackAvailableQualities(

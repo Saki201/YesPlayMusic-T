@@ -1,6 +1,5 @@
 import { markRaw } from 'vue';
 import shortcuts from '@/utils/shortcuts';
-import cloneDeep from 'lodash/cloneDeep';
 
 function scheduleIpcSync(player) {
   if (!player) return;
@@ -162,7 +161,7 @@ export default {
     });
   },
   restoreDefaultShortcuts(state) {
-    state.settings.shortcuts = cloneDeep(shortcuts);
+    state.settings.shortcuts = shortcuts.map(s => ({ ...s }));
   },
   enableScrolling(state, status = null) {
     state.enableScrolling =

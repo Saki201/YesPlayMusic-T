@@ -31,37 +31,70 @@ export function matchSecondaryLyrics(mainLines, secondaryLines) {
   const matched = new Array(main.length).fill(null);
   if (!main.length || !sec.length) return matched;
 
-  const used = new Array(sec.length).fill(false);
+  const used = new Uint8Array(sec.length);
 
-  // Pass 1: 精确时间匹配（同轴 yrc+ytlrc / lrc+tlyric 几乎 100% 在此命中）
+  // 辅助：在已按 time 升序的 sec 中用滑动下界指针快速定位候选区间（O(N+M)）
+  const rawTimeIndex = new Map();
+  for (let j = 0; j < sec.length; j++) {
+    const rt = sec[j].rawTime;
+    if (rt) {
+      let bucket = rawTimeIndex.get(rt);
+      if (!bucket) {
+        bucket = [];
+        rawTimeIndex.set(rt, bucket);
+      }
+      bucket.push(j);
+    }
+  }
+
+  // Pass 1: 精确时间匹配（<=25ms 或 rawTime 相等）
+  let ptr = 0;
   for (let i = 0; i < main.length; i++) {
     const l = main[i];
+    while (ptr < sec.length && sec[ptr].time < l.time - 0.026) ptr++;
     let bestIdx = -1;
     let bestDiff = 0.026;
-    for (let j = 0; j < sec.length; j++) {
+    for (let j = ptr; j < sec.length && sec[j].time <= l.time + 0.026; j++) {
       if (used[j]) continue;
       const d = Math.abs(sec[j].time - l.time);
-      if (d < bestDiff || (sec[j].rawTime === l.rawTime && bestIdx === -1)) {
+      if (d < bestDiff) {
         bestDiff = d;
         bestIdx = j;
       }
     }
+    if (bestIdx === -1 && l.rawTime) {
+      const bucket = rawTimeIndex.get(l.rawTime);
+      if (bucket) {
+        for (const j of bucket) {
+          if (!used[j]) {
+            bestIdx = j;
+            break;
+          }
+        }
+      }
+    }
     if (bestIdx >= 0) {
       matched[i] = sec[bestIdx].content;
-      used[bestIdx] = true;
+      used[bestIdx] = 1;
     }
   }
 
-  // Pass 2: 跨轴兜底（仅存在 yrc + 旧 tlyric 时），最近邻唯一匹配且不越界抢邻句
+  // Pass 2: 跨轴兜底（<=0.8s 最近邻唯一匹配且不越界抢邻句，滑动窗口 O(N+M)）
   const TOLERANCE = 0.8;
+  ptr = 0;
   for (let i = 0; i < main.length; i++) {
     if (matched[i] !== null) continue;
     const l = main[i];
     const prevTime = i > 0 ? main[i - 1].time : -Infinity;
     const nextTime = i + 1 < main.length ? main[i + 1].time : Infinity;
+    while (ptr < sec.length && sec[ptr].time < l.time - TOLERANCE) ptr++;
     let bestIdx = -1;
     let bestDiff = TOLERANCE;
-    for (let j = 0; j < sec.length; j++) {
+    for (
+      let j = ptr;
+      j < sec.length && sec[j].time <= l.time + TOLERANCE;
+      j++
+    ) {
       if (used[j]) continue;
       const st = sec[j].time;
       const d = Math.abs(st - l.time);
@@ -72,7 +105,7 @@ export function matchSecondaryLyrics(mainLines, secondaryLines) {
     }
     if (bestIdx >= 0) {
       matched[i] = sec[bestIdx].content;
-      used[bestIdx] = true;
+      used[bestIdx] = 1;
     }
   }
 
@@ -155,38 +188,8 @@ const extractTimestampRegex =
  * @example parseLyric("[00:00.00] Hello, World!\n[00:00.10] Test\n");
  */
 function parseLyric(lrc) {
-  /**
-   * A sorted list of parsed lyric and its timestamp.
-   *
-   * @type {ParsedLyric[]}
-   * @see binarySearch
-   */
+  /** @type {ParsedLyric[]} */
   const parsedLyrics = [];
-
-  /**
-   * Find the appropriate index to push our parsed lyric.
-   * @param {ParsedLyric} lyric
-   */
-  const binarySearch = lyric => {
-    let time = lyric.time;
-
-    let low = 0;
-    let high = parsedLyrics.length - 1;
-
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      const midTime = parsedLyrics[mid].time;
-      if (midTime === time) {
-        return mid;
-      } else if (midTime < time) {
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-
-    return low;
-  };
 
   const rawText = String(lrc || '').trim();
   if (!rawText) return parsedLyrics;
@@ -200,6 +203,7 @@ function parseLyric(lrc) {
 
   for (const line of rawText.matchAll(extractLrcRegex)) {
     const { lyricTimestamps, content } = line.groups;
+    const cleaned = trimContent(content);
 
     for (const timestamp of lyricTimestamps.matchAll(extractTimestampRegex)) {
       const { min, sec, ms } = timestamp.groups;
@@ -213,12 +217,12 @@ function parseLyric(lrc) {
         Number(min) * 60 + Number(sec) + msNum / 1000 - offsetSec
       );
 
-      /** @type {ParsedLyric} */
-      const parsedLyric = { rawTime, time, content: trimContent(content) };
-      parsedLyrics.splice(binarySearch(parsedLyric), 0, parsedLyric);
+      parsedLyrics.push({ rawTime, time, content: cleaned });
     }
   }
 
+  // O(N log N) 稳定排序，替代原 O(N^2) binarySearch + splice 移位
+  parsedLyrics.sort((a, b) => a.time - b.time);
   return parsedLyrics;
 }
 

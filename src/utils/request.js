@@ -1,7 +1,6 @@
 import router from '@/router';
 import store from '@/store';
 import { doLogout, getCookie } from '@/utils/auth';
-import axios from 'axios';
 
 let baseURL = '';
 // Web 和 Electron 跑在不同端口避免同时启动时冲突
@@ -19,62 +18,138 @@ if (process.env.IS_TAURI && !baseURL) {
   baseURL = '/api';
 }
 
-const service = axios.create({
-  baseURL,
-  withCredentials: true,
-  timeout: 15000,
-});
-
 let handlingAuthExpired = false;
 
-service.interceptors.request.use(function (config) {
-  if (!config.params) config.params = {};
-  if (baseURL.length) {
-    const musicU = getCookie('MUSIC_U');
-    if (baseURL[0] !== '/' && !process.env.IS_ELECTRON && musicU) {
-      config.params.cookie = `MUSIC_U=${musicU};`;
+function buildUrl(reqBase, reqUrl, params) {
+  const raw =
+    /^https?:\/\//i.test(reqUrl) || !reqBase
+      ? reqUrl
+      : `${reqBase.replace(/\/+$/, '')}/${reqUrl.replace(/^\/+/, '')}`;
+  if (!params || typeof params !== 'object') return raw;
+  const search = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null) continue;
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (item !== undefined && item !== null) search.append(k, String(item));
+      }
+    } else if (typeof v === 'object') {
+      search.append(k, JSON.stringify(v));
+    } else {
+      search.append(k, String(v));
     }
-  } else {
+  }
+  const qs = search.toString();
+  if (!qs) return raw;
+  return raw.includes('?') ? `${raw}&${qs}` : `${raw}?${qs}`;
+}
+
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer =
+    timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+async function request(config = {}) {
+  const effectiveBase = config.baseURL !== undefined ? config.baseURL : baseURL;
+  const params = config.params ? { ...config.params } : {};
+
+  if (effectiveBase.length) {
+    const musicU = getCookie('MUSIC_U');
+    if (effectiveBase[0] !== '/' && !process.env.IS_ELECTRON && musicU) {
+      params.cookie = `MUSIC_U=${musicU};`;
+    }
+  } else if (config.baseURL === undefined) {
     console.error("You must set up the baseURL in the service's config");
   }
 
-  if (!process.env.IS_ELECTRON && !config.url.includes('/login')) {
-    config.params.realIP = '211.161.244.70';
+  if (
+    !process.env.IS_ELECTRON &&
+    !String(config.url || '').includes('/login')
+  ) {
+    params.realIP = '211.161.244.70';
   }
 
   const settings = store.state.settings;
-  const enableRealIP = settings.enableRealIP;
-  const realIP = settings.realIP;
   if (process.env.VUE_APP_REAL_IP) {
-    config.params.realIP = process.env.VUE_APP_REAL_IP;
-  } else if (enableRealIP) {
-    config.params.realIP = realIP;
+    params.realIP = process.env.VUE_APP_REAL_IP;
+  } else if (settings?.enableRealIP) {
+    params.realIP = settings.realIP;
   }
 
-  const proxy = settings.proxyConfig || {};
+  const proxy = settings?.proxyConfig || {};
   if (
     ['HTTP', 'HTTPS'].includes(proxy.protocol) &&
     proxy.server &&
     proxy.port
   ) {
-    config.params.proxy = `${proxy.protocol}://${proxy.server}:${proxy.port}`;
+    params.proxy = `${proxy.protocol}://${proxy.server}:${proxy.port}`;
   }
 
-  return config;
-});
+  const method = String(config.method || 'get').toUpperCase();
+  const finalUrl = buildUrl(effectiveBase, config.url || '', params);
+  const headers = new Headers();
+  if (config.headers) {
+    for (const [k, v] of Object.entries(config.headers)) {
+      if (v !== undefined && v !== null) headers.set(k, String(v));
+    }
+  }
 
-service.interceptors.response.use(
-  response => {
-    const res = response.data;
-    return res;
-  },
-  async error => {
-    /** @type {import('axios').AxiosResponse | null} */
-    const response = error?.response || null;
-    const data = response?.data;
+  let body;
+  if (config.data !== undefined && method !== 'GET' && method !== 'HEAD') {
+    if (config.data instanceof FormData) {
+      // FormData 必须由浏览器自动附带 multipart boundary，禁止手动覆盖 Content-Type
+      headers.delete('Content-Type');
+      body = config.data;
+    } else if (
+      typeof config.data === 'string' ||
+      config.data instanceof Blob ||
+      config.data instanceof URLSearchParams
+    ) {
+      body = config.data;
+    } else {
+      if (!headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      body = JSON.stringify(config.data);
+    }
+  }
 
+  const timeout = config.timeout ?? 15000;
+  let response;
+  let data;
+  try {
+    response = await fetchWithTimeout(
+      finalUrl,
+      {
+        method,
+        headers,
+        body,
+        credentials: 'include',
+      },
+      timeout
+    );
+    const text = await response.text();
+    if (!text) {
+      data = {};
+    } else {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = text;
+      }
+    }
+  } catch (err) {
+    return Promise.reject(err);
+  }
+
+  if (!response.ok) {
     if (
-      response &&
       typeof data === 'object' &&
       data !== null &&
       data.code === 301 &&
@@ -83,11 +158,7 @@ service.interceptors.response.use(
     ) {
       handlingAuthExpired = true;
       console.warn('Token has expired. Logout now!');
-
-      // 登出账户
       doLogout();
-
-      // 导向登录页面
       if (process.env.IS_ELECTRON === true) {
         router.push({ name: 'loginAccount' });
       } else {
@@ -97,10 +168,17 @@ service.interceptors.response.use(
         handlingAuthExpired = false;
       }, 2000);
     }
-
-    // 必须 reject，否则调用方 .then 会把失败当成功（res === undefined）
-    return Promise.reject(error);
+    const err = new Error(`Request failed with status code ${response.status}`);
+    err.response = {
+      status: response.status,
+      statusText: response.statusText,
+      data,
+      headers: response.headers,
+    };
+    return Promise.reject(err);
   }
-);
 
-export default service;
+  return data;
+}
+
+export default request;

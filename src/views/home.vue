@@ -176,7 +176,9 @@ export default {
           this.topList.ids.includes(l.id)
         );
       });
-      this.$refs.DailyTracksCard.loadDailyTracks();
+      if (!this.$store.state.dailyTracks?.length) {
+        this.$refs.DailyTracksCard?.loadDailyTracks();
+      }
     },
   },
 };

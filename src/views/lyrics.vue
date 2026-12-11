@@ -713,9 +713,7 @@ import {
 import ButtonIcon from '@/components/ButtonIcon.vue';
 import CommentItem from '@/components/CommentItem.vue';
 import CommentPageEnd from '@/components/CommentPageEnd.vue';
-import VibrantModule from 'node-vibrant/dist/vibrant.worker.min.js';
-const Vibrant = VibrantModule.default || VibrantModule;
-import Color from 'color';
+import { extractCoverGradient } from '@/utils/coverPalette';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
 import { mobileState } from '@/utils/mobile';
@@ -1961,17 +1959,12 @@ export default {
       const cover = picUrl.startsWith('/')
         ? picUrl
         : picUrl.replace(/^http:/, 'https:') + '?param=224y224';
-      Vibrant.from(cover, { colorCount: 1 })
-        .getPalette()
-        .then(palette => {
+      extractCoverGradient(cover, { darkMuted: true })
+        .then(gradient => {
           // 切歌乐观更新可能触发两次取色，丢弃已过期封面的结果
-          if (this.currentTrack?.al?.picUrl !== picUrl) return;
-          if (!palette?.DarkMuted?._rgb) return;
+          if (!gradient || this.currentTrack?.al?.picUrl !== picUrl) return;
           this.lastCoverColorUrl = picUrl;
-          const originColor = Color.rgb(palette.DarkMuted._rgb);
-          const color = originColor.darken(0.1).rgb().string();
-          const color2 = originColor.lighten(0.28).rotate(-30).rgb().string();
-          this.background = `linear-gradient(to top left, ${color}, ${color2})`;
+          this.background = gradient;
         })
         .catch(() => {});
     },

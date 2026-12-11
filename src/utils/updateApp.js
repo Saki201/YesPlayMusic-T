@@ -1,30 +1,40 @@
 import initLocalStorage from '@/store/initLocalStorage.js';
 import pkg from '../../package.json';
 
-const updateSetting = () => {
-  const parsedSettings = JSON.parse(localStorage.getItem('settings'));
+function safeReadJson(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+const updateSetting = prevVersion => {
+  const parsedSettings = safeReadJson('settings');
   const settings = {
     ...initLocalStorage.settings,
-    ...parsedSettings,
+    ...(parsedSettings && typeof parsedSettings === 'object'
+      ? parsedSettings
+      : {}),
   };
 
   if (Array.isArray(settings.shortcuts)) {
     // 清理可能残留的空条目并补齐新增默认快捷键
     settings.shortcuts = settings.shortcuts.filter(s => s && s.id);
-    const oldShortcutsId = settings.shortcuts.map(s => s.id);
-    const missingShortcuts = initLocalStorage.settings.shortcuts.filter(
-      s => !oldShortcutsId.includes(s.id)
-    );
-    missingShortcuts.forEach(item => {
-      settings.shortcuts.push({ ...item });
-    });
+    const oldShortcutsId = new Set(settings.shortcuts.map(s => s.id));
+    for (const item of initLocalStorage.settings.shortcuts) {
+      if (!oldShortcutsId.has(item.id)) {
+        settings.shortcuts.push({ ...item });
+      }
+    }
   } else {
     settings.shortcuts = initLocalStorage.settings.shortcuts.map(s => ({
       ...s,
     }));
   }
 
-  if (localStorage.getItem('appVersion') === '"0.3.9"') {
+  if (prevVersion === '"0.3.9"') {
     settings.lyricsBackground = true;
   }
 
@@ -44,33 +54,26 @@ const updateSetting = () => {
   localStorage.setItem('settings', JSON.stringify(settings));
 };
 
-const updateData = () => {
-  const parsedData = JSON.parse(localStorage.getItem('data'));
-  const data = {
-    ...parsedData,
-  };
-  localStorage.setItem('data', JSON.stringify(data));
-};
-
-const updatePlayer = () => {
-  let parsedData = JSON.parse(localStorage.getItem('player'));
-  let appVersion = localStorage.getItem('appVersion');
-  if (appVersion === `"0.2.5"`) parsedData = {}; // 0.2.6版本重构了player
-  const data = {
-    ...parsedData,
-  };
-  localStorage.setItem('player', JSON.stringify(data));
-};
-
-const removeOldStuff = () => {
-  // remove old indexedDB databases created by localforage
-  indexedDB.deleteDatabase('tracks');
+const updatePlayer = prevVersion => {
+  if (prevVersion === '"0.2.5"') {
+    localStorage.setItem('player', JSON.stringify({}));
+  }
 };
 
 export default function () {
-  updateSetting();
-  updateData();
-  updatePlayer();
-  removeOldStuff();
-  localStorage.setItem('appVersion', JSON.stringify(pkg.version));
+  const currentTag = JSON.stringify(pkg.version);
+  const prevVersion = localStorage.getItem('appVersion');
+  if (prevVersion === currentTag && localStorage.getItem('settings') !== null) {
+    return;
+  }
+  updateSetting(prevVersion);
+  updatePlayer(prevVersion);
+  if (!prevVersion || prevVersion < '"0.4.0"') {
+    try {
+      indexedDB.deleteDatabase('tracks');
+    } catch {
+      /* ignore */
+    }
+  }
+  localStorage.setItem('appVersion', currentTag);
 }

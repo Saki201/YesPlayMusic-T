@@ -1,8 +1,33 @@
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
 import locale from '@/locale';
 
-dayjs.extend(relativeTime);
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const MONTHS_FULL = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 export function formatTime(Milliseconds, format = 'HH:MM:SS') {
   if (!Milliseconds) return '';
@@ -41,9 +66,20 @@ export function formatTime(Milliseconds, format = 'HH:MM:SS') {
 
 export function formatDate(timestamp, format = 'MMM D, YYYY') {
   if (!timestamp) return '';
-  if (locale.locale === 'zh-CN') format = 'YYYY年MM月DD日';
-  else if (locale.locale === 'zh-TW') format = 'YYYY年MM月DD日';
-  return dayjs(timestamp).format(format);
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = d.getMonth();
+  const day = d.getDate();
+  if (locale.locale === 'zh-CN' || locale.locale === 'zh-TW') {
+    const mm = String(m + 1).padStart(2, '0');
+    const dd = String(day).padStart(2, '0');
+    return `${y}年${mm}月${dd}日`;
+  }
+  if (format === 'MMMM D, YYYY') {
+    return `${MONTHS_FULL[m]} ${day}, ${y}`;
+  }
+  return `${MONTHS_SHORT[m]} ${day}, ${y}`;
 }
 
 export function formatAlbumType(type, album) {
@@ -107,16 +143,10 @@ export function formatPlayCount(count) {
   }
 }
 
-export function toHttps(url) {
-  if (!url) return '';
-  return url.replace(/^http:/, 'https:');
-}
-
 export default {
   formatTime,
   formatDate,
   formatAlbumType,
   resizeImage,
   formatPlayCount,
-  toHttps,
 };

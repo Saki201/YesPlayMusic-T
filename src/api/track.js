@@ -57,20 +57,28 @@ export async function getMP3(id, levelOverride = null) {
   });
 }
 
+const TRACK_DETAIL_TTL_MS = 15 * 60 * 1000;
+const trackDetailRequests = new Map();
+
 /**
- * 获取歌曲详情
- * 说明 : 调用此接口 , 传入音乐 id(支持多个 id, 用 , 隔开), 可获得歌曲详情(注意:歌曲封面现在需要通过专辑内容接口获取)
- * @param {string} ids - 音乐 id, 例如 ids=405998841,33894312
+ * 获取歌曲详情（带 TTL 缓存与并发请求去重，缓存新鲜时跳过冗余网络请求）
+ * @param {string|number} ids - 音乐 id, 例如 ids=405998841,33894312
  */
 export function getTrackDetail(ids) {
-  const fetchLatest = () => {
-    const clearEpoch = getCacheClearEpoch();
-    return request({
+  const idsStr = String(ids ?? '').trim();
+  if (!idsStr) return Promise.resolve({ songs: [], privileges: [] });
+  const idsInArray = idsStr.split(',').filter(Boolean);
+  const clearEpoch = getCacheClearEpoch();
+  const pending = trackDetailRequests.get(idsStr);
+  if (pending && pending.clearEpoch === clearEpoch) {
+    return pending.promise;
+  }
+
+  const fetchLatest = () =>
+    request({
       url: '/song/detail',
       method: 'get',
-      params: {
-        ids,
-      },
+      params: { ids: idsStr },
     }).then(data => {
       const privilegeById = new Map(
         (data.privileges || []).filter(Boolean).map(item => [item.id, item])
@@ -79,25 +87,27 @@ export function getTrackDetail(ids) {
       data.songs = mapTrackPlayableStatus(data.songs, data.privileges);
       return data;
     });
-  };
-  // 复用同一次刷新请求，避免缓存未命中时发双倍请求；
-  // 后台刷新分支显式吞掉异常，避免触发全局 unhandledrejection 写 error.log
-  const latestPromise = fetchLatest();
-  latestPromise.catch(() => {});
 
-  let idsInArray = [String(ids)];
-  if (typeof ids === 'string') {
-    idsInArray = ids.split(',');
-  }
-
-  return getTrackDetailFromCache(idsInArray)
+  const promise = getTrackDetailFromCache(idsInArray)
     .catch(() => undefined)
     .then(result => {
       if (result) {
         result.songs = mapTrackPlayableStatus(result.songs, result.privileges);
+        if (Date.now() - (result.updateTime || 0) >= TRACK_DETAIL_TTL_MS) {
+          fetchLatest().catch(() => {});
+        }
+        return result;
       }
-      return result ?? latestPromise;
+      return fetchLatest();
+    })
+    .finally(() => {
+      if (trackDetailRequests.get(idsStr)?.promise === promise) {
+        trackDetailRequests.delete(idsStr);
+      }
     });
+
+  trackDetailRequests.set(idsStr, { promise, clearEpoch });
+  return promise;
 }
 
 const LYRIC_MEM_CACHE_MAX = 32;
@@ -224,21 +234,6 @@ export function getLyric(id, { reloadLocal = false } = {}) {
 }
 
 /**
- * 新歌速递
- * 说明 : 调用此接口 , 可获取新歌速递
- * @param {number} type - 地区类型 id, 对应以下: 全部:0 华语:7 欧美:96 日本:8 韩国:16
- */
-export function topSong(type) {
-  return request({
-    url: '/top/song',
-    method: 'get',
-    params: {
-      type,
-    },
-  });
-}
-
-/**
  * 喜欢音乐
  * 说明 : 调用此接口 , 传入音乐 id, 可喜欢该音乐
  * - id - 歌曲 id
@@ -248,11 +243,13 @@ export function topSong(type) {
  * @param {boolean=} [params.like]
  */
 export function likeATrack(params) {
-  params.timestamp = new Date().getTime();
   return request({
     url: '/like',
     method: 'get',
-    params,
+    params: {
+      ...params,
+      timestamp: Date.now(),
+    },
   });
 }
 
