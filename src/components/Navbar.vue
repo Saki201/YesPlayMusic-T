@@ -417,7 +417,7 @@ export default {
     initFullscreenSync();
     if (process.platform === 'win32' && !isAndroidEnv()) {
       this.enableWin32Titlebar = true;
-      ipcRenderer?.on('isMaximized', (_, value) => {
+      this._unlistenMaximized = ipcRenderer?.on('isMaximized', (_, value) => {
         this.isMaximized = value;
         this.maxRectDirty = true;
         this.$nextTick(() => this.syncMaxButtonRect());
@@ -437,6 +437,8 @@ export default {
     }
   },
   beforeUnmount() {
+    this._unlistenMaximized?.();
+    this._unlistenMaximized = null;
     window.removeEventListener('resize', this.scheduleSyncMaxButtonRect);
     document.removeEventListener(
       'fullscreenchange',

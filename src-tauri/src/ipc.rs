@@ -527,9 +527,28 @@ pub async fn ipc_send(
                 osd::update_config(&app, patch.clone()).await;
             }
         }
-
-        // ---- 旧版 Electron 残留通道 no-op（保留至 Phase 3 彻底移除前端发送）----
-        "player" => {}
+        // 桌面歌词等副窗口控制主播放器：必须经 dispatch_after_resume 唤醒可能挂起的主 WebView2
+        #[cfg(desktop)]
+        "mediaControl" => {
+            if let Some(action) = args.first().and_then(|v| v.as_str()) {
+                let cmd = match action {
+                    "play" => "toggle",
+                    "previous" => "previous",
+                    "next" => "next",
+                    "like" => "like",
+                    other => other,
+                }
+                .to_string();
+                crate::dispatch_after_resume(&app, move |app| {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.emit(
+                            "media-control",
+                            serde_json::json!([{ "action": cmd }]),
+                        );
+                    }
+                });
+            }
+        }
 
         other => {
             #[cfg(debug_assertions)]
@@ -724,7 +743,9 @@ pub(crate) fn player_is_busy(state: &Value) -> bool {
 pub async fn update_player_state(app: AppHandle, state: Value) {
     #[cfg(desktop)]
     let _sync = PLAYER_SYNC.lock().await;
-    let mut previous = crate::server::PLAYER_STATE.lock().unwrap();
+    let mut previous = crate::server::PLAYER_STATE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     #[cfg(desktop)]
     let track_changed = state
         .get("currentTrack")

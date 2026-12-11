@@ -110,14 +110,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks: {
-            vendor: [
-              'vue',
-              'vue-router',
-              'vuex',
-              'vue-i18n',
-              'dexie',
-              'howler',
-            ],
+            vendor: ['vue', 'vue-router', 'vuex', 'vue-i18n', 'dexie'],
           },
         },
       },

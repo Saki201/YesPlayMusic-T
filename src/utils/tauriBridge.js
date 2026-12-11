@@ -58,10 +58,14 @@ if (process.env.IS_TAURI) {
     },
 
     /** 主进程 → 渲染进程事件监听（对应 Electron ipcRenderer.on）
-     *  约定：Rust 侧统一以 JSON 数组作为 payload，这里展开为多参数回调 */
+     *  约定：Rust 侧统一以 JSON 数组作为 payload，这里展开为多参数回调；返回 unlisten 防止泄漏 */
     on(channel, callback) {
-      (localListeners[channel] = localListeners[channel] || []).push(callback);
-      tauri()?.event.listen(channel, event => {
+      const list = (localListeners[channel] = localListeners[channel] || []);
+      list.push(callback);
+      let disposed = false;
+      let tauriUnlisten = null;
+      const promise = tauri()?.event.listen(channel, event => {
+        if (disposed) return;
         const args = Array.isArray(event.payload)
           ? event.payload
           : event.payload === null || event.payload === undefined
@@ -69,6 +73,34 @@ if (process.env.IS_TAURI) {
             : [event.payload];
         callback({}, ...args);
       });
+      if (promise && typeof promise.then === 'function') {
+        promise
+          .then(fn => {
+            if (disposed) {
+              try {
+                fn();
+              } catch (_) {
+                /* ignore */
+              }
+            } else {
+              tauriUnlisten = fn;
+            }
+          })
+          .catch(() => {});
+      }
+      return () => {
+        disposed = true;
+        const idx = list.indexOf(callback);
+        if (idx >= 0) list.splice(idx, 1);
+        if (typeof tauriUnlisten === 'function') {
+          try {
+            tauriUnlisten();
+          } catch (_) {
+            /* ignore */
+          }
+          tauriUnlisten = null;
+        }
+      };
     },
   };
 
@@ -175,6 +207,7 @@ if (process.env.IS_TAURI) {
   let cachedShortcuts = defaultShortcuts;
   const getShortcuts = () => {
     const storeShortcuts =
+      window.__YPM_STORE__?.state?.settings?.shortcuts ||
       window.yesplaymusic?.store?.state?.settings?.shortcuts;
     if (Array.isArray(storeShortcuts) && storeShortcuts.length) {
       return storeShortcuts;
@@ -219,16 +252,44 @@ if (process.env.IS_TAURI) {
     }
   });
 
-  // 向 Rust 端推送播放状态，供 127.0.0.1:27232/player 与桌面歌词使用
-  // （对应 Electron 版 background.js 通过 executeJavaScript 拉取的逻辑）
-  // 500ms：桌面歌词逐字进度插值更稳，seek 漂移更小；暂停且状态未变时跳过冗余 IPC
+  // 向 Rust 端推送播放状态（精简 TrackSummary 消除整包 4KB JSON 三重编解码；
+  // 桌面歌词关闭时自动降频至 1.5s，开启时 500ms 保活逐字插值，暂停且未变时零 IPC）
+  let osdWindowOpen = false;
+  ipcRenderer.on('osdStateChanged', (_e, payload) => {
+    if (typeof payload === 'boolean') {
+      osdWindowOpen = payload;
+    } else if (payload && typeof payload.open === 'boolean') {
+      osdWindowOpen = payload.open;
+    }
+  });
   let lastPushKey = '';
+  let lastPushAt = 0;
   let lastSentTrackKey = '';
-  let lastSentTrackJson;
   let lastSeenSeekGraceUntil = 0;
   let statePushInFlight = false;
   const getCurrentTrack = player =>
     player?._isPersonalFM ? player._personalFMTrack : player?._currentTrack;
+  const buildTrackSummary = track => {
+    if (!track || !track.name) return null;
+    const rawArtists = Array.isArray(track.ar)
+      ? track.ar
+      : Array.isArray(track.artists)
+        ? track.artists
+        : [];
+    const ar = rawArtists
+      .slice(0, 6)
+      .map(a => ({ id: a?.id, name: a?.name || '' }));
+    const picUrl = trackCoverUrl(track);
+    const alName = track.al?.name || track.album?.name || '';
+    const alId = track.al?.id ?? track.album?.id;
+    return {
+      id: track.id,
+      name: track.name,
+      dt: track.dt ?? track.duration ?? 0,
+      ar,
+      al: { id: alId, name: alName, picUrl },
+    };
+  };
   const getTrackFastKey = track => {
     if (!track) return '';
     const arName = Array.isArray(track.ar)
@@ -236,14 +297,12 @@ if (process.env.IS_TAURI) {
       : Array.isArray(track.artists)
         ? track.artists[0]?.name || ''
         : '';
-    return `${track.id ?? ''}|${track.name ?? ''}|${track.al?.picUrl || track.album?.picUrl || ''}|${track.dt ?? 0}|${arName}`;
+    return `${track.id ?? ''}|${track.name ?? ''}|${trackCoverUrl(track)}|${track.dt ?? 0}|${arName}`;
   };
   setInterval(async () => {
     const player = window.yesplaymusic?.player;
     if (!player) return;
     try {
-      // store 里的 _progress 本身每秒才刷新一次，取 Howler 实时位置可少一拍
-      // 延迟（桌面歌词与 /player 外部工具都受益）；playing 供桌面歌词插值判停
       const seek = player._howler ? player.seek(null, false) : player._progress;
       const currentTrack = getCurrentTrack(player);
       const progress = typeof seek === 'number' ? seek : player._progress;
@@ -271,24 +330,27 @@ if (process.env.IS_TAURI) {
       const cover = android ? null : updateTaskbarCoverTarget(track);
       if (statePushInFlight || !api) return;
       const trackKey = getTrackFastKey(track);
-      let trackChanged = false;
-      let serializedTrack = lastSentTrackJson;
-      if (trackKey !== lastSentTrackKey) {
-        serializedTrack = track ? JSON.stringify(track) : null;
-        trackChanged = serializedTrack !== lastSentTrackJson;
-      }
+      const trackChanged = trackKey !== lastSentTrackKey;
       const pushKey = `${playing ? 1 : 0}|${loading ? 1 : 0}|${Math.round((progress || 0) * 10)}`;
-      if (playing || trackChanged || pushKey !== lastPushKey) {
+      const statusChanged =
+        trackChanged || pushKey.slice(0, 4) !== lastPushKey.slice(0, 4);
+      const minIntervalMs = osdWindowOpen ? 450 : 1450;
+      const nowMs = Date.now();
+      const shouldPush =
+        statusChanged ||
+        ((playing || pushKey !== lastPushKey) &&
+          nowMs - lastPushAt >= minIntervalMs);
+      if (shouldPush) {
         const state = { progress, playing, loading };
         if (trackChanged) {
-          state.currentTrack = track ? JSON.parse(serializedTrack) : null;
+          state.currentTrack = buildTrackSummary(track);
         }
         statePushInFlight = true;
         try {
           await api.invoke('update_player_state', { state });
           lastPushKey = pushKey;
+          lastPushAt = nowMs;
           lastSentTrackKey = trackKey;
-          lastSentTrackJson = serializedTrack;
         } finally {
           statePushInFlight = false;
         }

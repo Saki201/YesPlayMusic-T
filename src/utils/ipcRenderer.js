@@ -42,6 +42,30 @@ export function ipcRenderer(vueInstance) {
     player.playOrPause();
   });
 
+  // 统一强类型媒体控制事件（SMTC / 任务栏缩略图按钮 / 桌面歌词共用，彻底取代 Rust win.eval）
+  ipcRenderer.on('media-control', (_event, payload) => {
+    const action = typeof payload === 'string' ? payload : payload?.action;
+    if (!action) return;
+    if (action === 'play') {
+      if (!player.playing) player.play();
+    } else if (action === 'pause') {
+      if (player.playing) player.pause();
+    } else if (action === 'toggle') {
+      player.playOrPause();
+    } else if (action === 'next') {
+      if (player.isPersonalFM) player.playNextFMTrack();
+      else player.playNextTrack();
+    } else if (action === 'previous') {
+      player.playPrevTrack();
+    } else if (action === 'like') {
+      if (player.currentTrack?.id) {
+        store.dispatch('likeATrack', player.currentTrack.id);
+      }
+    } else if (action === 'seek' && typeof payload?.position === 'number') {
+      player.progress = payload.position;
+    }
+  });
+
   ipcRenderer.on('next', () => {
     if (player.isPersonalFM) {
       player.playNextFMTrack();

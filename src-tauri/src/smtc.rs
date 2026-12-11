@@ -11,9 +11,9 @@ mod win {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    use serde_json::Value;
+    use serde_json::{json, Value};
     use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig};
-    use tauri::{AppHandle, Manager};
+    use tauri::{AppHandle, Emitter, Manager};
 
     struct SmtcState {
         controls: MediaControls,
@@ -28,11 +28,10 @@ mod win {
 
     static SMTC: Mutex<Option<SmtcState>> = Mutex::new(None);
 
-    fn eval_player(app: &AppHandle, js: &str) {
-        let js = js.to_string();
+    fn emit_media_control(app: &AppHandle, payload: Value) {
         crate::dispatch_after_resume(app, move |app| {
             if let Some(win) = app.get_webview_window("main") {
-                let _ = win.eval(&js);
+                let _ = win.emit("media-control", json!([payload]));
             }
         });
     }
@@ -60,41 +59,25 @@ mod win {
         let app2 = app.clone();
         if let Err(e) = controls.attach(move |event: MediaControlEvent| match event {
             MediaControlEvent::Play => {
-                eval_player(
-                    &app2,
-                    r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p&&!p.playing)p.play()}catch(e){}"#,
-                );
+                emit_media_control(&app2, json!({ "action": "play" }));
             }
             MediaControlEvent::Pause | MediaControlEvent::Stop => {
-                eval_player(
-                    &app2,
-                    r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p&&p.playing)p.pause()}catch(e){}"#,
-                );
+                emit_media_control(&app2, json!({ "action": "pause" }));
             }
             MediaControlEvent::Toggle => {
-                eval_player(
-                    &app2,
-                    r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p)p.playOrPause()}catch(e){}"#,
-                );
+                emit_media_control(&app2, json!({ "action": "toggle" }));
             }
             MediaControlEvent::Next => {
-                eval_player(
-                    &app2,
-                    r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p){if(p.isPersonalFM)p.playNextFMTrack();else p.playNextTrack()}}catch(e){}"#,
-                );
+                emit_media_control(&app2, json!({ "action": "next" }));
             }
             MediaControlEvent::Previous => {
-                eval_player(
-                    &app2,
-                    r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p)p.playPrevTrack()}catch(e){}"#,
-                );
+                emit_media_control(&app2, json!({ "action": "previous" }));
             }
             MediaControlEvent::SetPosition(MediaPosition(dur)) => {
-                let sec = dur.as_secs_f64();
-                let js = format!(
-                    r#"try{{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p)p.progress={sec:.3}}}catch(e){{}}"#
+                emit_media_control(
+                    &app2,
+                    json!({ "action": "seek", "position": dur.as_secs_f64() }),
                 );
-                eval_player(&app2, &js);
             }
             _ => {}
         }) {
@@ -103,7 +86,7 @@ mod win {
         }
 
         let _ = controls.set_playback(MediaPlayback::Stopped);
-        *SMTC.lock().unwrap() = Some(SmtcState {
+        *SMTC.lock().unwrap_or_else(|e| e.into_inner()) = Some(SmtcState {
             controls,
             last_track_id: Value::Null,
             last_playing: None,

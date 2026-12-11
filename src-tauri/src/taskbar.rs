@@ -230,23 +230,20 @@ mod win {
         btn
     }
 
-    /// 直接在前端执行播放控制（比 emit 更可靠）
+    /// 通过强类型 `media-control` 事件驱动前端播放控制（彻底移除 win.eval JS 注入）
     fn run_player_cmd(app: &AppHandle, action: &str) {
-        let js = match action {
-            "play" => {
-                r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p)p.playOrPause()}catch(e){console.error(e)}"#
-            }
-            "previous" => {
-                r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p)p.playPrevTrack()}catch(e){console.error(e)}"#
-            }
-            "next" => {
-                r#"try{var p=window.yesplaymusic&&window.yesplaymusic.player;if(p){if(p.isPersonalFM)p.playNextFMTrack();else p.playNextTrack()}}catch(e){console.error(e)}"#
-            }
+        let cmd = match action {
+            "play" => "toggle",
+            "previous" => "previous",
+            "next" => "next",
             _ => return,
         };
         crate::dispatch_after_resume(app, move |app| {
             if let Some(win) = app.get_webview_window("main") {
-                let _ = win.eval(js);
+                let _ = win.emit(
+                    "media-control",
+                    serde_json::json!([{ "action": cmd }]),
+                );
             }
         });
     }
@@ -270,9 +267,6 @@ mod win {
             crate::dispatch_after_resume(&app2, |app| {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.emit("openLyrics", serde_json::json!([]));
-                    let _ = win.eval(
-                        r#"try{var s=window.__YPM_STORE__;if(s)s.commit('setShowLyrics',true)}catch(e){console.error('[taskbar] openLyrics',e)}"#,
-                    );
                 }
             });
         });

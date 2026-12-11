@@ -442,7 +442,7 @@
           return T.core.invoke('ipc_send', { channel: channel, args: args || [] });
         }
         function control(channel) {
-          T.event.emit(channel, []);
+          invoke('mediaControl', [channel]).catch(function () {});
         }
         function saveConfig(patch) {
           invoke('osdUpdateConfig', [patch]).catch(function () {});
@@ -1643,10 +1643,7 @@
           var tW = Math.round((wordLayout.tLineW || 0) * ratio);
           var nowTs = performance.now();
           if (!force && nowTs - lastApplyTs < 32) {
-            // 仍更新内部状态，DOM 稍后写
-            if (Math.abs(mainW - lastAppliedMainW) < 1 && Math.abs(tW - lastAppliedTW) < 1) {
-              return;
-            }
+            return;
           }
           // 像素变化不足 1px 跳过
           if (
@@ -2004,7 +2001,10 @@
             '';
           if (pic !== coverUrl) {
             coverUrl = pic;
-            extractCoverColors(pic);
+            coverColors = null;
+            if (colorMode === 'cover') {
+              extractCoverColors(pic);
+            }
           }
           renderOnce();
         });

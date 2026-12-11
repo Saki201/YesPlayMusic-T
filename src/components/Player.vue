@@ -504,11 +504,13 @@ export default {
     this.refreshDesktopLyricState();
     // 由 Rust osd 窗口开关直接事件推送，消除 1.5s 后台 IPC 轮询
     const ipc = this.getIpc();
-    ipc?.on?.('osdStateChanged', (_, on) => {
+    this._unlistenOsdState = ipc?.on?.('osdStateChanged', (_, on) => {
       this.desktopLyricOn = on === true;
     });
   },
   beforeUnmount() {
+    this._unlistenOsdState?.();
+    this._unlistenOsdState = null;
     window.removeEventListener('keydown', this.handleKeydown);
     window.removeEventListener('focus', this.refreshDesktopLyricState);
     if (this.suppressLyricsClickTimer) {

@@ -307,6 +307,7 @@ export function cacheTrackSource(
         mime,
         ext,
         level,
+        blob: typedBlob,
       };
     })
     .finally(() => {
