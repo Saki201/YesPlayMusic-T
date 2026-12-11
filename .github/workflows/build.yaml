@@ -11,7 +11,18 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    name: 构建 Windows (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
 
     steps:
       - uses: actions/checkout@v4
@@ -28,32 +39,63 @@ jobs:
       - name: 安装前端依赖
         run: pnpm tauri:install
 
-      - name: 准备 Rust MSVC 工具链
-        run: rustup default stable-x86_64-pc-windows-msvc
+      - name: 准备 Rust MSVC 工具链 (${{ matrix.target }})
+        shell: pwsh
+        run: |
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+
+      - name: 确保 ARM64 构建所需 Clang 工具链就绪
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            $candidates = @(
+              "$env:ProgramFiles\LLVM\bin",
+              "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\ARM64\bin",
+              "$env:ProgramFiles\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\ARM64\bin",
+              "$env:ProgramFiles\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\ARM64\bin",
+              "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\x64\bin"
+            )
+            $found = $candidates | Where-Object { Test-Path (Join-Path $_ 'clang.exe') } | Select-Object -First 1
+            if ($found) {
+              Write-Host "添加 Clang 到 PATH: $found"
+              Add-Content -Path $env:GITHUB_PATH -Value $found
+              $env:PATH = "$found;$env:PATH"
+            } else {
+              Write-Host "未预装 Clang，正在安装 LLVM..."
+              choco install llvm -y --no-progress
+              $llvmBin = "$env:ProgramFiles\LLVM\bin"
+              Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
+              $env:PATH = "$llvmBin;$env:PATH"
+            }
+          }
+          clang --version
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: windows-x64
+          key: windows-${{ matrix.arch }}
 
       - name: 前端代码规范检查
+        if: matrix.arch == 'x64'
         run: pnpm lint
 
-      - name: 运行 Rust 测试
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: 运行 Rust 测试 (${{ matrix.arch }})
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
 
-      - name: 构建 Tauri NSIS 安装包
-        run: pnpm tauri:build
+      - name: 构建 Tauri NSIS 安装包 (${{ matrix.arch }})
+        run: pnpm tauri build --target ${{ matrix.target }}
 
-      - name: 打包 Windows 便携绿色版
-        run: pnpm tauri:portable
+      - name: 打包 Windows 便携绿色版 (${{ matrix.arch }})
+        run: node scripts/build-portable.mjs --target ${{ matrix.target }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: YesPlayMusic-T-windows-x64-release
+          name: YesPlayMusic-T-windows-${{ matrix.arch }}-release
           path: |
-            src-tauri/target/release/bundle/nsis/*-setup.exe
-            src-tauri/target/release/bundle/portable/*-portable.zip
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/portable/*-portable.zip
           if-no-files-found: error
 
   publish:
@@ -68,7 +110,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: YesPlayMusic-T-windows-x64-release
+          pattern: YesPlayMusic-T-windows-*-release
+          merge-multiple: true
           path: installers
 
       - name: 将安装包与便携版上传到 GitHub Release
@@ -77,8 +120,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          shopt -s nullglob
-          files=(installers/*-setup.exe installers/*-portable.zip)
+          set -euo pipefail
+          shopt -s globstar nullglob
+          files=(installers/**/*-setup.exe installers/**/*-portable.zip)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "未在 installers/ 中找到任何安装包或便携版产物"
+            find installers -maxdepth 4 -ls
+            exit 1
+          fi
           if assets=$(gh release view "$RELEASE_TAG" --json assets 2>/dev/null); then
             for artifact in "${files[@]}"; do
               if ! jq -e --arg name "${artifact##*/}" \

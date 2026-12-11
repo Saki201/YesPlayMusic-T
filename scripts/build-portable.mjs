@@ -12,29 +12,47 @@ const pkg = JSON.parse(
 );
 const version = pkg.version;
 
-const exePath = path.join(
-  rootDir,
-  'src-tauri',
-  'target',
-  'release',
-  'yesplaymusic-t.exe'
-);
+function parseTargetArg(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--target' && argv[i + 1]) {
+      return argv[i + 1].trim();
+    }
+    if (arg.startsWith('--target=')) {
+      return arg.slice('--target='.length).trim();
+    }
+  }
+  return String(process.env.TAURI_TARGET || '').trim();
+}
+
+function resolveArchLabel(targetTriple) {
+  if (targetTriple) {
+    if (targetTriple.startsWith('aarch64')) return 'arm64';
+    if (targetTriple.startsWith('i686')) return 'x86';
+    return 'x64';
+  }
+  return process.arch === 'arm64' ? 'arm64' : 'x64';
+}
+
+const targetTriple = parseTargetArg(process.argv.slice(2));
+const archLabel = resolveArchLabel(targetTriple);
+const releaseDir = targetTriple
+  ? path.join(rootDir, 'src-tauri', 'target', targetTriple, 'release')
+  : path.join(rootDir, 'src-tauri', 'target', 'release');
+
+const exePath = path.join(releaseDir, 'yesplaymusic-t.exe');
 if (!fs.existsSync(exePath)) {
+  const buildHint = targetTriple
+    ? `pnpm tauri build --target ${targetTriple}`
+    : 'pnpm tauri:build';
   console.error(
-    `[portable] 未找到 Release 可执行文件: ${exePath}\n请先运行 pnpm tauri:build`
+    `[portable] 未找到 Release 可执行文件: ${exePath}\n请先运行 ${buildHint}`
   );
   process.exit(1);
 }
 
-const outBase = path.join(
-  rootDir,
-  'src-tauri',
-  'target',
-  'release',
-  'bundle',
-  'portable'
-);
-const folderName = `YesPlayMusic-T_${version}_x64-portable`;
+const outBase = path.join(releaseDir, 'bundle', 'portable');
+const folderName = `YesPlayMusic-T_${version}_${archLabel}-portable`;
 const stageDir = path.join(outBase, folderName);
 const zipPath = path.join(outBase, `${folderName}.zip`);
 
@@ -55,7 +73,7 @@ fs.writeFileSync(
 );
 
 const readmeText = [
-  `YesPlayMusic-T v${version} Windows x64 便携绿色版`,
+  `YesPlayMusic-T v${version} Windows ${archLabel} 便携绿色版`,
   '================================================',
   '',
   '使用说明：',
