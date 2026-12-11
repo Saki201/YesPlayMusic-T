@@ -141,11 +141,7 @@
 </template>
 
 <script>
-import {
-  observeBackdropCutout,
-  refreshBackdropMask,
-  unobserveBackdropCutout,
-} from '@/utils/backdropMask';
+import { createBackdropMaskTracker } from '@/utils/backdropMask';
 
 export default {
   name: 'MultiSelectBar',
@@ -195,11 +191,6 @@ export default {
     'remove-from-playlist',
     'cancel',
   ],
-  data() {
-    return {
-      maskTrackRaf: 0,
-    };
-  },
   computed: {
     hasBlockingOverlay() {
       const st = this.$store?.state;
@@ -214,52 +205,32 @@ export default {
       return Boolean(this.show && !this.hasBlockingOverlay);
     },
   },
+  created() {
+    this._maskTracker = createBackdropMaskTracker('multi-select-bar', 240, 16);
+  },
   mounted() {
     window.addEventListener('keydown', this.onKeydown);
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);
-    this.stopMaskTracking();
-    unobserveBackdropCutout('multi-select-bar');
+    this._maskTracker?.dispose();
   },
   methods: {
-    startMaskTracking(durationMs = 240) {
-      this.stopMaskTracking();
-      const endAt = performance.now() + durationMs;
-      const tick = now => {
-        refreshBackdropMask(true);
-        if (now < endAt) {
-          this.maskTrackRaf = requestAnimationFrame(tick);
-        } else {
-          this.maskTrackRaf = 0;
-        }
-      };
-      this.maskTrackRaf = requestAnimationFrame(tick);
-    },
-    stopMaskTracking() {
-      if (this.maskTrackRaf) {
-        cancelAnimationFrame(this.maskTrackRaf);
-        this.maskTrackRaf = 0;
-      }
-    },
     onBarEnter() {
       this.$nextTick(() => {
         if (this.effectiveShow && this.$refs.bar) {
-          observeBackdropCutout('multi-select-bar', this.$refs.bar, 16);
-          this.startMaskTracking(240);
+          this._maskTracker?.enter(this.$refs.bar);
         }
       });
     },
     onBarAfterEnter() {
-      this.stopMaskTracking();
-      refreshBackdropMask(true);
+      this._maskTracker?.afterEnter();
     },
     onBarLeave() {
-      this.startMaskTracking(240);
+      this._maskTracker?.leave();
     },
     onBarAfterLeave() {
-      this.stopMaskTracking();
-      unobserveBackdropCutout('multi-select-bar');
+      this._maskTracker?.afterLeave();
     },
     onKeydown(e) {
       if (e.key !== 'Escape' || !this.effectiveShow) return;

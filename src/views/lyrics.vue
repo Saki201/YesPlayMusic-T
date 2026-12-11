@@ -1,20 +1,16 @@
 <template>
   <div
-    class="lyrics-page"
-    :class="[
-      {
-        'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
-        'no-layout-transition': !layoutTransitionEnabled,
-        'has-lyrics-bg': settings.lyricsBackground !== false,
-        'desktop-sheet': !isMobile,
-        'is-closed': !isMobile && sheetState === 'closed',
-        'is-standby': !isMobile && sheetState === 'standby',
-        'is-opening': !isMobile && sheetState === 'opening',
-        'is-open': !isMobile && sheetState === 'open',
-        'is-closing': !isMobile && sheetState === 'closing',
-      },
-      isMobile ? `mobile-tab-${mobileTab}` : '',
-    ]"
+    class="lyrics-page desktop-sheet"
+    :class="{
+      'no-lyric': !lyricLoading && noLyric && rightPanel !== 'comments',
+      'no-layout-transition': !layoutTransitionEnabled,
+      'has-lyrics-bg': settings.lyricsBackground !== false,
+      'is-closed': sheetState === 'closed',
+      'is-standby': sheetState === 'standby',
+      'is-opening': sheetState === 'opening',
+      'is-open': sheetState === 'open',
+      'is-closing': sheetState === 'closing',
+    }"
     :data-theme="theme"
     @transitionend.self="onSheetTransitionEnd"
   >
@@ -32,9 +28,7 @@
           'is-preblurred': bgLayerAPreblurred,
           'dynamic-background': settings.lyricsBackground === 'dynamic',
           'is-paused':
-            !player.playing ||
-            (!isMobile && (sheetState !== 'open' || sheetAnimating)) ||
-            (isMobile && (!showLyrics || !layoutTransitionEnabled)),
+            !player.playing || sheetState !== 'open' || sheetAnimating,
           'is-visible': activeBgLayer === 'a',
         }"
       >
@@ -73,9 +67,7 @@
           'is-preblurred': bgLayerBPreblurred,
           'dynamic-background': settings.lyricsBackground === 'dynamic',
           'is-paused':
-            !player.playing ||
-            (!isMobile && (sheetState !== 'open' || sheetAnimating)) ||
-            (isMobile && (!showLyrics || !layoutTransitionEnabled)),
+            !player.playing || sheetState !== 'open' || sheetAnimating,
           'is-visible': activeBgLayer === 'b',
         }"
       >
@@ -114,46 +106,6 @@
       :style="{ background }"
     ></div>
 
-    <header v-if="isMobile" class="mobile-lyrics-header">
-      <button
-        class="mobile-header-btn"
-        aria-label="收起播放页"
-        @click="toggleLyrics"
-      >
-        <svg-icon icon-class="arrow-down" />
-      </button>
-      <div class="mobile-tab-switcher" role="tablist">
-        <button
-          role="tab"
-          :class="{ active: mobileTab === 'cover' }"
-          @click="setMobileTab('cover')"
-        >
-          封面
-        </button>
-        <button
-          role="tab"
-          :class="{ active: mobileTab === 'lyrics' }"
-          @click="setMobileTab('lyrics')"
-        >
-          歌词
-        </button>
-        <button
-          role="tab"
-          :class="{ active: mobileTab === 'comments' }"
-          @click="setMobileTab('comments')"
-        >
-          评论
-        </button>
-      </div>
-      <button
-        class="mobile-header-btn"
-        aria-label="播放队列"
-        @click="$store.commit('toggleQueueDrawer')"
-      >
-        <svg-icon icon-class="list" />
-      </button>
-    </header>
-
     <div class="left-side">
       <div>
         <div v-if="settings.showLyricsTime" class="date">
@@ -165,11 +117,9 @@
             :style="
               thumbImageUrl ? { backgroundImage: `url(${thumbImageUrl})` } : {}
             "
-            @click="isMobile && setMobileTab('lyrics')"
           >
             <img
               v-if="imageUrl"
-              :key="imageUrl"
               :src="imageUrl"
               loading="eager"
               decoding="async"
@@ -495,12 +445,6 @@
           </ContextMenu>
         </div>
       </transition>
-      <div
-        v-if="isMobile && rightPanel === 'lyrics' && !lyricLoading && noLyric"
-        class="mobile-no-lyric"
-      >
-        暂无歌词 · 纯音乐请欣赏
-      </div>
       <transition name="back-pill-fade">
         <button
           v-show="
@@ -622,40 +566,8 @@
           </div>
         </div>
       </transition>
-      <div
-        v-if="isMobile && mobileTab === 'lyrics'"
-        class="mobile-lyrics-footer"
-      >
-        <div class="mobile-mini-meta" @click="setMobileTab('cover')">
-          <div class="mini-title">{{ currentTrack.name }}</div>
-          <div class="mini-artist">{{ artist.name }}</div>
-        </div>
-        <div class="mobile-mini-actions">
-          <button-icon
-            v-if="
-              isShowLyricTypeSwitch &&
-              $store.state.settings.showLyricsTranslation
-            "
-            @click="switchLyricType"
-          >
-            <span class="lyric-switch-icon">{{
-              lyricType === 'translation' ? '译' : '音'
-            }}</span>
-          </button-icon>
-          <button-icon v-show="!player.isPersonalFM" @click="playPrevTrack">
-            <svg-icon icon-class="previous" />
-          </button-icon>
-          <button-icon class="mini-play-btn" @click="playOrPause">
-            <svg-icon :icon-class="player.playing ? 'pause' : 'play'" />
-          </button-icon>
-          <button-icon @click="playNextTrack">
-            <svg-icon icon-class="next" />
-          </button-icon>
-        </div>
-      </div>
     </div>
     <div
-      v-if="!isMobile"
       class="close-button"
       @mousedown.left.prevent.stop="onCloseBtnMouseDown"
       @click="onCloseBtnClick"
@@ -665,7 +577,6 @@
       </button>
     </div>
     <div
-      v-if="!isMobile"
       class="close-button"
       style="left: 24px"
       @click.stop="fullscreen"
@@ -716,7 +627,6 @@ import CommentPageEnd from '@/components/CommentPageEnd.vue';
 import { extractCoverGradient } from '@/utils/coverPalette';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
-import { mobileState } from '@/utils/mobile';
 import { isLocalTrackId } from '@/utils/Player';
 import { getBlurredImage, peekBlurredImage } from '@/utils/blurImage';
 import locale from '@/locale';
@@ -774,7 +684,6 @@ export default {
       rightClickLyric: null,
       // 右侧面板：歌词 / 评论
       rightPanel: 'lyrics',
-      mobileTab: 'cover',
       comments: [],
       commentTotal: 0,
       commentPageNo: 1,
@@ -793,15 +702,12 @@ export default {
   computed: {
     ...mapState(['player', 'settings', 'showLyrics']),
     lyricProgressVisible() {
-      if (!this.isMobile) {
-        return (
-          this.showLyrics &&
-          this.sheetState === 'open' &&
-          !this.sheetAnimating &&
-          this.rightPanel === 'lyrics'
-        );
-      }
-      return this.showLyrics && this.rightPanel === 'lyrics';
+      return (
+        this.showLyrics &&
+        this.sheetState === 'open' &&
+        !this.sheetAnimating &&
+        this.rightPanel === 'lyrics'
+      );
     },
     currentTrack() {
       return this.player.currentTrack;
@@ -820,13 +726,10 @@ export default {
     // 开合动画与后台待机期间保持冻结进度值，杜绝连续开关时进度条在 0 与当前秒之间反复重绘
     displayProgress: {
       get() {
-        if (!this.isMobile) {
-          if (this.sheetState === 'open' && !this.sheetAnimating) {
-            return this.player.progress;
-          }
-          return this.frozenProgress;
+        if (this.sheetState === 'open' && !this.sheetAnimating) {
+          return this.player.progress;
         }
-        return this.showLyrics ? this.player.progress : 0;
+        return this.frozenProgress;
       },
       set(value) {
         this.player.progress = value;
@@ -869,9 +772,6 @@ export default {
     },
     isFullscreen() {
       return fullscreenState.active;
-    },
-    isMobile() {
-      return mobileState.isMobile;
     },
     lyricWithTranslation() {
       const lyricFiltered = this.lyric.filter(({ content }) =>
@@ -1092,30 +992,24 @@ export default {
         if (this.frozenProgress !== curProgress) {
           this.frozenProgress = curProgress;
         }
-        if (!this.isMobile) {
-          this.$store.commit('setLyricsOverlayActive', true);
-          this.sheetAnimating = true;
-          if (this.sheetState === 'closed') {
-            // 冷启动首次唤醒：先提交 1 帧 visibility: visible 位于底部 100%，下一帧纯 GPU 滑入
-            this.sheetState = 'opening';
-            this.sheetRaf = requestAnimationFrame(() => {
-              this.sheetRaf = 0;
-              if (!this.showLyrics) return;
-              this.sheetState = 'open';
-              this.scheduleOpenSettle();
-            });
-          } else {
-            // 热保活（standby）或关闭中途折返（closing）：零延迟直接启动/无缝反转 GPU transform
+        this.$store.commit('setLyricsOverlayActive', true);
+        this.sheetAnimating = true;
+        if (this.sheetState === 'closed') {
+          // 冷启动首次唤醒：先提交 1 帧 visibility: visible 位于底部 100%，下一帧纯 GPU 滑入
+          this.sheetState = 'opening';
+          this.sheetRaf = requestAnimationFrame(() => {
+            this.sheetRaf = 0;
+            if (!this.showLyrics) return;
             this.sheetState = 'open';
             this.scheduleOpenSettle();
-          }
+          });
+        } else {
+          // 热保活（standby）或关闭中途折返（closing）：零延迟直接启动/无缝反转 GPU transform
+          this.sheetState = 'open';
+          this.scheduleOpenSettle();
         }
         if (isLocalTrackId(this.currentTrack?.id) && this.lyric.length === 0) {
           this.getLyric(true);
-        }
-        if (this.isMobile) {
-          this.mobileTab = 'cover';
-          this.rightPanel = 'lyrics';
         }
         if (
           !this.layoutTransitionEnabled ||
@@ -1142,27 +1036,20 @@ export default {
         this.clearOpenWorkTimer();
         clearInterval(this.timer);
         this.timer = null;
-        if (!this.isMobile) {
-          this.frozenProgress = this.player.progress || 0;
-          if (this.sheetState === 'open') {
-            // 直接触发纯 GPU transform 收起（无 prepare-close 离屏 FBO 与双 rAF 冻结，支持中途无缝折返）
-            this.sheetAnimating = true;
-            this.sheetState = 'closing';
-            this.sheetTimer = setTimeout(() => {
-              this.sheetTimer = null;
-              this.finishSheetClose();
-            }, 250);
-          } else if (this.sheetState === 'opening') {
+        this.frozenProgress = this.player.progress || 0;
+        if (this.sheetState === 'open') {
+          // 直接触发纯 GPU transform 收起（无 prepare-close 离屏 FBO 与双 rAF 冻结，支持中途无缝折返）
+          this.sheetAnimating = true;
+          this.sheetState = 'closing';
+          this.sheetTimer = setTimeout(() => {
+            this.sheetTimer = null;
             this.finishSheetClose();
-          } else {
-            this.sheetAnimating = false;
-            this.$store.commit('setLyricsOverlayActive', false);
-          }
+          }, 250);
+        } else if (this.sheetState === 'opening') {
+          this.finishSheetClose();
         } else {
-          this.layoutTransitionEnabled = false;
-          if (this.comments.length > 40) {
-            this.resetComments();
-          }
+          this.sheetAnimating = false;
+          this.$store.commit('setLyricsOverlayActive', false);
         }
       }
     },
@@ -1183,16 +1070,14 @@ export default {
     this.getLyric();
     if (this.showLyrics) {
       this.frozenProgress = this.player.progress || 0;
-      if (!this.isMobile) {
-        this.sheetAnimating = true;
-        this.sheetState = 'opening';
-        this.sheetRaf = requestAnimationFrame(() => {
-          this.sheetRaf = 0;
-          if (!this.showLyrics) return;
-          this.sheetState = 'open';
-          this.scheduleOpenSettle();
-        });
-      }
+      this.sheetAnimating = true;
+      this.sheetState = 'opening';
+      this.sheetRaf = requestAnimationFrame(() => {
+        this.sheetRaf = 0;
+        if (!this.showLyrics) return;
+        this.sheetState = 'open';
+        this.scheduleOpenSettle();
+      });
       this.lockLayoutTransitionDuringOpen();
       if (this.settings.showLyricsTime) {
         this.initDate();
@@ -1235,7 +1120,7 @@ export default {
     if (this.timer) {
       clearInterval(this.timer);
     }
-    if (!this.isMobile && !this.showLyrics) {
+    if (!this.showLyrics) {
       this.$store.commit('setLyricsOverlayActive', false);
     }
   },
@@ -1296,13 +1181,13 @@ export default {
       }, 260);
     },
     finishSheetOpen() {
-      if (!this.showLyrics || this.isMobile || this.sheetState !== 'open') {
+      if (!this.showLyrics || this.sheetState !== 'open') {
         return;
       }
       this.sheetAnimating = false;
     },
     syncInitialLyricPosition() {
-      if (this.isMobile || this.rightPanel !== 'lyrics') return;
+      if (this.rightPanel !== 'lyrics') return;
       const lines = this.lyricToShow;
       if (!lines.length) return;
       const progress = this.player.seek(null, false) ?? 0;
@@ -1360,7 +1245,7 @@ export default {
       });
     },
     onSheetTransitionEnd(e) {
-      if (e?.propertyName !== 'transform' || this.isMobile) {
+      if (e?.propertyName !== 'transform') {
         return;
       }
       if (this.sheetState === 'closing') {
@@ -1372,7 +1257,7 @@ export default {
       }
     },
     finishSheetClose() {
-      if (this.showLyrics || this.isMobile) return;
+      if (this.showLyrics) return;
       this.sheetAnimating = false;
       // 进入 15 秒热保活离屏态（维持 GPU 图层与瓦片缓存），连续开合零重光栅开销
       this.sheetState = 'standby';
@@ -1380,7 +1265,7 @@ export default {
       this.clearStandbyTimer();
       this.standbyTimer = setTimeout(() => {
         this.standbyTimer = null;
-        if (this.showLyrics || this.isMobile || this.sheetState !== 'standby') {
+        if (this.showLyrics || this.sheetState !== 'standby') {
           return;
         }
         this.sheetState = 'closed';
@@ -1491,26 +1376,6 @@ export default {
       this.$store.commit('changeMusicQuality', value);
       this.player.switchQuality(null);
       this.$store.dispatch('showToast', `已切换至 ${opt?.label ?? value}`);
-    },
-    setMobileTab(tab) {
-      this.mobileTab = tab;
-      if (tab === 'comments') {
-        this.rightPanel = 'comments';
-        this.clearUserScrollPause();
-        if (!this.comments.length && !this.commentsLoading) {
-          this.loadComments();
-        }
-      } else if (tab === 'lyrics') {
-        this.rightPanel = 'lyrics';
-        this.clearUserScrollPause();
-        this.$nextTick(() => {
-          requestAnimationFrame(() => {
-            this.syncHighlightAndScroll('auto');
-          });
-        });
-      } else {
-        this.rightPanel = 'lyrics';
-      }
     },
     toggleComments() {
       this.rightPanel = this.rightPanel === 'comments' ? 'lyrics' : 'comments';
@@ -2853,326 +2718,6 @@ export default {
   }
   100% {
     transform: scale(1);
-  }
-}
-
-.mobile-lyrics-header {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 320;
-  height: calc(52px + var(--safe-top, 0px));
-  padding: var(--safe-top, 0px) 12px 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  box-sizing: border-box;
-
-  .mobile-header-btn {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
-    border: none;
-    background: transparent;
-    color: var(--color-text);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0.78;
-    cursor: pointer;
-
-    .svg-icon {
-      width: 20px;
-      height: 20px;
-    }
-
-    &:active {
-      opacity: 1;
-      background: var(--color-secondary-bg-for-transparent);
-    }
-  }
-
-  .mobile-tab-switcher {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px;
-    border-radius: 999px;
-    background: var(--color-secondary-bg-for-transparent);
-    gap: 2px;
-
-    button {
-      border: none;
-      background: transparent;
-      color: var(--color-text);
-      opacity: 0.65;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 6px 14px;
-      border-radius: 999px;
-      transition:
-        background 0.16s,
-        opacity 0.16s;
-
-      &.active {
-        opacity: 1;
-        background: rgba(255, 255, 255, 0.22);
-        color: var(--color-text);
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
-      }
-    }
-  }
-}
-
-.mobile-no-lyric {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  font-weight: 600;
-  opacity: 0.56;
-  color: var(--color-text);
-}
-
-.mobile-lyrics-footer {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 16px calc(12px + var(--safe-bottom, 0px));
-  border-top: 1px solid rgba(128, 128, 128, 0.14);
-  background: rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(16px);
-
-  .mobile-mini-meta {
-    flex: 1;
-    min-width: 0;
-    cursor: pointer;
-
-    .mini-title {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--color-text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .mini-artist {
-      font-size: 12px;
-      opacity: 0.62;
-      color: var(--color-text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      margin-top: 2px;
-    }
-  }
-
-  .mobile-mini-actions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    flex-shrink: 0;
-
-    .svg-icon {
-      width: 18px;
-      height: 18px;
-      color: var(--color-text);
-    }
-
-    .mini-play-btn {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: var(--color-secondary-bg-for-transparent);
-      .svg-icon {
-        width: 20px;
-        height: 20px;
-      }
-    }
-  }
-}
-
-html[data-mobile='true'] {
-  .lyrics-page {
-    flex-direction: column;
-    inset: 0;
-  }
-
-  .lyrics-page.no-lyric .left-side {
-    transform: none !important;
-    margin-right: 0 !important;
-  }
-
-  .lyrics-page.mobile-tab-cover {
-    .left-side {
-      display: flex !important;
-      flex: 1;
-      width: 100%;
-      margin: 0;
-      padding: calc(56px + var(--safe-top, 0px)) 24px
-        calc(24px + var(--safe-bottom, 0px));
-      justify-content: center;
-      align-items: center;
-      box-sizing: border-box;
-      overflow-y: auto;
-
-      > div {
-        width: 100%;
-        max-width: 360px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-      }
-
-      .date {
-        display: none;
-      }
-
-      .cover {
-        .cover-container,
-        img,
-        .shadow {
-          width: min(74vw, 310px);
-          height: min(74vw, 310px);
-        }
-      }
-
-      .controls {
-        width: 100%;
-        max-width: 100%;
-        margin-top: 24px;
-
-        .top-part {
-          align-items: center;
-          gap: 8px;
-
-          .track-info {
-            flex: 1;
-            min-width: 0;
-          }
-
-          .top-right .volume-control {
-            display: none;
-          }
-        }
-
-        .title {
-          font-size: 20px;
-        }
-
-        .subtitle {
-          font-size: 14px;
-        }
-
-        .progress-bar {
-          margin-top: 20px;
-          span {
-            font-size: 12px;
-          }
-        }
-
-        .media-controls {
-          justify-content: space-between;
-          margin-top: 20px;
-
-          .desktop-comment-btn {
-            display: none !important;
-          }
-
-          .middle {
-            padding: 0;
-            gap: 8px;
-
-            button#play {
-              width: 56px;
-              height: 56px;
-              border-radius: 50%;
-              background: var(--color-secondary-bg-for-transparent);
-              .svg-icon {
-                height: 26px;
-                width: 26px;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    .right-side {
-      display: none !important;
-    }
-  }
-
-  .lyrics-page.mobile-tab-lyrics,
-  .lyrics-page.mobile-tab-comments {
-    .left-side {
-      display: none !important;
-    }
-
-    .right-side {
-      display: flex !important;
-      flex-direction: column;
-      flex: 1;
-      width: 100%;
-      min-height: 0;
-      margin: 0;
-      padding-top: calc(52px + var(--safe-top, 0px));
-      box-sizing: border-box;
-
-      .lyrics-container {
-        padding: 0 20px;
-        max-width: 100%;
-        width: 100%;
-        flex: 1;
-        min-height: 0;
-        box-sizing: border-box;
-        font-size: 21px !important;
-
-        .line {
-          padding: 10px 12px;
-          text-align: center;
-
-          .content {
-            transform-origin: center center;
-          }
-        }
-
-        .line:first-child {
-          margin-top: 32vh;
-        }
-
-        .line:last-child {
-          margin-bottom: 32vh;
-        }
-      }
-
-      .back-to-current-btn {
-        right: 16px;
-        bottom: calc(82px + var(--safe-bottom, 0px));
-      }
-
-      .comments-container {
-        height: 100%;
-        flex: 1;
-        min-height: 0;
-        padding: 0;
-        max-width: 100%;
-        width: 100%;
-
-        .comments-head {
-          padding: 12px 16px 8px;
-          font-size: 20px;
-        }
-
-        .comment-input-bar {
-          padding: 10px 14px calc(12px + var(--safe-bottom, 0px));
-        }
-      }
-    }
   }
 }
 </style>

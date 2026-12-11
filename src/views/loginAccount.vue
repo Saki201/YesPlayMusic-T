@@ -152,7 +152,11 @@ export default {
     if (['phone', 'email', 'qrCode'].includes(this.$route.query.mode)) {
       this.mode = this.$route.query.mode;
     }
-    this.getQrCodeKey();
+    if (this.mode === 'qrCode') {
+      this.getQrCodeKey();
+    } else {
+      NProgress.done();
+    }
   },
   activated() {
     if (this.mode === 'qrCode') {
@@ -274,14 +278,18 @@ export default {
               NProgress.done();
             });
         }
-        this.checkQrCodeLogin();
+        if (this.mode === 'qrCode') {
+          this.checkQrCodeLogin();
+        }
       });
     },
     checkQrCodeLogin() {
       // 清除二维码检测
       clearInterval(this.qrCodeCheckInterval);
+      this.qrCodeCheckInterval = null;
+      if (this.mode !== 'qrCode') return;
       this.qrCodeCheckInterval = setInterval(() => {
-        if (this.qrCodeKey === '') return;
+        if (this.mode !== 'qrCode' || this.qrCodeKey === '') return;
         loginQrCodeCheck(this.qrCodeKey).then(result => {
           if (result.code === 800) {
             this.getQrCodeKey(); // 重新生成QrCode
@@ -303,9 +311,14 @@ export default {
     changeMode(mode) {
       this.mode = mode;
       if (mode === 'qrCode') {
-        this.checkQrCodeLogin();
+        if (!this.qrCodeKey) {
+          this.getQrCodeKey();
+        } else {
+          this.checkQrCodeLogin();
+        }
       } else {
         clearInterval(this.qrCodeCheckInterval);
+        this.qrCodeCheckInterval = null;
       }
     },
   },

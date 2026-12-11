@@ -4,6 +4,7 @@ import {
   createWebHistory,
 } from 'vue-router';
 import { isLooseLoggedIn, isAccountLoggedIn } from '@/utils/auth';
+import { mobileState } from '@/utils/mobile';
 
 // 首页 / 发现 / 音乐库由 App.vue 常驻面板（content-visibility: hidden）直管，
 // 切页零 DOM 拆装、零纹理重建；路由表仅提供空占位避免重复实例化。
@@ -40,7 +41,10 @@ const routes = [
   {
     path: '/playlist/:id',
     name: 'playlist',
-    component: () => import('@/views/playlist.vue'),
+    component: () =>
+      mobileState.isMobile
+        ? import('@/views/mobile/MobilePlaylist.vue')
+        : import('@/views/playlist.vue'),
     meta: {
       keepAlive: true,
       savePosition: true,
@@ -49,7 +53,10 @@ const routes = [
   {
     path: '/album/:id',
     name: 'album',
-    component: () => import('@/views/album.vue'),
+    component: () =>
+      mobileState.isMobile
+        ? import('@/views/mobile/MobileAlbum.vue')
+        : import('@/views/album.vue'),
     meta: {
       keepAlive: true,
       savePosition: true,
@@ -58,7 +65,10 @@ const routes = [
   {
     path: '/artist/:id',
     name: 'artist',
-    component: () => import('@/views/artist.vue'),
+    component: () =>
+      mobileState.isMobile
+        ? import('@/views/mobile/MobileArtist.vue')
+        : import('@/views/artist.vue'),
     meta: {
       keepAlive: true,
       savePosition: true,
@@ -81,7 +91,10 @@ const routes = [
   {
     path: '/search/:keywords?',
     name: 'search',
-    component: () => import('@/views/search.vue'),
+    component: () =>
+      mobileState.isMobile
+        ? import('@/views/mobile/MobileSearch.vue')
+        : import('@/views/search.vue'),
     meta: {
       keepAlive: true,
       savePosition: true,
@@ -90,7 +103,10 @@ const routes = [
   {
     path: '/search/:keywords/:type',
     name: 'searchType',
-    component: () => import('@/views/searchType.vue'),
+    component: () =>
+      mobileState.isMobile
+        ? import('@/views/mobile/MobileSearch.vue')
+        : import('@/views/searchType.vue'),
   },
   {
     path: '/new-album',
@@ -119,7 +135,10 @@ const routes = [
   {
     path: '/library/liked-songs',
     name: 'likedSongs',
-    component: () => import('@/views/playlist.vue'),
+    component: () =>
+      mobileState.isMobile
+        ? import('@/views/mobile/MobilePlaylist.vue')
+        : import('@/views/playlist.vue'),
     meta: {
       requireLogin: true,
       keepAlive: true,
@@ -134,7 +153,10 @@ const routes = [
   {
     path: '/daily/songs',
     name: 'dailySongs',
-    component: () => import('@/views/dailyTracks.vue'),
+    component: () =>
+      mobileState.isMobile
+        ? import('@/views/mobile/MobileDailyTracks.vue')
+        : import('@/views/dailyTracks.vue'),
     meta: {
       requireAccountLogin: true,
       keepAlive: true,

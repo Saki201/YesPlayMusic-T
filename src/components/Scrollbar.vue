@@ -54,7 +54,7 @@ export default {
     },
     main() {
       return (
-        this.$parent?.getActiveScroller?.() || this.$parent?.$refs?.main || null
+        this.$root?.getActiveScroller?.() || this.$root?.$refs?.main || null
       );
     },
   },
@@ -62,12 +62,12 @@ export default {
   created() {
     this.removeRouterGuard = this.$router.beforeEach((to, from, next) => {
       if (
-        !this.$parent?.isMobile &&
+        !this.$root?.isMobile &&
         from?.fullPath &&
         from.meta?.savePosition &&
         !PRIMARY_TAB_ROUTES.has(from.name)
       ) {
-        const scroller = this.$parent?.$refs?.scrollerSecondary;
+        const scroller = this.$root?.$refs?.scrollerSecondary;
         if (scroller) {
           this.savePosition(from.fullPath, scroller.scrollTop);
         }
@@ -79,6 +79,12 @@ export default {
 
   beforeUnmount() {
     this.removeRouterGuard?.();
+    if (this.isOnDrag) {
+      this.handleDragEnd();
+    } else {
+      document.removeEventListener('mousemove', this.handleDragMove);
+      document.removeEventListener('mouseup', this.handleDragEnd);
+    }
     if (this.scrollRaf) {
       cancelAnimationFrame(this.scrollRaf);
       this.scrollRaf = 0;
@@ -148,7 +154,7 @@ export default {
     handleDragStart(e) {
       this.onDragClientY = e.clientY;
       this.isOnDrag = true;
-      this.$parent.userSelectNone = true;
+      if (this.$root) this.$root.userSelectNone = true;
       document.addEventListener('mousemove', this.handleDragMove);
       document.addEventListener('mouseup', this.handleDragEnd);
     },
@@ -171,7 +177,7 @@ export default {
     },
     handleDragEnd() {
       this.isOnDrag = false;
-      this.$parent.userSelectNone = false;
+      if (this.$root) this.$root.userSelectNone = false;
       document.removeEventListener('mousemove', this.handleDragMove);
       document.removeEventListener('mouseup', this.handleDragEnd);
     },

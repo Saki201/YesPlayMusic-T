@@ -119,19 +119,6 @@
 
 <script>
 import { defineAsyncComponent } from 'vue';
-import ModalAddTrackToPlaylist from './components/ModalAddTrackToPlaylist.vue';
-import ModalNewPlaylist from './components/ModalNewPlaylist.vue';
-import Scrollbar from './components/Scrollbar.vue';
-import Navbar from './components/Navbar.vue';
-import MobileTabBar from './components/MobileTabBar.vue';
-import MobileTopBar from './components/mobile/MobileTopBar.vue';
-import MobileSearchOverlay from './components/mobile/MobileSearchOverlay.vue';
-import MobilePlayerBar from './components/mobile/MobilePlayerBar.vue';
-import MobileLyrics from './components/mobile/MobileLyrics.vue';
-import Player from './components/Player.vue';
-import PlayQueueDrawer from './components/PlayQueueDrawer.vue';
-import DownloadDrawer from './components/DownloadDrawer.vue';
-import ModalBatchDownload from './components/ModalBatchDownload.vue';
 import Toast from './components/Toast.vue';
 import { initLxAndDownloadBridge } from '@/utils/downloadClient';
 import { ipcRenderer } from '@/utils/ipcRenderer';
@@ -139,14 +126,61 @@ import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import { setBackdropMaskHost } from '@/utils/backdropMask';
 import { getBlurredImage } from '@/utils/blurImage';
 import { mobileState, setMobileHeader } from '@/utils/mobile';
-import Lyrics from './views/lyrics.vue';
-import HomeView from './views/home.vue';
-import ExploreView from './views/explore.vue';
-import LibraryView from './views/library.vue';
-import MobileHome from './views/mobile/MobileHome.vue';
-import MobileExplore from './views/mobile/MobileExplore.vue';
-import MobileLibrary from './views/mobile/MobileLibrary.vue';
 import { mapState } from 'vuex';
+
+// 桌面端外壳与主视图按需分包：移动端完全跳过桌面资源加载与解析
+const Scrollbar = defineAsyncComponent(
+  () => import('./components/Scrollbar.vue')
+);
+const Navbar = defineAsyncComponent(() => import('./components/Navbar.vue'));
+const Player = defineAsyncComponent(() => import('./components/Player.vue'));
+const Lyrics = defineAsyncComponent(() => import('./views/lyrics.vue'));
+const HomeView = defineAsyncComponent(() => import('./views/home.vue'));
+const ExploreView = defineAsyncComponent(() => import('./views/explore.vue'));
+const LibraryView = defineAsyncComponent(() => import('./views/library.vue'));
+
+// 移动端外壳与主视图按需分包：桌面端零加载移动端代码与样式
+const MobileTabBar = defineAsyncComponent(
+  () => import('./components/MobileTabBar.vue')
+);
+const MobileTopBar = defineAsyncComponent(
+  () => import('./components/mobile/MobileTopBar.vue')
+);
+const MobileSearchOverlay = defineAsyncComponent(
+  () => import('./components/mobile/MobileSearchOverlay.vue')
+);
+const MobilePlayerBar = defineAsyncComponent(
+  () => import('./components/mobile/MobilePlayerBar.vue')
+);
+const MobileLyrics = defineAsyncComponent(
+  () => import('./components/mobile/MobileLyrics.vue')
+);
+const MobileHome = defineAsyncComponent(
+  () => import('./views/mobile/MobileHome.vue')
+);
+const MobileExplore = defineAsyncComponent(
+  () => import('./views/mobile/MobileExplore.vue')
+);
+const MobileLibrary = defineAsyncComponent(
+  () => import('./views/mobile/MobileLibrary.vue')
+);
+
+// 非首屏浮层抽屉与弹窗按需异步挂载，减小主入口初始体积
+const PlayQueueDrawer = defineAsyncComponent(
+  () => import('./components/PlayQueueDrawer.vue')
+);
+const DownloadDrawer = defineAsyncComponent(
+  () => import('./components/DownloadDrawer.vue')
+);
+const ModalBatchDownload = defineAsyncComponent(
+  () => import('./components/ModalBatchDownload.vue')
+);
+const ModalAddTrackToPlaylist = defineAsyncComponent(
+  () => import('./components/ModalAddTrackToPlaylist.vue')
+);
+const ModalNewPlaylist = defineAsyncComponent(
+  () => import('./components/ModalNewPlaylist.vue')
+);
 
 const MobileArtist = defineAsyncComponent(
   () => import('./views/mobile/MobileArtist.vue')
@@ -211,11 +245,10 @@ export default {
         'DailyTracks',
         'Artist',
         'ArtistMV',
-        'Next',
         'Search',
         'Login',
       ],
-      mobileKeepAliveComponents: ['Next', 'Login'],
+      mobileKeepAliveComponents: ['Login'],
       lyricsMounted: false,
       lyricsPrewarmTimer: null,
       hiddenTrimTimer: null,
@@ -451,6 +484,7 @@ export default {
     resolveSecondaryComponent(Component, route) {
       if (this.isPrimaryRoute) return null;
       if (!this.isMobile) return Component;
+      if (Component?.name?.startsWith('Mobile')) return Component;
       const name = route?.name;
       if (name === 'artist') return MobileArtist;
       if (name === 'album') return MobileAlbum;

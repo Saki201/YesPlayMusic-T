@@ -36,12 +36,7 @@
             "
             @click="handleCoverClick"
           >
-            <img
-              v-if="coverSrc"
-              :key="coverSrc"
-              :src="coverSrc"
-              loading="eager"
-            />
+            <img v-if="coverSrc" :src="coverSrc" loading="eager" />
             <div v-else class="cover-fallback">♪</div>
             <div v-if="player.loading" class="cover-loading-overlay">
               <span class="cover-spinner"></span>
@@ -50,11 +45,7 @@
               <svg-icon icon-class="arrow-up" />
             </div>
           </div>
-          <div
-            class="track-info"
-            :title="audioSource"
-            @click="handleTrackInfoClick"
-          >
+          <div class="track-info" :title="audioSource">
             <div class="title-row">
               <div
                 :class="['name', { 'has-list': hasList() }]"
@@ -334,7 +325,7 @@ import {
   getTrackAvailableQualities,
   isAutoQualitySetting,
 } from '@/utils/audioFormat';
-import { mobileState, isAndroidEnv } from '@/utils/mobile';
+import { isAndroidEnv } from '@/utils/mobile';
 
 export default {
   name: 'Player',
@@ -349,7 +340,6 @@ export default {
       suppressNextLyricsClick: false,
       suppressLyricsClickTimer: null,
       desktopLyricOn: false,
-      desktopLyricPoll: null,
       sleepAction: 'pause',
     };
   },
@@ -493,9 +483,6 @@ export default {
         !isAndroidEnv()
       );
     },
-    isMobile() {
-      return mobileState.isMobile;
-    },
   },
   mounted() {
     this.setupMediaControls();
@@ -585,7 +572,6 @@ export default {
     handleMouseDown(event) {
       this.mouseDownTarget = event.target;
       if (
-        !this.isMobile &&
         event.button === 0 &&
         !event.target?.closest?.('.container, .progress-bar, button, a, input')
       ) {
@@ -611,27 +597,13 @@ export default {
       this.$store.commit('toggleQueueDrawer');
     },
     handleCoverClick() {
-      if (this.isMobile) {
-        this.toggleLyrics();
-        return;
-      }
       if (!this.player.currentTrack?.al?.id) {
         this.toggleLyrics();
         return;
       }
       this.goToAlbum();
     },
-    handleTrackInfoClick() {
-      if (this.isMobile) {
-        this.toggleLyrics();
-      }
-    },
-    handleTitleClick(e) {
-      if (this.isMobile) {
-        e?.stopPropagation?.();
-        this.toggleLyrics();
-        return;
-      }
+    handleTitleClick() {
       if (this.hasList()) this.goToList();
     },
     openQualityMenu(e) {
@@ -809,12 +781,6 @@ export default {
   background-color: var(--color-navbar-bg);
   border-top: 1px solid rgba(128, 128, 128, 0.08);
   z-index: 100;
-}
-
-@supports (-moz-appearance: none) {
-  .player {
-    background-color: var(--color-body-bg);
-  }
 }
 
 .progress-bar {
@@ -1174,135 +1140,6 @@ export default {
   }
   50% {
     opacity: 1;
-  }
-}
-
-html[data-mobile='true'] {
-  .player {
-    bottom: calc(
-      var(--mobile-tabbar-height, 58px) + var(--safe-bottom, 0px) + 6px
-    );
-    left: 10px;
-    right: 10px;
-    height: var(--mobile-player-height, 58px);
-    border-radius: 14px;
-    border: 1px solid rgba(128, 128, 128, 0.16);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-    backdrop-filter: saturate(180%) blur(24px);
-    overflow: hidden;
-  }
-
-  .progress-bar {
-    top: auto;
-    bottom: 0;
-    left: 10px;
-    right: 10px;
-    width: auto;
-    pointer-events: none;
-    opacity: 0.85;
-    :deep(.vue-slider-dot) {
-      display: none !important;
-    }
-  }
-
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 6px 0 10px;
-    gap: 2px;
-  }
-
-  .playing {
-    flex: 1;
-    min-width: 0;
-    .blank {
-      display: none;
-    }
-    .container {
-      width: 100%;
-      .cover-wrap {
-        height: 42px;
-        width: 42px;
-        border-radius: 8px;
-        img,
-        .cover-fallback {
-          height: 42px;
-          width: 42px;
-        }
-        .cover-hover-hint {
-          display: none;
-        }
-      }
-      .track-info {
-        margin-left: 10px;
-        flex: 1;
-        min-width: 0;
-        .name {
-          font-size: 14px;
-        }
-        .artist {
-          font-size: 12px;
-        }
-        .time-display,
-        .quality-pill {
-          display: none;
-        }
-      }
-      .like-button {
-        display: none;
-      }
-    }
-  }
-
-  .middle-control-buttons {
-    flex-shrink: 0;
-    .blank {
-      display: none;
-    }
-    .container {
-      padding: 0;
-      .prev-btn,
-      .fm-trash-btn {
-        display: none !important;
-      }
-      .button-icon {
-        margin: 0 2px;
-      }
-      .play {
-        width: 38px;
-        height: 38px;
-        .svg-icon {
-          width: 20px;
-          height: 20px;
-        }
-      }
-      .next-btn .svg-icon {
-        width: 18px;
-        height: 18px;
-      }
-    }
-  }
-
-  .right-control-buttons {
-    flex-shrink: 0;
-    .blank {
-      display: none;
-    }
-    .container {
-      .sleep-pill,
-      .repeat-btn,
-      .shuffle-btn,
-      .reversed-btn,
-      .volume-control,
-      .desktop-lyric-btn,
-      .lyrics-button {
-        display: none !important;
-      }
-      .queue-btn {
-        margin: 0 2px;
-      }
-    }
   }
 }
 </style>

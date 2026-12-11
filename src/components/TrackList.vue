@@ -685,13 +685,13 @@ export default {
       } else if (this.dbclickTrackFunc === 'playPlaylistByID') {
         this.player.playPlaylistByID(this.id, trackID);
       } else if (this.dbclickTrackFunc === 'playAList') {
-        let trackIDs = this.tracks.map(t => t.id || t.songId);
+        let trackIDs = this.validTracks.map(t => t.id || t.songId);
         this.player.replacePlaylist(trackIDs, this.id, 'artist', trackID);
       } else if (this.dbclickTrackFunc === 'dailyTracks') {
-        let trackIDs = this.tracks.map(t => t.id);
+        let trackIDs = this.validTracks.map(t => t.id);
         this.player.replacePlaylist(trackIDs, '/daily/songs', 'url', trackID);
       } else if (this.dbclickTrackFunc === 'playCloudDisk') {
-        let trackIDs = this.tracks.map(t => t.id || t.songId);
+        let trackIDs = this.validTracks.map(t => t.id || t.songId);
         this.player.replacePlaylist(trackIDs, this.id, 'cloudDisk', trackID);
       } else if (this.dbclickTrackFunc === 'playLocalMusic') {
         let trackIDs = this.validTracks.map(t => t.id);
@@ -704,7 +704,7 @@ export default {
       } else if (this.type === 'album') {
         this.player.playAlbumByID(this.id, trackID);
       } else if (this.type === 'tracklist') {
-        let trackIDs = this.tracks.map(t => t.id);
+        let trackIDs = this.validTracks.map(t => t.id);
         this.player.replacePlaylist(trackIDs, this.id, 'artist', trackID);
       }
     },

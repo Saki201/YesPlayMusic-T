@@ -93,6 +93,10 @@ export default {
     },
   },
   beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
     this.exitSelectionMode();
   },
   activated() {
@@ -101,11 +105,16 @@ export default {
     });
   },
   deactivated() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
     this.exitSelectionMode();
   },
   created() {
     if (this.dailyTracks.length === 0) {
-      setTimeout(() => {
+      this._progressTimer = setTimeout(() => {
+        this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
       this.loadDailyTracks();
@@ -119,6 +128,10 @@ export default {
     loadDailyTracks() {
       dailyRecommendTracks().then(result => {
         this.updateDailyTracks(result.data.dailySongs);
+        if (this._progressTimer) {
+          clearTimeout(this._progressTimer);
+          this._progressTimer = null;
+        }
         NProgress.done();
         this.show = true;
       });

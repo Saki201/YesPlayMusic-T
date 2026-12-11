@@ -119,6 +119,12 @@ export default {
   activated() {
     this.onActivate();
   },
+  beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
   methods: {
     ...mapMutations(['togglePlaylistCategory']),
     onActivate() {
@@ -140,7 +146,9 @@ export default {
       this.loadData();
     },
     loadData() {
-      setTimeout(() => {
+      if (this._progressTimer) clearTimeout(this._progressTimer);
+      this._progressTimer = setTimeout(() => {
+        this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
       const queryCategory = this.$route.query.category;
@@ -161,6 +169,10 @@ export default {
       this.playlists.push(...playlists);
       this.loadingMore = false;
       this.showLoadMoreButton = true;
+      if (this._progressTimer) {
+        clearTimeout(this._progressTimer);
+        this._progressTimer = null;
+      }
       NProgress.done();
       this.show = true;
     },

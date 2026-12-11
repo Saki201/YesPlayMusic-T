@@ -250,6 +250,11 @@ import {
   requestAndroidAudioPermission,
   triggerHaptic,
 } from '@/utils/mobile';
+import {
+  loadLocalMusicState,
+  pickLocalMusicDir,
+  scanLocalMusicDirs,
+} from '@/utils/localMusicClient';
 import TrackList from '@/components/TrackList.vue';
 import locale from '@/locale';
 
@@ -346,13 +351,6 @@ export default {
   methods: {
     ...mapMutations(['updateModal']),
     ...mapActions(['showToast']),
-    getIpc() {
-      try {
-        return window.require && window.require('electron')?.ipcRenderer;
-      } catch {
-        return null;
-      }
-    },
     onActivate() {
       if (Date.now() - this.lastLoadedAt < 60000) return;
       this.lastLoadedAt = Date.now();
@@ -417,22 +415,10 @@ export default {
       this.showToast('已发起 Android 音频权限申请');
     },
     async loadLocalMusic() {
-      const ipc = this.getIpc();
-      if (!ipc?.invoke) return;
-      try {
-        const res = await ipc.invoke('get_local_music');
-        this.$store.commit('updateLocalMusic', {
-          dirs: res?.dirs || [],
-          tracks: res?.tracks || [],
-        });
-      } catch {
-        /* ignore */
-      }
+      await loadLocalMusicState(this.$store);
     },
     async addLocalDir() {
-      const ipc = this.getIpc();
-      if (!ipc?.invoke) return;
-      const dir = await ipc.invoke('pick_local_music_dir').catch(() => null);
+      const dir = await pickLocalMusicDir();
       if (!dir) return;
       const dirs = Array.from(new Set([...(this.localMusic.dirs || []), dir]));
       await this.scanDirs(dirs);
@@ -441,19 +427,12 @@ export default {
       await this.scanDirs(this.localMusic.dirs || []);
     },
     async scanDirs(dirs) {
-      const ipc = this.getIpc();
-      if (!ipc?.invoke) return;
-      this.$store.commit('updateLocalMusic', { loading: true });
       try {
-        const res = await ipc.invoke('scan_local_music', dirs);
-        this.$store.commit('updateLocalMusic', {
-          dirs: res?.dirs || [],
-          tracks: res?.tracks || [],
-          loading: false,
-        });
-        this.showToast(`已扫描 ${(res?.tracks || []).length} 首本地音乐`);
+        const res = await scanLocalMusicDirs(this.$store, dirs);
+        if (res) {
+          this.showToast(`已扫描 ${res.tracks.length} 首本地音乐`);
+        }
       } catch (e) {
-        this.$store.commit('updateLocalMusic', { loading: false });
         this.showToast(`扫描失败：${e}`);
       }
     },

@@ -61,9 +61,23 @@ export default {
       });
     }
   },
+  deactivated() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
+  beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
   methods: {
     loadData() {
-      setTimeout(() => {
+      if (this._progressTimer) clearTimeout(this._progressTimer);
+      this._progressTimer = setTimeout(() => {
+        this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
       getArtist(this.id).then(data => {
@@ -76,6 +90,10 @@ export default {
         data => {
           this.mvs.push(...data.mvs);
           this.hasMore = data.hasMore;
+          if (this._progressTimer) {
+            clearTimeout(this._progressTimer);
+            this._progressTimer = null;
+          }
           NProgress.done();
           this.show = true;
         }

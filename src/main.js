@@ -10,7 +10,6 @@ import filters from '@/utils/filters';
 import { dailyTask } from '@/utils/common';
 import { initMobileBridge } from '@/utils/mobile';
 import '@/assets/css/global.scss';
-import '@/assets/css/mobile.scss';
 import NProgress from 'nprogress';
 import '@/assets/css/nprogress.css';
 
@@ -33,7 +32,7 @@ console.log(
 NProgress.configure({ showSpinner: false, trickleSpeed: 100 });
 dailyTask();
 
-// 供任务栏等主进程 eval 打开歌词页（Player 会覆盖 window.yesplaymusic）
+// 暴露 store 供桌面端桥接与快捷键层读取
 window.__YPM_STORE__ = store;
 
 const app = createApp(App);

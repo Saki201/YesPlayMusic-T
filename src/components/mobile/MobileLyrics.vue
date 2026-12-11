@@ -119,7 +119,6 @@
         >
           <img
             v-if="imageUrl"
-            :key="imageUrl"
             decoding="async"
             :src="imageUrl"
             alt=""
@@ -468,6 +467,13 @@
           v-for="(line, idx) in lyricToShow"
           :id="`m-lyric-${idx}`"
           :key="idx"
+          v-memo="[
+            highlightLyricIndex === idx,
+            line.contents[0],
+            line.contents[1],
+            line.words && line.words.length,
+            settings.showLyricsTranslation,
+          ]"
           class="lyric-line"
           :class="{ active: highlightLyricIndex === idx }"
           @click.stop="onLyricLineTap(line.time)"
@@ -1078,7 +1084,7 @@ export default {
       return map[String(this.settings.musicQuality ?? 'auto')] ?? '自动';
     },
     isHiResQuality() {
-      return ['FLAC', 'Hi-Res'].includes(this.qualityLabel);
+      return /FLAC|Hi-Res/i.test(this.qualityLabel);
     },
     sleepShortLabel() {
       if (this.sleepTimer.mode === 'afterTrack') return '本首';

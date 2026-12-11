@@ -147,6 +147,18 @@ export default {
       this.$root?.$refs?.scrollbar?.restorePosition();
     });
   },
+  deactivated() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
+  beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
   methods: {
     ...mapActions(['showToast']),
     search(type = 'all') {
@@ -173,7 +185,9 @@ export default {
     },
     getData() {
       this.loadedKeywords = this.keywords;
-      setTimeout(() => {
+      if (this._progressTimer) clearTimeout(this._progressTimer);
+      this._progressTimer = setTimeout(() => {
+        this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
       this.show = false;
@@ -208,6 +222,10 @@ export default {
                 break;
             }
           });
+          if (this._progressTimer) {
+            clearTimeout(this._progressTimer);
+            this._progressTimer = null;
+          }
           NProgress.done();
           this.show = true;
         });

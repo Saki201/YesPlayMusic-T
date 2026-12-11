@@ -43,7 +43,7 @@
       </div>
 
       <!-- 1. 常规与外观 -->
-      <section v-show="activeSection === 'general'" class="settings-section">
+      <section v-if="activeSection === 'general'" class="settings-section">
         <h3>常规与外观</h3>
         <div class="item">
           <div class="left">
@@ -265,7 +265,7 @@
           </div>
         </div>
 
-        <div v-if="isDesktopElectron && !isMac" class="item">
+        <div v-if="isDesktopElectron" class="item">
           <div class="left">
             <div class="title">{{ $t('settings.closeAppOption.text') }}</div>
           </div>
@@ -432,7 +432,7 @@
       </section>
 
       <!-- 2. 播放与音效 -->
-      <section v-show="activeSection === 'playback'" class="settings-section">
+      <section v-if="activeSection === 'playback'" class="settings-section">
         <h3>播放与音质</h3>
         <div class="item">
           <div class="left">
@@ -674,7 +674,7 @@
       </section>
 
       <!-- 3. 歌词与桌面歌词 -->
-      <section v-show="activeSection === 'lyrics'" class="settings-section">
+      <section v-if="activeSection === 'lyrics'" class="settings-section">
         <h3>主歌词页</h3>
         <div class="item">
           <div class="left">
@@ -931,7 +931,7 @@
       </section>
 
       <!-- 4. 解灰与网络 -->
-      <section v-show="activeSection === 'network'" class="settings-section">
+      <section v-if="activeSection === 'network'" class="settings-section">
         <div v-if="isTauri" class="lx-source-section">
           <div class="section-title-row">
             <h3>LX 自定义音源</h3>
@@ -1332,10 +1332,7 @@
       </section>
 
       <!-- 5. 快捷键与第三方集成 -->
-      <section
-        v-show="activeSection === 'integrations'"
-        class="settings-section"
-      >
+      <section v-if="activeSection === 'integrations'" class="settings-section">
         <div v-if="isDesktopElectron">
           <h3>快捷键</h3>
           <div class="item">
@@ -1462,7 +1459,7 @@
       </section>
 
       <!-- 6. 缓存、本地音乐与关于 -->
-      <section v-show="activeSection === 'storage'" class="settings-section">
+      <section v-if="activeSection === 'storage'" class="settings-section">
         <div v-if="isElectron">
           <h3>音源缓存</h3>
           <div class="item">
@@ -1799,6 +1796,11 @@ import {
   pickDownloadDir,
   downloadOpenFolder,
 } from '@/utils/downloadClient';
+import {
+  loadLocalMusicState,
+  pickLocalMusicDir,
+  scanLocalMusicDirs,
+} from '@/utils/localMusicClient';
 import pkg from '../../package.json';
 
 const electron =
@@ -1988,12 +1990,6 @@ export default {
     },
     isDesktopTauri() {
       return this.isTauri && !this.isAndroid;
-    },
-    isMac() {
-      return /macintosh|mac os x/i.test(navigator.userAgent);
-    },
-    isLinux() {
-      return process.platform === 'linux';
     },
     version() {
       return pkg.version;
@@ -2599,14 +2595,16 @@ export default {
       return this.lastfm.key !== undefined;
     },
   },
+  watch: {
+    'lastfm.key'(key) {
+      if (key) this.stopLastfmSync();
+    },
+  },
   created() {
     this.initSettingsView();
   },
-  activated() {
-    this.initSettingsView();
-  },
   beforeUnmount() {
-    clearInterval(this.lastfmChecker);
+    this.stopLastfmSync();
   },
   methods: {
     ...mapActions(['showToast']),
@@ -2865,21 +2863,10 @@ export default {
       this.showToast('已取消睡眠定时');
     },
     async loadLocalMusicInfo() {
-      if (!ipcRenderer?.invoke) return;
-      try {
-        const res = await ipcRenderer.invoke('get_local_music');
-        this.$store.commit('updateLocalMusic', {
-          dirs: res?.dirs || [],
-          tracks: res?.tracks || [],
-        });
-      } catch (_) {
-        /* ignore */
-      }
+      await loadLocalMusicState(this.$store);
     },
     async addLocalMusicDir() {
-      const dir = await ipcRenderer
-        ?.invoke('pick_local_music_dir')
-        .catch(() => null);
+      const dir = await pickLocalMusicDir();
       if (!dir) return;
       const dirs = Array.from(new Set([...(this.localMusic.dirs || []), dir]));
       await this.scanLocalDirs(dirs);
@@ -2892,17 +2879,12 @@ export default {
       await this.scanLocalDirs(this.localMusic.dirs || []);
     },
     async scanLocalDirs(dirs) {
-      this.$store.commit('updateLocalMusic', { loading: true });
       try {
-        const res = await ipcRenderer.invoke('scan_local_music', dirs);
-        this.$store.commit('updateLocalMusic', {
-          dirs: res?.dirs || [],
-          tracks: res?.tracks || [],
-          loading: false,
-        });
-        this.showToast(`扫描完成，共 ${(res?.tracks || []).length} 首本地曲目`);
+        const res = await scanLocalMusicDirs(this.$store, dirs);
+        if (res) {
+          this.showToast(`扫描完成，共 ${res.tracks.length} 首本地曲目`);
+        }
       } catch (e) {
-        this.$store.commit('updateLocalMusic', { loading: false });
         this.showToast(`扫描失败：${e}`);
       }
     },
@@ -2940,22 +2922,37 @@ export default {
         this.countDBSize();
       });
     },
-    lastfmConnect() {
-      clearInterval(this.lastfmChecker);
-      lastfmAuth();
-      const expiresAt = Date.now() + 5 * 60 * 1000;
-      this.lastfmChecker = setInterval(() => {
-        const session = localStorage.getItem('lastfm');
-        if (session || Date.now() >= expiresAt) {
-          clearInterval(this.lastfmChecker);
-          this.lastfmChecker = null;
-          if (session) this.$store.commit('updateLastfm', JSON.parse(session));
+    syncLastfmFromStorage(e) {
+      if (e?.type === 'storage' && e.key !== null && e.key !== 'lastfm') {
+        return;
+      }
+      try {
+        const raw = localStorage.getItem('lastfm');
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed?.key) {
+          this.$store.commit('updateLastfm', parsed);
+          this.stopLastfmSync();
         }
-      }, 1000);
+      } catch {
+        /* ignore */
+      }
+    },
+    stopLastfmSync() {
+      if (!this._lastfmListening) return;
+      this._lastfmListening = false;
+      window.removeEventListener('storage', this.syncLastfmFromStorage);
+      window.removeEventListener('focus', this.syncLastfmFromStorage);
+    },
+    lastfmConnect() {
+      this.stopLastfmSync();
+      lastfmAuth();
+      this._lastfmListening = true;
+      window.addEventListener('storage', this.syncLastfmFromStorage);
+      window.addEventListener('focus', this.syncLastfmFromStorage);
     },
     lastfmDisconnect() {
-      clearInterval(this.lastfmChecker);
-      this.lastfmChecker = null;
+      this.stopLastfmSync();
       localStorage.removeItem('lastfm');
       this.$store.commit('updateLastfm', {});
     },

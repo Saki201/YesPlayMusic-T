@@ -182,3 +182,57 @@ export function refreshBackdropMask(immediate = false) {
     scheduleRefresh();
   }
 }
+
+export function createBackdropMaskTracker(
+  id,
+  defaultDurationMs = 260,
+  radius = 0
+) {
+  let maskTrackRaf = 0;
+
+  const stop = () => {
+    if (maskTrackRaf) {
+      cancelAnimationFrame(maskTrackRaf);
+      maskTrackRaf = 0;
+    }
+  };
+
+  const start = (durationMs = defaultDurationMs) => {
+    stop();
+    const endAt = performance.now() + durationMs;
+    const tick = now => {
+      refreshBackdropMask(true);
+      if (now < endAt) {
+        maskTrackRaf = requestAnimationFrame(tick);
+      } else {
+        maskTrackRaf = 0;
+      }
+    };
+    maskTrackRaf = requestAnimationFrame(tick);
+  };
+
+  return {
+    start,
+    stop,
+    enter(el) {
+      if (!el) return;
+      observeBackdropCutout(id, el, radius);
+      start(defaultDurationMs);
+    },
+    afterEnter() {
+      stop();
+      refreshBackdropMask(true);
+    },
+    leave() {
+      start(defaultDurationMs);
+    },
+    afterLeave() {
+      stop();
+      unobserveBackdropCutout(id);
+    },
+    dispose() {
+      stop();
+      unobserveBackdropCutout(id);
+    },
+  };
+}

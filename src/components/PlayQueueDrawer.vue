@@ -211,11 +211,7 @@ import { formatTrackTime } from '@/utils/common';
 import { mobileState } from '@/utils/mobile';
 import { createDragAutoScroll } from '@/utils/dragAutoScroll';
 import { getVirtualRows, virtualRowPadding } from '@/utils/virtualRows';
-import {
-  observeBackdropCutout,
-  refreshBackdropMask,
-  unobserveBackdropCutout,
-} from '@/utils/backdropMask';
+import { createBackdropMaskTracker } from '@/utils/backdropMask';
 
 const PAGE_SIZE = 100;
 
@@ -239,7 +235,6 @@ export default {
       dragPending: null,
       suppressClickUntil: 0,
       lastPointerY: 0,
-      maskTrackRaf: 0,
     };
   },
   computed: {
@@ -331,6 +326,7 @@ export default {
   },
   created() {
     this.dragScroll = createDragAutoScroll(48, 840, true);
+    this._maskTracker = createBackdropMaskTracker('play-queue-drawer', 280, 0);
   },
   mounted() {
     window.addEventListener('keydown', this.onKeydown);
@@ -341,45 +337,22 @@ export default {
     window.removeEventListener('resize', this.onQueueResize);
     this.clearQueueWindow();
     this.cleanupPointerDrag();
-    this.stopMaskTracking();
-    unobserveBackdropCutout('play-queue-drawer');
+    this._maskTracker?.dispose();
   },
   methods: {
-    startMaskTracking(durationMs = 280) {
-      this.stopMaskTracking();
-      const endAt = performance.now() + durationMs;
-      const tick = now => {
-        refreshBackdropMask(true);
-        if (now < endAt) {
-          this.maskTrackRaf = requestAnimationFrame(tick);
-        } else {
-          this.maskTrackRaf = 0;
-        }
-      };
-      this.maskTrackRaf = requestAnimationFrame(tick);
-    },
-    stopMaskTracking() {
-      if (this.maskTrackRaf) {
-        cancelAnimationFrame(this.maskTrackRaf);
-        this.maskTrackRaf = 0;
-      }
-    },
     onDrawerEnter() {
       if (this.$refs.drawer) {
-        observeBackdropCutout('play-queue-drawer', this.$refs.drawer, 0);
-        this.startMaskTracking(280);
+        this._maskTracker?.enter(this.$refs.drawer);
       }
     },
     onDrawerAfterEnter() {
-      this.stopMaskTracking();
-      refreshBackdropMask(true);
+      this._maskTracker?.afterEnter();
     },
     onDrawerLeave() {
-      this.startMaskTracking(280);
+      this._maskTracker?.leave();
     },
     onDrawerAfterLeave() {
-      this.stopMaskTracking();
-      unobserveBackdropCutout('play-queue-drawer');
+      this._maskTracker?.afterLeave();
     },
     close() {
       this.$store.commit('setShowQueueDrawer', false);

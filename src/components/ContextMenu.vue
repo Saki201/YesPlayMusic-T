@@ -49,6 +49,9 @@ export default {
     },
   },
   beforeUnmount() {
+    if (this.showMenu) {
+      this.$store.commit('enableScrolling', true);
+    }
     unobserveBackdropCutout(this.cutoutId);
   },
   methods: {
@@ -141,12 +144,6 @@ export default {
 [data-theme='dark'] {
   .menu :deep(.item:hover) {
     color: var(--color-text);
-  }
-}
-
-@supports (-moz-appearance: none) {
-  .menu {
-    background-color: var(--color-body-bg) !important;
   }
 }
 

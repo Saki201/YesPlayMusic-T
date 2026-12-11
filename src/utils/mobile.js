@@ -33,8 +33,21 @@ export function setMobileHeader(patch = {}) {
 }
 
 let bridgeInitialized = false;
+let mobileStylesLoaded = false;
 let duckRestoreVolume = null;
 let lastAndroidSync;
+
+function ensureMobileStyles() {
+  if (mobileStylesLoaded) return;
+  mobileStylesLoaded = true;
+  import('@/assets/css/mobile.scss').catch(() => {
+    mobileStylesLoaded = false;
+  });
+}
+
+if (process.env.IS_ANDROID === true) {
+  ensureMobileStyles();
+}
 
 // 从全屏播放页进入艺人/专辑等详情子页时的返回锚点：
 // 逐层返回出子页链后自动回到播放页；手动切底栏 Tab 或再次展开播放页时自动清空
@@ -172,6 +185,9 @@ function updateViewportMode() {
   const isMobile = android || (!isDesktopTauri && narrow);
   if (mobileState.isAndroid !== android) mobileState.isAndroid = android;
   if (mobileState.isMobile !== isMobile) mobileState.isMobile = isMobile;
+  if (isMobile) {
+    ensureMobileStyles();
+  }
   const root = document.documentElement;
   if (root) {
     const nextMobile = isMobile ? 'true' : 'false';

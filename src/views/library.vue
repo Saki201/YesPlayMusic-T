@@ -279,6 +279,11 @@ import { randomNum, dailyTask } from '@/utils/common';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { uploadSong } from '@/api/user';
 import { getLyric } from '@/api/track';
+import {
+  loadLocalMusicState,
+  pickLocalMusicDir,
+  scanLocalMusicDirs,
+} from '@/utils/localMusicClient';
 import NProgress from 'nprogress';
 import locale from '@/locale';
 
@@ -376,7 +381,8 @@ export default {
   },
   created() {
     this.initDefaultTab();
-    setTimeout(() => {
+    this._progressTimer = setTimeout(() => {
+      this._progressTimer = null;
       if (!this.show) NProgress.start();
     }, 1000);
     this.lastLoadedAt = Date.now();
@@ -387,6 +393,12 @@ export default {
       this.$nextTick(() => {
         this.$root?.$refs?.scrollbar?.restorePosition();
       });
+    }
+  },
+  beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
     }
   },
   activated() {
@@ -497,24 +509,10 @@ export default {
     },
     async loadLocalMusic() {
       if (!this.isTauri) return;
-      const ipc = window.require && window.require('electron')?.ipcRenderer;
-      if (!ipc?.invoke) return;
-      this.$store.commit('updateLocalMusic', { loading: true });
-      try {
-        const res = await ipc.invoke('get_local_music');
-        this.$store.commit('updateLocalMusic', {
-          dirs: res?.dirs || [],
-          tracks: res?.tracks || [],
-          loading: false,
-        });
-      } catch (e) {
-        this.$store.commit('updateLocalMusic', { loading: false });
-      }
+      await loadLocalMusicState(this.$store, { setLoading: true });
     },
     async addLocalMusicDir() {
-      const ipc = window.require && window.require('electron')?.ipcRenderer;
-      if (!ipc?.invoke) return;
-      const dir = await ipc.invoke('pick_local_music_dir').catch(() => null);
+      const dir = await pickLocalMusicDir();
       if (!dir) return;
       const dirs = Array.from(new Set([...(this.localMusic.dirs || []), dir]));
       await this.scanDirs(dirs);
@@ -527,21 +525,12 @@ export default {
       await this.scanDirs(this.localMusic.dirs || []);
     },
     async scanDirs(dirs) {
-      const ipc = window.require && window.require('electron')?.ipcRenderer;
-      if (!ipc?.invoke) return;
-      this.$store.commit('updateLocalMusic', { loading: true });
       try {
-        const res = await ipc.invoke('scan_local_music', dirs);
-        this.$store.commit('updateLocalMusic', {
-          dirs: res?.dirs || [],
-          tracks: res?.tracks || [],
-          loading: false,
-        });
-        this.showToast(
-          `扫描完成，共发现 ${(res?.tracks || []).length} 首本地曲目`
-        );
+        const res = await scanLocalMusicDirs(this.$store, dirs);
+        if (res) {
+          this.showToast(`扫描完成，共发现 ${res.tracks.length} 首本地曲目`);
+        }
       } catch (e) {
-        this.$store.commit('updateLocalMusic', { loading: false });
         this.showToast(`扫描失败：${e}`);
       }
     },
@@ -587,17 +576,22 @@ export default {
     },
     changePlaylistFilter(type) {
       this.updateData({ key: 'libraryPlaylistFilter', value: type });
-      window.scrollTo({ top: 375, behavior: 'smooth' });
+      const scroller =
+        this.$root?.getActiveScroller?.() || this.$root?.$refs?.main;
+      scroller?.scrollTo({ top: 375, behavior: 'smooth' });
     },
     selectUploadFiles() {
       this.$refs.cloudDiskUploadInput.click();
     },
     uploadSongToCloudDisk(e) {
       const files = e.target.files;
+      if (!files?.[0]) return;
       uploadSong(files[0]).then(result => {
         if (result.code === 200) {
-          let newCloudDisk = this.liked.cloudDisk;
-          newCloudDisk.unshift(result.privateCloud);
+          const newCloudDisk = [
+            result.privateCloud,
+            ...(this.liked.cloudDisk || []),
+          ];
           this.$store.commit('updateLikedXXX', {
             name: 'cloudDisk',
             data: newCloudDisk,

@@ -12,7 +12,6 @@
     <div class="cover-wrap">
       <img
         v-if="coverSrc"
-        :key="coverSrc"
         decoding="async"
         :src="coverSrc"
         alt=""

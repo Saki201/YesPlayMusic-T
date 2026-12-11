@@ -119,6 +119,12 @@ export default {
   activated() {
     this.onActivate();
   },
+  beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
   methods: {
     onActivate() {
       this.$nextTick(() => {
@@ -136,11 +142,17 @@ export default {
       this.loadData();
     },
     loadData() {
-      setTimeout(() => {
+      if (this._progressTimer) clearTimeout(this._progressTimer);
+      this._progressTimer = setTimeout(() => {
+        this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
       getRecommendPlayList(10, false).then(items => {
         this.recommendPlaylist.items = items;
+        if (this._progressTimer) {
+          clearTimeout(this._progressTimer);
+          this._progressTimer = null;
+        }
         NProgress.done();
         this.show = true;
       });

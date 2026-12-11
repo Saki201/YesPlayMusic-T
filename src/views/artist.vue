@@ -271,10 +271,24 @@ export default {
       this.$root?.$refs?.scrollbar?.restorePosition();
     }
   },
+  deactivated() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
+  beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+  },
   methods: {
     ...mapActions(['showToast']),
     loadData(id, next = undefined) {
-      setTimeout(() => {
+      if (this._progressTimer) clearTimeout(this._progressTimer);
+      this._progressTimer = setTimeout(() => {
+        this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
       this.show = false;
@@ -283,6 +297,10 @@ export default {
         this.artist = data.artist;
         this.setPopularTracks(data.hotSongs);
         if (next !== undefined) next();
+        if (this._progressTimer) {
+          clearTimeout(this._progressTimer);
+          this._progressTimer = null;
+        }
         NProgress.done();
         this.show = true;
       });

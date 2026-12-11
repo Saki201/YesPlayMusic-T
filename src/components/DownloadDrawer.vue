@@ -285,11 +285,7 @@
 <script>
 import { mapState } from 'vuex';
 import { isAndroidEnv } from '@/utils/mobile';
-import {
-  observeBackdropCutout,
-  refreshBackdropMask,
-  unobserveBackdropCutout,
-} from '@/utils/backdropMask';
+import { createBackdropMaskTracker } from '@/utils/backdropMask';
 import {
   downloadPauseTask,
   downloadResumeTask,
@@ -318,7 +314,6 @@ export default {
   data() {
     return {
       activeTab: 'active',
-      maskTrackRaf: 0,
     };
   },
   computed: {
@@ -387,50 +382,30 @@ export default {
       }
     },
   },
+  created() {
+    this._maskTracker = createBackdropMaskTracker('download-drawer', 260, 0);
+  },
   beforeUnmount() {
-    this.stopMaskTracking();
-    unobserveBackdropCutout('download-drawer');
+    this._maskTracker?.dispose();
   },
   methods: {
     formatSpeed,
     formatBytes,
-    startMaskTracking(durationMs = 260) {
-      this.stopMaskTracking();
-      const endAt = performance.now() + durationMs;
-      const tick = now => {
-        refreshBackdropMask(true);
-        if (now < endAt) {
-          this.maskTrackRaf = requestAnimationFrame(tick);
-        } else {
-          this.maskTrackRaf = 0;
-        }
-      };
-      this.maskTrackRaf = requestAnimationFrame(tick);
-    },
-    stopMaskTracking() {
-      if (this.maskTrackRaf) {
-        cancelAnimationFrame(this.maskTrackRaf);
-        this.maskTrackRaf = 0;
-      }
-    },
     onDrawerEnter() {
       this.$nextTick(() => {
         if (this.$refs.drawer) {
-          observeBackdropCutout('download-drawer', this.$refs.drawer, 0);
-          this.startMaskTracking(260);
+          this._maskTracker?.enter(this.$refs.drawer);
         }
       });
     },
     onDrawerAfterEnter() {
-      this.stopMaskTracking();
-      refreshBackdropMask(true);
+      this._maskTracker?.afterEnter();
     },
     onDrawerLeave() {
-      this.startMaskTracking(260);
+      this._maskTracker?.leave();
     },
     onDrawerAfterLeave() {
-      this.stopMaskTracking();
-      unobserveBackdropCutout('download-drawer');
+      this._maskTracker?.afterLeave();
     },
     close() {
       this.$store.commit('setShowDownloadDrawer', false);

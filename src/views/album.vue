@@ -166,7 +166,9 @@
           ? $t('contextMenu.removeFromLibrary')
           : $t('contextMenu.saveToLibrary')
       }}</div>
-      <div class="item">{{ $t('contextMenu.addToPlaylist') }}</div>
+      <div class="item" @click="addAlbumToPlaylist">{{
+        $t('contextMenu.addToPlaylist')
+      }}</div>
       <div class="item" @click="copyUrl(album.id)">{{
         $t('contextMenu.copyUrl')
       }}</div>
@@ -297,6 +299,13 @@ export default {
     },
   },
   beforeUnmount() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
+    if (this.showFullDescription) {
+      this.$store.commit('enableScrolling', true);
+    }
     this.exitSelectionMode();
   },
   activated() {
@@ -311,6 +320,10 @@ export default {
     });
   },
   deactivated() {
+    if (this._progressTimer) {
+      clearTimeout(this._progressTimer);
+      this._progressTimer = null;
+    }
     this.exitSelectionMode();
   },
   created() {
@@ -357,13 +370,19 @@ export default {
       }
     },
     loadData(id) {
-      setTimeout(() => {
+      if (this._progressTimer) clearTimeout(this._progressTimer);
+      this._progressTimer = setTimeout(() => {
+        this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
       getAlbum(id).then(data => {
         this.album = data.album;
         this.tracks = freezeTracks(data.songs);
         this.formatTitle();
+        if (this._progressTimer) {
+          clearTimeout(this._progressTimer);
+          this._progressTimer = null;
+        }
         NProgress.done();
         this.show = true;
 
@@ -406,6 +425,15 @@ export default {
     },
     clearSelection() {
       this.selectedTrackIds = [];
+    },
+    addAlbumToPlaylist() {
+      if (!isAccountLoggedIn()) {
+        this.showToast(locale.t('toast.needToLogin'));
+        return;
+      }
+      const ids = (this.tracks || []).map(t => t.id).filter(Boolean);
+      if (!ids.length) return;
+      openAddTracksToPlaylistModal(ids);
     },
     addSelectedToPlaylist() {
       if (!isAccountLoggedIn()) {
