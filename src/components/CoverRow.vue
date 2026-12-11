@@ -31,7 +31,12 @@
           <router-link :to="getTitleLink(item)">{{ item.name }}</router-link>
         </div>
         <div v-if="type !== 'artist' && subText !== 'none'" class="info">
-          <span v-html="getSubText(item)"></span>
+          <router-link
+            v-if="getArtistSubLink(item)"
+            :to="getArtistSubLink(item).to"
+            >{{ getArtistSubLink(item).name }}</router-link
+          >
+          <span v-else>{{ getSubText(item) }}</span>
         </div>
       </div>
     </div>
@@ -266,19 +271,27 @@ export default {
         this.showToast('删除歌单失败');
       }
     },
+    getArtistSubLink(item) {
+      if (this.subText !== 'artist') return null;
+      if (item.artist !== undefined) {
+        return { to: `/artist/${item.artist.id}`, name: item.artist.name };
+      }
+      if (Array.isArray(item.artists) && item.artists.length > 0) {
+        return {
+          to: `/artist/${item.artists[0].id}`,
+          name: item.artists[0].name,
+        };
+      }
+      return null;
+    },
     getSubText(item) {
       if (this.subText === 'copywriter') return item.copywriter;
       if (this.subText === 'description') return item.description;
       if (this.subText === 'updateFrequency') return item.updateFrequency;
-      if (this.subText === 'creator') return 'by ' + item.creator.nickname;
+      if (this.subText === 'creator')
+        return item.creator?.nickname ? 'by ' + item.creator.nickname : '';
       if (this.subText === 'releaseYear')
         return new Date(item.publishTime).getFullYear();
-      if (this.subText === 'artist') {
-        if (item.artist !== undefined)
-          return `<a href="/artist/${item.artist.id}">${item.artist.name}</a>`;
-        if (item.artists !== undefined)
-          return `<a href="/artist/${item.artists[0].id}">${item.artists[0].name}</a>`;
-      }
       if (this.subText === 'albumType+releaseYear') {
         let albumType = item.type;
         if (item.type === 'EP/Single') {
@@ -291,6 +304,7 @@ export default {
         return `${albumType} · ${new Date(item.publishTime).getFullYear()}`;
       }
       if (this.subText === 'appleMusic') return 'by Apple Music';
+      return '';
     },
     isPrivacy(item) {
       return this.type === 'playlist' && item.privacy === 10;

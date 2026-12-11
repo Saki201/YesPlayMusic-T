@@ -79,15 +79,6 @@ const routes = [
     component: () => import('@/views/mv.vue'),
   },
   {
-    path: '/next',
-    name: 'next',
-    component: () => import('@/views/next.vue'),
-    meta: {
-      keepAlive: true,
-      savePosition: true,
-    },
-  },
-  {
     path: '/search/:keywords?',
     name: 'search',
     component: () => import('@/views/search.vue'),

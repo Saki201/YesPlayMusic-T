@@ -989,13 +989,13 @@ export default class {
   _getPrevTrack() {
     const next = this._reversed ? this.current + 1 : this.current - 1;
 
-    // 循环模式开启，则重新播放当前模式下的相对的下一首
-    if (this.repeatMode === 'on') {
-      if (this._reversed && this.current === 0) {
-        // 倒序模式，当前歌曲是最后一首，则重新播放列表第一首
+    // 循环模式开启，则重新播放当前模式下的相对的上一首
+    if (this.repeatMode === 'on' && this.list.length > 0) {
+      if (this._reversed && this.current >= this.list.length - 1) {
+        // 倒序模式，上一首向索引增大方向移动，到末尾则绕回第一首
         return [this.list[0], 0];
-      } else if (this.list.length === this.current + 1) {
-        // 正序模式，当前歌曲是第一首，则重新播放列表最后一首
+      } else if (!this._reversed && this.current <= 0) {
+        // 正序模式，当前歌曲是第一首，则绕回列表最后一首
         return [this.list[this.list.length - 1], this.list.length - 1];
       }
     }
@@ -3807,10 +3807,11 @@ export default class {
   }
   playIntelligenceListById(id, trackID = 'first', noCache = false) {
     getPlaylistDetail(id, noCache).then(data => {
-      const randomId = Math.floor(
-        Math.random() * (data.playlist.trackIds.length + 1)
-      );
-      const songId = data.playlist.trackIds[randomId].id;
+      const trackIds = data?.playlist?.trackIds;
+      if (!Array.isArray(trackIds) || trackIds.length === 0) return;
+      const randomId = Math.floor(Math.random() * trackIds.length);
+      const songId = trackIds[randomId]?.id;
+      if (!songId) return;
       intelligencePlaylist({ id: songId, pid: id }).then(result => {
         let trackIDs = result.data.map(t => t.id);
         this.replacePlaylist(trackIDs, id, 'playlist', trackID);

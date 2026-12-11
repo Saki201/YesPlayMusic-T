@@ -134,7 +134,51 @@ if (!manifest.includes('android:usesCleartextTraffic=')) {
   );
 }
 
-// 确保 launchMode="singleTask" 且 configChanges 含 orientation/screenSize，避免旋转屏幕重建 WebView 中断音乐
+// 确保 launchMode="singleTask" 且 configChanges 含 orientation/screenSize 等，避免旋转屏幕或通知栏拉起重建 WebView 中断音乐
+const requiredConfigChanges = [
+  'orientation',
+  'keyboardHidden',
+  'keyboard',
+  'screenSize',
+  'locale',
+  'smallestScreenSize',
+  'screenLayout',
+  'uiMode',
+];
+manifest = manifest.replace(/<activity\b[\s\S]*?>/g, tag => {
+  if (!tag.includes('.MainActivity')) return tag;
+  let updated = tag;
+  if (/android:launchMode="[^"]*"/.test(updated)) {
+    updated = updated.replace(
+      /android:launchMode="[^"]*"/,
+      'android:launchMode="singleTask"'
+    );
+  } else {
+    updated = updated.replace(
+      /<activity\b/,
+      '<activity\n            android:launchMode="singleTask"'
+    );
+  }
+  const ccMatch = updated.match(/android:configChanges="([^"]*)"/);
+  if (ccMatch) {
+    const existing = ccMatch[1]
+      .split('|')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const merged = Array.from(new Set([...existing, ...requiredConfigChanges]));
+    updated = updated.replace(
+      /android:configChanges="[^"]*"/,
+      `android:configChanges="${merged.join('|')}"`
+    );
+  } else {
+    updated = updated.replace(
+      /<activity\b/,
+      `<activity\n            android:configChanges="${requiredConfigChanges.join('|')}"`
+    );
+  }
+  return updated;
+});
+
 if (!manifest.includes('MediaPlaybackService')) {
   const serviceDecl = `        <service\n            android:name=".MediaPlaybackService"\n            android:exported="false"\n            android:foregroundServiceType="mediaPlayback" />\n    </application>`;
   manifest = manifest.replace('</application>', serviceDecl);

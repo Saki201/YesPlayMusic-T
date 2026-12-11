@@ -26,7 +26,7 @@
         <div class="user-list">
           <div
             v-for="user in result"
-            :key="user.id"
+            :key="user.userId"
             class="user"
             :class="{ active: user.nickname === activeUser.nickname }"
             @click="activeUser = user"

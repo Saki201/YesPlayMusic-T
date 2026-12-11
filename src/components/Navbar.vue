@@ -2,13 +2,11 @@
   <div>
     <nav
       :class="{
-        'has-custom-titlebar': enableLinuxTitlebar,
         'has-win-controls': showWin32Controls,
       }"
       data-tauri-drag-region
       @dblclick="onNavDblClick"
     >
-      <LinuxTitlebar v-if="enableLinuxTitlebar" />
       <button-icon
         class="fullscreen-button"
         :title="isFullscreen ? '退出全屏 (F11)' : '全屏 (F11)'"
@@ -228,7 +226,6 @@ import { mobileState, isAndroidEnv } from '@/utils/mobile';
 // icons by https://github.com/microsoft/vscode-codicons
 import 'vscode-codicons/dist/codicon.css';
 
-import LinuxTitlebar from '@/components/LinuxTitlebar.vue';
 import ContextMenu from '@/components/ContextMenu.vue';
 import ButtonIcon from '@/components/ButtonIcon.vue';
 
@@ -240,17 +237,14 @@ const ipcRenderer =
 export default {
   name: 'Navbar',
   components: {
-    LinuxTitlebar,
     ButtonIcon,
     ContextMenu,
   },
   data() {
     return {
       inputFocus: false,
-      langs: ['zh-CN', 'zh-TW', 'en', 'tr'],
       keywords: '',
       enableWin32Titlebar: false,
-      enableLinuxTitlebar: false,
       isMaximized: false,
       suggestOpen: false,
       suggestLoading: false,
@@ -399,11 +393,6 @@ export default {
         this.maxRectDirty = true;
         this.$nextTick(() => this.syncMaxButtonRect());
       });
-    } else if (
-      process.platform === 'linux' &&
-      this.settings.linuxEnableCustomTitlebar
-    ) {
-      this.enableLinuxTitlebar = true;
     }
   },
   mounted() {
@@ -696,17 +685,6 @@ nav {
   border-bottom: 1px solid rgba(128, 128, 128, 0.08);
   z-index: 100;
   -webkit-app-region: drag;
-}
-
-@supports (-moz-appearance: none) {
-  nav {
-    background-color: var(--color-body-bg);
-  }
-}
-
-nav.has-custom-titlebar {
-  padding-top: 20px;
-  -webkit-app-region: no-drag;
 }
 
 nav.has-win-controls .right-part {

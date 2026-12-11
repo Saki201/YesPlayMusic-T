@@ -20,7 +20,16 @@
         <div class="title">
           <router-link :to="'/mv/' + getID(mv)">{{ getTitle(mv) }}</router-link>
         </div>
-        <div class="artist" v-html="getSubtitle(mv)"></div>
+        <div class="artist">
+          <router-link
+            v-if="subtitle === 'artist'"
+            :to="'/artist/' + getArtistInfo(mv).id"
+            >{{ getArtistInfo(mv).name }}</router-link
+          >
+          <template v-else-if="subtitle === 'publishTime'">{{
+            mv.publishTime
+          }}</template>
+        </div>
       </div>
     </div>
   </div>
@@ -62,21 +71,17 @@ export default {
       if (mv.name !== undefined) return mv.name;
       if (mv.title !== undefined) return mv.title;
     },
-    getSubtitle(mv) {
-      if (this.subtitle === 'artist') {
-        let artistName = 'null';
-        let artistID = 0;
-        if (mv.artistName !== undefined) {
-          artistName = mv.artistName;
-          artistID = mv.artistId;
-        } else if (mv.creator !== undefined) {
-          artistName = mv.creator[0].userName;
-          artistID = mv.creator[0].userId;
-        }
-        return `<a href="/artist/${artistID}">${artistName}</a>`;
-      } else if (this.subtitle === 'publishTime') {
-        return mv.publishTime;
+    getArtistInfo(mv) {
+      if (mv.artistName !== undefined) {
+        return { name: mv.artistName, id: mv.artistId ?? 0 };
       }
+      if (Array.isArray(mv.creator) && mv.creator.length > 0) {
+        return {
+          name: mv.creator[0].userName,
+          id: mv.creator[0].userId ?? 0,
+        };
+      }
+      return { name: 'null', id: 0 };
     },
   },
 };

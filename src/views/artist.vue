@@ -180,7 +180,7 @@
 </template>
 
 <script>
-import { mapMutations, mapActions, mapState } from 'vuex';
+import { mapActions, mapState } from 'vuex';
 import {
   getArtist,
   getArtistAlbum,
@@ -272,8 +272,7 @@ export default {
     }
   },
   methods: {
-    ...mapMutations(['appendTrackToPlayerList']),
-    ...mapActions(['playFirstTrackOnList', 'playTrackOnListByID', 'showToast']),
+    ...mapActions(['showToast']),
     loadData(id, next = undefined) {
       setTimeout(() => {
         if (!this.show) NProgress.start();
@@ -548,7 +547,8 @@ export default {
   .fade-leave-active {
     transition: opacity 0.3s;
   }
-  -from, .fade-leave-to /* .fade-leave-active below version 2.1.8 */ {
+  .fade-enter-from,
+  .fade-leave-to {
     opacity: 0;
   }
 }

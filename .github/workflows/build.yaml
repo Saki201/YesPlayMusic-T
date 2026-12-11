@@ -31,16 +31,29 @@ jobs:
       - name: 准备 Rust MSVC 工具链
         run: rustup default stable-x86_64-pc-windows-msvc
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: windows-x64
+
+      - name: 前端代码规范检查
+        run: pnpm lint
+
       - name: 运行 Rust 测试
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: 构建 Tauri NSIS 安装包
         run: pnpm tauri:build
 
+      - name: 打包 Windows 便携绿色版
+        run: pnpm tauri:portable
+
       - uses: actions/upload-artifact@v4
         with:
-          name: YesPlayMusic-T-windows-x64-nsis
-          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          name: YesPlayMusic-T-windows-x64-release
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/portable/*-portable.zip
           if-no-files-found: error
 
   publish:
@@ -55,23 +68,25 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: YesPlayMusic-T-windows-x64-nsis
+          name: YesPlayMusic-T-windows-x64-release
           path: installers
 
-      - name: 将安装包上传到 GitHub Release
+      - name: 将安装包与便携版上传到 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          shopt -s nullglob
+          files=(installers/*-setup.exe installers/*-portable.zip)
           if assets=$(gh release view "$RELEASE_TAG" --json assets 2>/dev/null); then
-            for installer in installers/*-setup.exe; do
-              if ! jq -e --arg name "${installer##*/}" \
+            for artifact in "${files[@]}"; do
+              if ! jq -e --arg name "${artifact##*/}" \
                 'any(.assets[]?; .name == $name and .state == "uploaded" and .size > 0)' \
                 <<< "$assets" >/dev/null; then
-                gh release upload "$RELEASE_TAG" "$installer" --clobber
+                gh release upload "$RELEASE_TAG" "$artifact" --clobber
               fi
             done
           else
-            gh release create "$RELEASE_TAG" installers/*-setup.exe --verify-tag --draft --generate-notes
+            gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag --draft --generate-notes
           fi

@@ -15,11 +15,20 @@ function syncRustDownloadCookie(cookie) {
 }
 
 export function setCookies(string) {
+  if (typeof string !== 'string' || !string) return;
   const cookies = string.split(';;');
-  cookies.map(cookie => {
-    document.cookie = cookie;
-    const cookieKeyValue = cookie.split(';')[0].split('=');
-    localStorage.setItem(`cookie-${cookieKeyValue[0]}`, cookieKeyValue[1]);
+  cookies.forEach(cookie => {
+    const trimmed = cookie.trim();
+    if (!trimmed) return;
+    document.cookie = trimmed;
+    const firstPair = trimmed.split(';')[0];
+    const eqIdx = firstPair.indexOf('=');
+    if (eqIdx <= 0) return;
+    const key = firstPair.slice(0, eqIdx).trim();
+    const val = firstPair.slice(eqIdx + 1);
+    if (key) {
+      localStorage.setItem(`cookie-${key}`, val);
+    }
   });
   const pairs = [];
   for (const key of ['MUSIC_U', '__csrf', 'NMTID', 'JSESSIONID-WYYY']) {
@@ -30,7 +39,8 @@ export function setCookies(string) {
 }
 
 export function getCookie(key) {
-  return Cookies.get(key) ?? localStorage.getItem(`cookie-${key}`);
+  const val = Cookies.get(key) ?? localStorage.getItem(`cookie-${key}`);
+  return val || undefined;
 }
 
 export function removeCookie(key) {

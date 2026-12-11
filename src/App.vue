@@ -134,7 +134,7 @@ import DownloadDrawer from './components/DownloadDrawer.vue';
 import ModalBatchDownload from './components/ModalBatchDownload.vue';
 import Toast from './components/Toast.vue';
 import { initLxAndDownloadBridge } from '@/utils/downloadClient';
-import { ipcRenderer } from './electron/ipcRenderer';
+import { ipcRenderer } from '@/utils/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
 import { setBackdropMaskHost } from '@/utils/backdropMask';
 import { getBlurredImage } from '@/utils/blurImage';
@@ -429,7 +429,15 @@ export default {
     },
     handleKeydown(e) {
       if (e.code === 'Space') {
-        if (e.target.tagName === 'INPUT') return false;
+        const tag = e.target?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          e.target?.isContentEditable
+        ) {
+          return false;
+        }
         if (this.$route.name === 'mv') return false;
         e.preventDefault();
         this.player.playOrPause();

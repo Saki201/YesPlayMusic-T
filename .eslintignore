@@ -1,13 +1,2 @@
 dist/
 src-tauri/
-src/background.js
-src/ncmModDef.js
-src/electron/dockMenu.js
-src/electron/globalShortcut.js
-src/electron/ipcMain.js
-src/electron/menu.js
-src/electron/mpris.js
-src/electron/services.js
-src/electron/touchBar.js
-src/electron/tray.js
-src/utils/checkAuthToken.js

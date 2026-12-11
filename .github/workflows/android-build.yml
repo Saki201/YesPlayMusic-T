@@ -66,13 +66,10 @@ jobs:
       - name: 安装前端依赖
         run: pnpm tauri:install
 
-      - name: 构建 Android 版前端静态资源
-        run: pnpm tauri:android:web-build
-
       - name: 初始化 Android 工程、应用图标与原生媒体保活服务
         run: |
           pnpm tauri android init --ci
-          pnpm tauri icon public/img/icons/1024x1024.png
+          pnpm tauri icon src-tauri/icons/1024x1024.png
           node scripts/patch-android-project.mjs
 
       - name: 编译 Android arm64-v8a Release APK

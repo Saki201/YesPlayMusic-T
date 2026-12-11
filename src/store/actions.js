@@ -77,39 +77,40 @@ export default {
   fetchLikedSongs: ({ state, commit }) => {
     if (!isLooseLoggedIn()) return;
     if (isAccountLoggedIn()) {
-      return userLikedSongsIDs({ uid: state.data.user.userId }).then(result => {
-        if (result.ids) {
+      const uid = state.data.user?.userId;
+      if (!uid) return;
+      return userLikedSongsIDs(uid).then(result => {
+        if (result?.ids) {
           commit('updateLikedXXX', {
             name: 'songs',
             data: result.ids,
           });
         }
       });
-    } else {
-      // TODO:搜索ID登录的用户
     }
   },
   fetchLikedSongsWithDetails: ({ state, commit }) => {
-    return getPlaylistDetail(state.data.likedSongPlaylistID, true).then(
-      result => {
-        if (result.playlist?.trackIds?.length === 0) {
-          return new Promise(resolve => {
-            resolve();
-          });
-        }
-        return getTrackDetail(
-          result.playlist.trackIds
-            .slice(0, 12)
-            .map(t => t.id)
-            .join(',')
-        ).then(result => {
+    const playlistId = state.data.likedSongPlaylistID;
+    if (!playlistId) return Promise.resolve();
+    return getPlaylistDetail(playlistId, true).then(result => {
+      const trackIds = result?.playlist?.trackIds;
+      if (!Array.isArray(trackIds) || trackIds.length === 0) {
+        return;
+      }
+      return getTrackDetail(
+        trackIds
+          .slice(0, 12)
+          .map(t => t.id)
+          .join(',')
+      ).then(detailResult => {
+        if (detailResult?.songs) {
           commit('updateLikedXXX', {
             name: 'songsWithDetails',
-            data: result.songs,
+            data: detailResult.songs,
           });
-        });
-      }
-    );
+        }
+      });
+    });
   },
   fetchLikedPlaylist: ({ state, commit }) => {
     if (!isLooseLoggedIn()) return;
@@ -119,20 +120,20 @@ export default {
         limit: 2000, // 最多只加载2000个歌单（等有用户反馈问题再修）
         timestamp: new Date().getTime(),
       }).then(result => {
-        if (result.playlist) {
+        if (Array.isArray(result?.playlist)) {
           commit('updateLikedXXX', {
             name: 'playlists',
             data: result.playlist,
           });
           // 更新用户”喜欢的歌曲“歌单ID
-          commit('updateData', {
-            key: 'likedSongPlaylistID',
-            value: result.playlist[0].id,
-          });
+          if (result.playlist[0]?.id !== undefined) {
+            commit('updateData', {
+              key: 'likedSongPlaylistID',
+              value: result.playlist[0].id,
+            });
+          }
         }
       });
-    } else {
-      // TODO:搜索ID登录的用户
     }
   },
   fetchLikedAlbums: ({ commit }) => {
@@ -190,12 +191,13 @@ export default {
       const dataType = { 0: 'allData', 1: 'weekData' };
       if (result[0] && result[1]) {
         for (let i = 0; i < result.length; i++) {
-          const songData = result[i][dataType[i]].map(item => {
-            const song = item.song;
-            song.playCount = item.playCount;
-            return song;
-          });
-          data[[dataType[i]]] = songData;
+          const list = result[i]?.[dataType[i]];
+          if (!Array.isArray(list)) continue;
+          const songData = list.map(item => ({
+            ...item.song,
+            playCount: item.playCount,
+          }));
+          data[dataType[i]] = songData;
         }
         commit('updateLikedXXX', {
           name: 'playHistory',

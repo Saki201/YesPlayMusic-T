@@ -1243,7 +1243,7 @@ export default {
   },
   methods: {
     ...mapMutations(['toggleLyrics', 'updateModal']),
-    ...mapActions(['likeATrack']),
+    ...mapActions(['likeATrack', 'showToast']),
     onCloseBtnMouseDown() {
       this.suppressNextCloseClick = true;
       if (this.suppressCloseClickTimer) {

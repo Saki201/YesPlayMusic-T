@@ -27,7 +27,7 @@ macro_rules! tray_icon {
     ($name:literal) => {{
         static ICON: OnceLock<Option<Image<'static>>> = OnceLock::new();
         ICON.get_or_init(|| {
-            Image::from_bytes(include_bytes!(concat!("../../public/img/icons/", $name))).ok()
+            Image::from_bytes(include_bytes!(concat!("../icons/tray/", $name))).ok()
         })
         .clone()
     }};

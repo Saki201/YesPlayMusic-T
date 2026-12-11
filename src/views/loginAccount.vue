@@ -176,7 +176,7 @@ export default {
     validatePhone() {
       if (
         this.countryCode === '' ||
-        this.phone === '' ||
+        this.phoneNumber === '' ||
         this.password === ''
       ) {
         nativeAlert('国家区号或手机号不正确');

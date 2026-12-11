@@ -154,6 +154,7 @@ export default {
   },
   updateShortcut(state, { id, type, shortcut }) {
     let newShortcut = state.settings.shortcuts.find(s => s.id === id);
+    if (!newShortcut) return;
     newShortcut[type] = shortcut;
     state.settings.shortcuts = state.settings.shortcuts.map(s => {
       if (s.id !== id) return s;
@@ -164,7 +165,10 @@ export default {
     state.settings.shortcuts = cloneDeep(shortcuts);
   },
   enableScrolling(state, status = null) {
-    state.enableScrolling = status ? status : !state.enableScrolling;
+    state.enableScrolling =
+      status === null || status === undefined
+        ? !state.enableScrolling
+        : Boolean(status);
   },
   updateTitle(state, title) {
     state.title = title;

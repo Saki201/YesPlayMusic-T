@@ -27,7 +27,6 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),
-        electron: path.resolve(__dirname, 'src/utils/electronStub.js'),
       },
       extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.vue'],
     },
@@ -38,9 +37,6 @@ export default defineConfig(({ mode }) => {
       'process.env.NODE_ENV': JSON.stringify(
         mode === 'production' ? 'production' : 'development'
       ),
-      'process.env.BASE_URL': JSON.stringify('/'),
-      'process.env.IS_TEST': JSON.stringify(false),
-      'process.env.WEBPACK_DEV_SERVER_URL': JSON.stringify(''),
       'process.env.VUE_APP_NETEASE_API_URL': JSON.stringify(
         env.VUE_APP_NETEASE_API_URL || ''
       ),

@@ -34,14 +34,17 @@ pub(crate) fn ncm_client() -> &'static ncm_api_rs::ApiClient {
     NCM_CLIENT.get_or_init(|| ncm_api_rs::create_client(None))
 }
 
-/// 发布时嵌入 beforeBuildCommand 生成的 dist，开发页面由 Vue 开发服务器提供。
+/// 发布时嵌入 beforeBuildCommand 生成的 dist，开发页面由 Vite 开发服务器提供。
+#[cfg(not(target_os = "android"))]
 #[derive(RustEmbed)]
 #[folder = "../dist/"]
-#[exclude = "img/icons/icon.icns"]
-#[exclude = "img/icons/icon.ico"]
-#[exclude = "img/icons/1024x1024.png"]
-#[exclude = "img/icons/512x512.png"]
-#[exclude = "img/icons/android-chrome-512x512.png"]
+#[cfg_attr(debug_assertions, allow_missing = true)]
+struct Dist;
+
+#[cfg(target_os = "android")]
+#[derive(RustEmbed)]
+#[folder = "../dist/"]
+#[exclude = "osd-lyrics.html"]
 #[cfg_attr(debug_assertions, allow_missing = true)]
 struct Dist;
 
