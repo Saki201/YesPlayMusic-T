@@ -1536,15 +1536,17 @@ async fn download_cover(url: &str, proxy: Option<&str>) -> Option<(Vec<u8>, Mime
 }
 
 fn normalize_cover_bytes(raw: Vec<u8>) -> Option<(Vec<u8>, MimeType)> {
-    let format = image::guess_format(&raw).ok()?;
-    let img = image::load_from_memory_with_format(&raw, format).ok()?;
-    let (w, h) = (img.width(), img.height());
+    let reader = || image::ImageReader::new(Cursor::new(&raw)).with_guessed_format();
+    let probe = reader().ok()?;
+    let format = probe.format()?;
+    let (w, h) = probe.into_dimensions().ok()?;
     if w == 0 || h == 0 || w > 8192 || h > 8192 {
         return None;
     }
     let needs_resize = w > MAX_COVER_DIMENSION || h > MAX_COVER_DIMENSION;
     let is_jpeg_or_png = matches!(format, image::ImageFormat::Jpeg | image::ImageFormat::Png);
 
+    // 尺寸与格式已达标时直接零解码返回，避免为大图分配高达 256MB 的 RGBA 峰值缓冲区
     if is_jpeg_or_png && !needs_resize && raw.len() <= 2 * 1024 * 1024 {
         let mime = if format == image::ImageFormat::Png {
             MimeType::Png
@@ -1554,6 +1556,11 @@ fn normalize_cover_bytes(raw: Vec<u8>) -> Option<(Vec<u8>, MimeType)> {
         return Some((raw, mime));
     }
 
+    let mut decoder = reader().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    decoder.limits(limits);
+    let img = decoder.decode().ok()?;
     let processed = if needs_resize {
         img.resize(
             MAX_COVER_DIMENSION,
@@ -2134,8 +2141,19 @@ async fn run_download_task(
 
     if should_scan_local {
         let app_scan = app.clone();
+        let published_audio = {
+            let coord = COORDINATOR.lock().unwrap_or_else(|e| e.into_inner());
+            coord
+                .tasks
+                .iter()
+                .find(|t| t.id == task_id)
+                .map(|t| t.saved_path.clone())
+                .filter(|p| !p.is_empty())
+        };
         tauri::async_runtime::spawn(async move {
-            let _ = crate::local_music::get_local_music(app_scan).await;
+            if let Some(file_path) = published_audio {
+                crate::local_music::upsert_single_file(&app_scan, PathBuf::from(file_path)).await;
+            }
         });
     }
 }
@@ -2927,8 +2945,12 @@ fn publish_task_blocking(
             let id = file_identity(path)
                 .filter(|id| meta.is_file() && temp.is_none_or(|temp| &temp.id == id))
                 .ok_or_else(|| "无法验证待发布文件的身份".to_string())?;
-            let md5 = file_md5_path(path)
-                .map_err(|err| format!("计算待发布文件摘要失败: {err}"))?;
+            // 复用 stage_publish_file 已算出的 MD5，消除跨卷大文件第二次全量读盘哈希
+            let md5 = match temp {
+                Some(t) if !t.md5.is_empty() && t.len == Some(meta.len()) => t.md5.clone(),
+                _ => file_md5_path(path)
+                    .map_err(|err| format!("计算待发布文件摘要失败: {err}"))?,
+            };
             Ok::<_, String>((meta.len(), id, md5))
         };
         let (audio_len, audio_id, audio_md5) = measure(audio_source, audio_temp.as_ref())?;

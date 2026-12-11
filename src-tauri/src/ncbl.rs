@@ -7,7 +7,6 @@
 //! - RFC 8878 Zstd Raw-Block 帧封装日志记录（免外部原生依赖）
 //! - 服务端回执校验：必须同时满足 code == 200 且 data.successfiles 包含本次上传文件名
 
-use crate::net_guard::ProxyClientCache;
 use rand::RngCore;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -15,7 +14,7 @@ use std::{
     collections::BTreeMap,
     sync::{
         atomic::{AtomicUsize, Ordering},
-        LazyLock, OnceLock,
+        OnceLock,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -56,8 +55,6 @@ const CHACHA_SIGMA: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_65
 
 static STABLE_DEVICE_ID: OnceLock<String> = OnceLock::new();
 static STABLE_WNMCID: OnceLock<String> = OnceLock::new();
-static PROXY_HTTP_CLIENT: LazyLock<ProxyClientCache> = LazyLock::new(ProxyClientCache::default);
-static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 static PREFERRED_UPLOAD_IDX: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,17 +129,6 @@ fn now_secs() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
-}
-
-fn default_http_client() -> &'static reqwest::Client {
-    HTTP_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .pool_max_idle_per_host(1)
-            .pool_idle_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(15))
-            .build()
-            .expect("failed to build NCBL HTTP client")
-    })
 }
 
 pub fn normalize_source(raw: Option<&str>) -> &'static str {
@@ -603,20 +589,12 @@ pub async fn upload_playback_report(
     let packet = encrypt_ncbl(meta_json.as_bytes(), &record)?;
     let (boundary, file_name, multipart_body) = build_multipart(&packet);
 
-    let custom_client = match proxy.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(p) => Some(PROXY_HTTP_CLIENT.get(p, || {
-            let proxy = reqwest::Proxy::all(p).map_err(|e| format!("代理配置无效: {e}"))?;
-            reqwest::Client::builder()
-                .proxy(proxy)
-                .pool_max_idle_per_host(2)
-                .pool_idle_timeout(Duration::from_secs(30))
-                .timeout(Duration::from_secs(15))
-                .build()
-                .map_err(|e| format!("创建代理 HTTP 客户端失败: {e}"))
-        })?),
-        None => None,
-    };
-    let client = custom_client.as_ref().unwrap_or_else(|| default_http_client());
+    let safe_proxy = proxy.and_then(crate::net_guard::sanitize_proxy_url);
+    let client = crate::net_guard::shared_http_client(
+        safe_proxy.as_deref(),
+        Duration::from_secs(10),
+    )
+    .await?;
 
     let preferred = PREFERRED_UPLOAD_IDX.load(Ordering::Relaxed);
     let mut last_err: Option<String> = None;

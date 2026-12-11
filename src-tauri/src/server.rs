@@ -52,7 +52,33 @@ struct Dist;
 pub static PLAYER_STATE: Mutex<Value> = Mutex::new(Value::Null);
 
 async fn player_handler() -> Json<Value> {
-    Json(PLAYER_STATE.lock().unwrap().clone())
+    Json(
+        PLAYER_STATE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone(),
+    )
+}
+
+/// 拦截来自外部网页的跨站访问/CSRF，仅放行同源与本地开发代理请求
+async fn reject_cross_site(req: Request, next: Next) -> Response {
+    let headers = req.headers();
+    if let Some(site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
+        if site.eq_ignore_ascii_case("cross-site") {
+            return (StatusCode::FORBIDDEN, "cross-site request rejected").into_response();
+        }
+    }
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        let allowed = origin == "http://127.0.0.1:27232"
+            || origin == "http://localhost:27232"
+            || origin.starts_with("http://localhost:2020")
+            || origin.starts_with("http://127.0.0.1:2020")
+            || origin == "null";
+        if !allowed {
+            return (StatusCode::FORBIDDEN, "forbidden origin").into_response();
+        }
+    }
+    next.run(req).await
 }
 
 fn de_opt_stringish<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
@@ -119,8 +145,6 @@ struct ScrobbleReportPayload {
     fee: Option<i64>,
     #[serde(default, rename = "vipType", deserialize_with = "de_opt_stringish")]
     vip_type: Option<String>,
-    #[serde(default)]
-    proxy: Option<String>,
     #[serde(default)]
     cookie: Option<String>,
 }
@@ -193,7 +217,14 @@ async fn handle_scrobble_upload(headers: HeaderMap, q: ScrobbleReportPayload) ->
         vip_type: q.vip_type.unwrap_or_default(),
     };
 
-    match crate::ncbl::upload_playback_report(&report, &merged_cookie, q.proxy.as_deref()).await {
+    // 安全策略：忽略外部请求体中的 proxy 字段，强制读取应用内已校验的代理设置
+    let app_proxy = APP_HANDLE.get().and_then(|app| {
+        app.state::<crate::settings::Settings>()
+            .get_root("proxy")
+            .and_then(|v| v.as_str().map(String::from))
+            .and_then(|raw| crate::net_guard::sanitize_proxy_url(&raw))
+    });
+    match crate::ncbl::upload_playback_report(&report, &merged_cookie, app_proxy.as_deref()).await {
         Ok(res) => {
             if !res.accepted {
                 eprintln!(
@@ -217,13 +248,6 @@ async fn handle_scrobble_upload(headers: HeaderMap, q: ScrobbleReportPayload) ->
                 .into_response()
         }
     }
-}
-
-async fn scrobble_get_handler(
-    headers: HeaderMap,
-    Query(q): Query<ScrobbleReportPayload>,
-) -> Response {
-    handle_scrobble_upload(headers, q).await
 }
 
 async fn scrobble_post_handler(
@@ -364,7 +388,7 @@ async fn local_audio_response(
     let mut response = Response::builder()
         .header(header::CONTENT_TYPE, mime)
         .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     let len = if let Some((start, end)) = range {
         if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
             return (StatusCode::INTERNAL_SERVER_ERROR, "seek failed").into_response();
@@ -663,7 +687,6 @@ async fn audio_proxy_handler(
 
     let mut builder = Response::builder()
         .status(status)
-        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(
@@ -907,19 +930,20 @@ pub fn start(app: AppHandle) -> Result<(), String> {
         let ncm = ncm_api_rs::server::build_app(ncm_client().clone())
             .layer(middleware::from_fn(login_compat));
 
-        let router = Router::new()
-            .route("/player", get(player_handler))
-            .route(
-                "/scrobble-eapi",
-                get(scrobble_get_handler).post(scrobble_post_handler),
-            )
-            .route("/lastfm/callback", get(lastfm_callback_handler))
+        let protected = Router::new()
+            .route("/scrobble-eapi", axum::routing::post(scrobble_post_handler))
             .route("/local/audio", get(local_audio_handler))
             .route("/local/cover", get(local_cover_handler))
             .route("/local/lyric", get(local_lyric_handler))
             .route("/local/custom-bg", get(local_custom_bg_handler))
             .route("/audio-proxy", get(audio_proxy_handler))
             .nest("/api", ncm)
+            .layer(middleware::from_fn(reject_cross_site));
+
+        let router = Router::new()
+            .route("/player", get(player_handler))
+            .route("/lastfm/callback", get(lastfm_callback_handler))
+            .merge(protected)
             .fallback(static_handler);
 
         println!("[server] listening on http://{SERVER_ADDR}");

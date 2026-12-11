@@ -80,17 +80,15 @@ fn emit_maximized(win: &tauri::WebviewWindow, maximized: bool) {
     }
 }
 
-/// 整理 Rust 宿主进程默认堆并修剪冷工作集，释放启动期/临时页的常驻私有工作集（不丢数据）。
+/// 整理 Rust 宿主进程默认堆（不再调用 SetProcessWorkingSetSize 强制驱逐活跃 Axum 页，避免后台 API 请求触发硬缺页）。
 #[cfg(target_os = "windows")]
 pub fn trim_host_memory() {
     use windows::Win32::System::Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS};
-    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 
     unsafe {
         if let Ok(heap) = GetProcessHeap() {
             let _ = HeapCompact(heap, HEAP_FLAGS(0));
         }
-        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
     }
 }
 
@@ -270,7 +268,10 @@ fn dispatch_after_resume(
     let _ = app.run_on_main_thread(move || {
         #[cfg(target_os = "windows")]
         if WEBVIEW_SUSPEND_PENDING.load(Ordering::Relaxed) {
-            PENDING_WAKE_ACTIONS.lock().unwrap().push(Box::new(action));
+            PENDING_WAKE_ACTIONS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(Box::new(action));
             return;
         }
         resume_webview(&main);
@@ -280,7 +281,11 @@ fn dispatch_after_resume(
 
 #[cfg(target_os = "windows")]
 fn drain_pending_wake_actions(app: &tauri::AppHandle) {
-    let actions = std::mem::take(&mut *PENDING_WAKE_ACTIONS.lock().unwrap());
+    let actions = std::mem::take(
+        &mut *PENDING_WAKE_ACTIONS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()),
+    );
     if !actions.is_empty() {
         for action in actions {
             action(app);
@@ -293,7 +298,11 @@ fn drain_pending_wake_actions(app: &tauri::AppHandle) {
 fn can_suspend_webview() -> bool {
     HIDDEN_TO_TRAY.load(Ordering::Relaxed)
         && !download::has_active_tasks()
-        && !ipc::player_is_busy(&server::PLAYER_STATE.lock().unwrap())
+        && !ipc::player_is_busy(
+            &server::PLAYER_STATE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        )
 }
 
 #[cfg(target_os = "windows")]
@@ -420,11 +429,10 @@ async fn set_taskbar_cover(url: String, data_base64: String) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 限制 Tokio 异步工作线程数量：单机播放器仅处理少量本地/API 异步 I/O，
-    // 避免默认按核心数创建过多空转线程与对应堆桶。
+    // 合理配置 Tokio 线程数：2 个工作线程处理本地异步 I/O，16 个阻塞线程避免下载写标签/封面解码/曲库扫描互锁饥饿
     let _slim_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
-        .max_blocking_threads(6)
+        .max_blocking_threads(16)
         .thread_keep_alive(std::time::Duration::from_secs(15))
         .enable_all()
         .build()
@@ -463,89 +471,47 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init());
 
     #[cfg(desktop)]
-    {
-        builder = builder.invoke_handler(tauri::generate_handler![
-            ipc::ipc_send,
-            ipc::update_player_state,
-            ipc::log_error,
-            ipc::pick_custom_background,
-            ipc::clear_custom_background,
-            unm::unblock_music,
-            taskbar::set_taskbar_cover,
-            local_music::pick_local_music_dir,
-            local_music::scan_local_music,
-            local_music::get_local_music,
-            lx_source::lx_get_state,
-            lx_source::lx_import_file,
-            lx_source::lx_import_url,
-            lx_source::lx_import_text,
-            lx_source::lx_select_script,
-            lx_source::lx_set_enabled,
-            lx_source::lx_reload_active,
-            lx_source::lx_delete_script,
-            lx_source::lx_clear_logs,
-            lx_source::lx_resolve_music_url,
-            lx_source::lx_test_resolve,
-            download::download_get_state,
-            download::download_update_config,
-            download::download_pick_dir,
-            download::download_enqueue,
-            download::download_pause_task,
-            download::download_resume_task,
-            download::download_cancel_task,
-            download::download_remove_task,
-            download::download_pause_all,
-            download::download_resume_all,
-            download::download_retry_failed,
-            download::download_clear_completed,
-            download::download_open_folder,
-            download::download_confirm_android_publish,
-            download::download_replay_android_publishes,
-            download::download_set_session_cookie,
-        ]);
-    }
-    #[cfg(not(desktop))]
-    {
-        builder = builder.invoke_handler(tauri::generate_handler![
-            ipc::ipc_send,
-            ipc::update_player_state,
-            ipc::log_error,
-            ipc::pick_custom_background,
-            ipc::clear_custom_background,
-            unm::unblock_music,
-            set_taskbar_cover,
-            local_music::pick_local_music_dir,
-            local_music::scan_local_music,
-            local_music::get_local_music,
-            lx_source::lx_get_state,
-            lx_source::lx_import_file,
-            lx_source::lx_import_url,
-            lx_source::lx_import_text,
-            lx_source::lx_select_script,
-            lx_source::lx_set_enabled,
-            lx_source::lx_reload_active,
-            lx_source::lx_delete_script,
-            lx_source::lx_clear_logs,
-            lx_source::lx_resolve_music_url,
-            lx_source::lx_test_resolve,
-            download::download_get_state,
-            download::download_update_config,
-            download::download_pick_dir,
-            download::download_enqueue,
-            download::download_pause_task,
-            download::download_resume_task,
-            download::download_cancel_task,
-            download::download_remove_task,
-            download::download_pause_all,
-            download::download_resume_all,
-            download::download_retry_failed,
-            download::download_clear_completed,
-            download::download_open_folder,
-            download::download_confirm_android_publish,
-            download::download_replay_android_publishes,
-            download::download_set_session_cookie,
-        ]);
-    }
+    use taskbar::set_taskbar_cover;
+
+    builder = builder.invoke_handler(tauri::generate_handler![
+        ipc::ipc_send,
+        ipc::update_player_state,
+        ipc::log_error,
+        ipc::pick_custom_background,
+        ipc::clear_custom_background,
+        unm::unblock_music,
+        set_taskbar_cover,
+        local_music::pick_local_music_dir,
+        local_music::scan_local_music,
+        local_music::get_local_music,
+        lx_source::lx_get_state,
+        lx_source::lx_import_file,
+        lx_source::lx_import_url,
+        lx_source::lx_import_text,
+        lx_source::lx_select_script,
+        lx_source::lx_set_enabled,
+        lx_source::lx_reload_active,
+        lx_source::lx_delete_script,
+        lx_source::lx_clear_logs,
+        lx_source::lx_resolve_music_url,
+        lx_source::lx_test_resolve,
+        download::download_get_state,
+        download::download_update_config,
+        download::download_pick_dir,
+        download::download_enqueue,
+        download::download_pause_task,
+        download::download_resume_task,
+        download::download_cancel_task,
+        download::download_remove_task,
+        download::download_pause_all,
+        download::download_resume_all,
+        download::download_retry_failed,
+        download::download_clear_completed,
+        download::download_open_folder,
+        download::download_confirm_android_publish,
+        download::download_replay_android_publishes,
+        download::download_set_session_cookie,
+    ]);
 
     builder
         .setup(|app| {
@@ -585,7 +551,7 @@ pub fn run() {
                     .state::<settings::Settings>()
                     .get_root("proxy")
                     .and_then(|v| v.as_str().map(String::from))
-                    .and_then(|raw| ipc::sanitize_proxy_url(&raw))
+                    .and_then(|raw| net_guard::sanitize_proxy_url(&raw))
                     .unwrap_or_default();
                 let browser_args = Some(build_browser_args(&proxy));
                 if let Some(args) = &browser_args {
@@ -683,8 +649,13 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<settings::Settings>().flush_sync();
+            }
+        });
 }
 
 #[cfg(all(test, desktop))]

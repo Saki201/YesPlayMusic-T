@@ -60,14 +60,31 @@ struct PersistedLocalIndex {
 static LOCAL_TRACKS: LazyLock<Mutex<HashMap<String, LocalTrackEntry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+const COVER_CACHE_MAX: usize = 32;
+static COVER_CACHE: LazyLock<Mutex<Vec<(String, Vec<u8>, String)>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
+
 pub fn get_entry(id: &str) -> Option<LocalTrackEntry> {
-    LOCAL_TRACKS.lock().unwrap().get(id).cloned()
+    LOCAL_TRACKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .cloned()
 }
 
-/// 按需从本地音频文件读取内嵌封面，避免扫描大量本地歌曲时把原始图片字节常驻内存
+/// 按需从本地音频文件读取内嵌封面，并带 32 条有界 LRU 内存缓存避免列表滚动重复解码
 pub fn read_cover(id: &str) -> Option<(Vec<u8>, String)> {
+    {
+        let mut cache = COVER_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = cache.iter().position(|(k, _, _)| k == id) {
+            let item = cache.remove(pos);
+            let res = (item.1.clone(), item.2.clone());
+            cache.push(item);
+            return Some(res);
+        }
+    }
     let path = {
-        let guard = LOCAL_TRACKS.lock().unwrap();
+        let guard = LOCAL_TRACKS.lock().unwrap_or_else(|e| e.into_inner());
         let entry = guard.get(id)?;
         if !entry.has_cover {
             return None;
@@ -88,7 +105,15 @@ pub fn read_cover(id: &str) -> Option<(Vec<u8>, String)> {
         .mime_type()
         .map(|mime| mime.as_str())
         .unwrap_or("image/jpeg");
-    local_cover_bytes(pic.data(), mime)
+    let result = local_cover_bytes(pic.data(), mime)?;
+    {
+        let mut cache = COVER_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= COVER_CACHE_MAX {
+            cache.remove(0);
+        }
+        cache.push((id.to_string(), result.0.clone(), result.1.clone()));
+    }
+    Some(result)
 }
 
 fn local_cover_bytes(bytes: &[u8], mime: &str) -> Option<(Vec<u8>, String)> {
@@ -722,8 +747,36 @@ fn save_persisted_index(index_path: &Path, dirs: &[String], tracks: &[LocalTrack
         tracks: tracks.to_vec(),
     };
     if let Ok(text) = serde_json::to_string(&payload) {
-        let _ = fs::write(index_path, text);
+        let _ = crate::settings::atomic_write_bytes(index_path, text.as_bytes());
     }
+}
+
+/// 供下载完成后增量入库单个新音频文件（无需全盘重扫，并真正生效）
+pub async fn upsert_single_file(app: &AppHandle, path: PathBuf) {
+    let dirs = saved_dirs(app);
+    if dirs.is_empty() || !path.is_file() {
+        return;
+    }
+    let in_configured_dir = dirs.iter().any(|d| path.starts_with(Path::new(d)));
+    if !in_configured_dir {
+        return;
+    }
+    let idx_path = index_file_path(app);
+    let _ = tokio::task::spawn_blocking(move || {
+        let (size, mtime_secs) = file_fingerprint(&path);
+        let Some(track) = parse_audio_file(&path, size, mtime_secs) else {
+            return;
+        };
+        let list = {
+            let mut guard = LOCAL_TRACKS.lock().unwrap_or_else(|e| e.into_inner());
+            guard.insert(track.id.clone(), track);
+            let mut items: Vec<LocalTrackEntry> = guard.values().cloned().collect();
+            items.sort_by_cached_key(|entry| entry.title.to_lowercase());
+            items
+        };
+        save_persisted_index(&idx_path, &dirs, &list);
+    })
+    .await;
 }
 
 fn scan_dirs_incremental(
@@ -862,12 +915,15 @@ pub async fn scan_local_music(app: AppHandle, dirs: Vec<String>) -> Result<Value
 #[tauri::command]
 pub async fn get_local_music(app: AppHandle) -> Result<Value, String> {
     let dirs = saved_dirs(&app);
-    let cached_empty = LOCAL_TRACKS.lock().unwrap().is_empty();
+    let cached_empty = LOCAL_TRACKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_empty();
     let entries = if cached_empty && !dirs.is_empty() {
         let dirs_clone = dirs.clone();
         let idx_path = index_file_path(&app);
-        tauri::async_runtime::spawn_blocking(move || {
-            // 启动优先加载持久化索引（毫秒级瞬开），随后后台异步执行 mtime 增量校对
+        let (entries, bg_refresh) = tokio::task::spawn_blocking(move || {
+            // 启动优先加载持久化索引（毫秒级瞬开），随后在阻塞池外再触发增量校对避免嵌套 spawn_blocking
             if let Some(persisted) = load_persisted_index(&idx_path) {
                 if persisted.dirs == dirs_clone && !persisted.tracks.is_empty() {
                     let mut map = HashMap::with_capacity(persisted.tracks.len());
@@ -876,26 +932,32 @@ pub async fn get_local_music(app: AppHandle) -> Result<Value, String> {
                         map.insert(t.id.clone(), t.clone());
                         by_path.insert(t.path.clone(), t.clone());
                     }
-                    *LOCAL_TRACKS.lock().unwrap() = map;
-                    let bg_dirs = dirs_clone.clone();
-                    let bg_idx_path = idx_path.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let refreshed = scan_dirs_incremental(&bg_dirs, &by_path);
-                        save_persisted_index(&bg_idx_path, &bg_dirs, &refreshed);
-                    });
-                    return persisted.tracks;
+                    *LOCAL_TRACKS.lock().unwrap_or_else(|e| e.into_inner()) = map;
+                    return (persisted.tracks, Some((dirs_clone, idx_path, by_path)));
                 }
             }
             let empty_cache = HashMap::new();
             let scanned = scan_dirs_incremental(&dirs_clone, &empty_cache);
             save_persisted_index(&idx_path, &dirs_clone, &scanned);
-            scanned
+            (scanned, None)
         })
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+
+        if let Some((bg_dirs, bg_idx_path, by_path)) = bg_refresh {
+            tokio::task::spawn_blocking(move || {
+                let refreshed = scan_dirs_incremental(&bg_dirs, &by_path);
+                save_persisted_index(&bg_idx_path, &bg_dirs, &refreshed);
+            });
+        }
+        entries
     } else {
-        let mut list: Vec<LocalTrackEntry> =
-            LOCAL_TRACKS.lock().unwrap().values().cloned().collect();
+        let mut list: Vec<LocalTrackEntry> = LOCAL_TRACKS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect();
         list.sort_by_cached_key(|entry| entry.title.to_lowercase());
         list
     };
@@ -903,28 +965,9 @@ pub async fn get_local_music(app: AppHandle) -> Result<Value, String> {
     Ok(json!({ "dirs": dirs, "tracks": tracks }))
 }
 
-/// 清理文件名中的 Windows 非法字符
-#[cfg(test)]
-pub(crate) fn sanitize_filename(raw: &str) -> String {
-    let cleaned: String = raw
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_matches('.');
-    if trimmed.is_empty() {
-        "track".to_string()
-    } else {
-        trimmed.chars().take(120).collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{decode_lrc_bytes, parse_replay_gain_db, sanitize_filename};
+    use super::{decode_lrc_bytes, parse_replay_gain_db};
 
     #[test]
     fn cover_probes_read_id3_and_flac_headers_without_the_picture_payload() {
@@ -986,15 +1029,6 @@ mod tests {
         assert_eq!(mime, "image/jpeg");
         let decoded = image::load_from_memory(&data).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (512, 384));
-    }
-
-    #[test]
-    fn sanitize_filename_strips_windows_illegal_chars() {
-        assert_eq!(
-            sanitize_filename("Artist: Song?/\\*<>|"),
-            "Artist_ Song_______"
-        );
-        assert_eq!(sanitize_filename("..."), "track");
     }
 
     #[test]

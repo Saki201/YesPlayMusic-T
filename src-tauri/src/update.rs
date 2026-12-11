@@ -3,7 +3,7 @@
 //! 与 Electron 版 UX 一致：查询 GitHub 最新 Release，发现新版本时弹窗，
 //! 用户确认后打开 Releases 页面下载（不做应用内静默更新，无需签名设施）。
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 
@@ -19,16 +19,23 @@ pub fn check(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let current = app.package_info().version.clone();
+        let proxy_uri = app
+            .state::<crate::settings::Settings>()
+            .get_root("proxy")
+            .and_then(|v| v.as_str().map(String::from))
+            .filter(|s| !s.trim().is_empty());
 
-        let Ok(client) = reqwest::Client::builder()
-            .pool_max_idle_per_host(0)
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
+        let Ok(client) = crate::net_guard::shared_http_client(
+            proxy_uri.as_deref(),
+            std::time::Duration::from_secs(10),
+        )
+        .await
         else {
             return;
         };
         let Ok(resp) = client
             .get(LATEST_API)
+            .timeout(std::time::Duration::from_secs(15))
             .header("User-Agent", "YesPlayMusic-T")
             .send()
             .await

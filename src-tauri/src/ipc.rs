@@ -28,40 +28,7 @@ static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 static PLAYER_SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static SETTINGS_SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// 校验并规范化代理 URL（白名单协议 + 合法 host:port，拒绝空白/控制字符，
-/// 防止恶意配置注入 WebView2 `--proxy-server=` 启动参数）。
-pub(crate) fn sanitize_proxy_url(raw: &str) -> Option<String> {
-    let s = raw.trim();
-    if s.is_empty() {
-        return None;
-    }
-    if s.chars()
-        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | ';' | '&' | '|' | '\\' | '<' | '>'))
-    {
-        return None;
-    }
-    let parsed = url::Url::parse(s).ok()?;
-    if !matches!(
-        parsed.scheme(),
-        "http" | "https" | "socks" | "socks4" | "socks5"
-    ) {
-        return None;
-    }
-    if !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-        || (!parsed.path().is_empty() && parsed.path() != "/")
-    {
-        return None;
-    }
-    let host = parsed.host_str()?;
-    let port = parsed.port()?;
-    if host.is_empty() || port == 0 {
-        return None;
-    }
-    Some(format!("{}://{}:{}", parsed.scheme(), host, port))
-}
+pub(crate) use crate::net_guard::sanitize_proxy_url;
 
 /// 串行化主窗口全屏切换，避免快速连点时多个 Tokio 工作线程与 tao/DWM 异步窗口位姿变更交错
 #[cfg(desktop)]
@@ -561,9 +528,8 @@ pub async fn ipc_send(
             }
         }
 
-        // ---- Linux mpris / macOS / 移动端未启用桌面通道 no-op ----
-        "player" | "metadata" | "sendLyrics" | "playerCurrentTrackTime"
-        | "switchRepeatMode" | "switchShuffle" => {}
+        // ---- 旧版 Electron 残留通道 no-op（保留至 Phase 3 彻底移除前端发送）----
+        "player" => {}
 
         other => {
             #[cfg(debug_assertions)]
@@ -586,6 +552,13 @@ pub async fn log_error(app: AppHandle, message: String) {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let dir = crate::settings::app_data_dir(&app);
+        let log_path = dir.join("error.log");
+        // 单文件上限 512 KB，超限轮转覆盖 error.log.old 避免无限膨胀
+        if let Ok(meta) = std::fs::metadata(&log_path) {
+            if meta.len() >= 512 * 1024 {
+                let _ = std::fs::rename(&log_path, dir.join("error.log.old"));
+            }
+        }
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -593,7 +566,7 @@ pub async fn log_error(app: AppHandle, message: String) {
         if let Ok(mut f) = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("error.log"))
+            .open(&log_path)
         {
             let _ = writeln!(f, "[{stamp}] {message}");
         }

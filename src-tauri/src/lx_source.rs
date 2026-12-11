@@ -529,8 +529,20 @@ const PRELOAD_JS: &str = r#"
   const __lx_resolve_call = g.__lx_resolve_call;
   const utf8Decode = g.__lx_utf8_decode;
   const bytesToBase64 = g.__lx_encode_base64;
+  const __lx_md5 = g.__lx_md5;
+  const __lx_random_bytes = g.__lx_random_bytes;
+  const __lx_aes_encrypt = g.__lx_aes_encrypt;
+  const __lx_rsa_encrypt = g.__lx_rsa_encrypt;
+  const __lx_zlib_inflate = g.__lx_zlib_inflate;
+  const __lx_zlib_deflate = g.__lx_zlib_deflate;
   delete g.__lx_utf8_decode;
   delete g.__lx_encode_base64;
+  delete g.__lx_md5;
+  delete g.__lx_random_bytes;
+  delete g.__lx_aes_encrypt;
+  delete g.__lx_rsa_encrypt;
+  delete g.__lx_zlib_inflate;
+  delete g.__lx_zlib_deflate;
   delete g.__lx_log;
   delete g.__lx_http_request;
   delete g.__lx_http_cancel;
@@ -2837,8 +2849,13 @@ pub async fn resolve_wy_music_url(
 
         let (mapped_level, est_br, default_ext) = lx_quality_to_level_and_br(&quality);
         let ext = infer_ext_from_url(&candidate_url, default_ext);
-        let token = net_guard::register_audio_grant(candidate_url.clone(), Vec::new());
-        let proxy_url = Some(format!("/audio-proxy?token={token}"));
+        // 仅交互播放高优先级请求签发 /audio-proxy 令牌，避免后台批量下载 >128 首时驱逐正在播放曲目的令牌导致 403
+        let proxy_url = if matches!(priority, RequestPriority::Playback) {
+            let token = net_guard::register_audio_grant(candidate_url.clone(), Vec::new());
+            Some(format!("/audio-proxy?token={token}"))
+        } else {
+            None
+        };
 
         return Ok(LxResolveResult {
             url: candidate_url,

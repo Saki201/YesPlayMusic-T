@@ -155,9 +155,11 @@ mod win {
     static FULLSCREEN_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
     /// 解码后的封面（RGBA 方图），DWM 请求缩略图时在主线程转 HBITMAP
     static COVER: Mutex<Option<RgbaImage>> = Mutex::new(None);
-    /// 最近一次 DWM 请求缩略图的时间（用于判断「点的是缩略图」）
-    static LAST_THUMB_REQUEST_MS: Mutex<u64> = Mutex::new(0);
-    static LAST_OPEN_PLAYER_MS: Mutex<u64> = Mutex::new(0);
+    /// 最近一次 DWM 请求缩略图的时间（无锁原子量，消除 Win32 回调内锁竞争）
+    static LAST_THUMB_REQUEST_MS: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+    static LAST_OPEN_PLAYER_MS: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
 
     fn as_hicon(v: isize) -> HICON {
         HICON(v as *mut _)
@@ -171,15 +173,23 @@ mod win {
     }
 
     fn icons_dir(app: &AppHandle) -> Option<PathBuf> {
+        #[cfg(debug_assertions)]
+        {
+            let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("icons/taskbar");
+            if dev.join("prev.ico").exists() {
+                return Some(dev);
+            }
+        }
         let candidates = [
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("icons/taskbar"),
-            app.path().resource_dir().ok()?.join("icons/taskbar"),
+            app.path().resource_dir().ok().map(|p| p.join("icons/taskbar")),
             std::env::current_exe()
-                .ok()?
-                .parent()?
-                .join("icons/taskbar"),
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join("icons/taskbar"))),
         ];
-        candidates.into_iter().find(|p| p.join("prev.ico").exists())
+        candidates
+            .into_iter()
+            .flatten()
+            .find(|p| p.join("prev.ico").exists())
     }
 
     fn load_icon(path: &std::path::Path, size: i32) -> Option<HICON> {
@@ -244,16 +254,16 @@ mod win {
     /// 显示主窗口并打开播放/歌词页（点击缩略图封面时）
     fn show_and_open_player(app: &AppHandle, reason: &str) {
         let now = now_ms();
-        {
-            let mut last = LAST_OPEN_PLAYER_MS.lock().unwrap();
-            if now.saturating_sub(*last) < OPEN_PLAYER_DEBOUNCE_MS {
-                return;
-            }
-            *last = now;
+        let last = LAST_OPEN_PLAYER_MS.load(Ordering::Relaxed);
+        if now.saturating_sub(last) < OPEN_PLAYER_DEBOUNCE_MS {
+            return;
         }
+        LAST_OPEN_PLAYER_MS.store(now, Ordering::Relaxed);
         // 消费悬停标记，避免随后误触
-        *LAST_THUMB_REQUEST_MS.lock().unwrap() = 0;
+        LAST_THUMB_REQUEST_MS.store(0, Ordering::Relaxed);
+        #[cfg(debug_assertions)]
         eprintln!("[taskbar] show_and_open_player ({reason})");
+        let _ = reason;
         let app2 = app.clone();
         let _ = app2.clone().run_on_main_thread(move || {
             crate::show_main_window(&app2);
@@ -270,12 +280,12 @@ mod win {
 
     /// 是否刚悬停过缩略图（DWM 要过封面图）
     fn recently_hovered_thumbnail() -> bool {
-        let last = *LAST_THUMB_REQUEST_MS.lock().unwrap();
+        let last = LAST_THUMB_REQUEST_MS.load(Ordering::Relaxed);
         last > 0 && now_ms().saturating_sub(last) < THUMB_CLICK_WINDOW_MS
     }
 
     fn mark_thumb_request() {
-        *LAST_THUMB_REQUEST_MS.lock().unwrap() = now_ms();
+        LAST_THUMB_REQUEST_MS.store(now_ms(), Ordering::Relaxed);
     }
 
     /// setup 阶段调用（窗口线程）：注册 TaskbarButtonCreated、加载图标、子类化主窗口。
@@ -670,7 +680,7 @@ mod win {
                 eprintln!("[taskbar] TaskbarButtonCreated → 挂缩略图按钮");
                 reset_taskbar_list_cache();
                 {
-                    let mut st = STATE.lock().unwrap();
+                    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
                     st.last_progress_state = 0;
                     st.last_pushed_value = None;
                 }
@@ -690,7 +700,10 @@ mod win {
                 }
                 // Win11 Snap Layouts：悬停自绘最大化按钮时返回 HTMAXBUTTON 弹出系统贴靠菜单
                 WM_NCHITTEST => {
-                    if let Some((l, t, r, b)) = *MAX_BTN_RECT.lock().unwrap() {
+                    if let Some((l, t, r, b)) = *MAX_BTN_RECT
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                    {
                         let sx = (lparam.0 & 0xffff) as i16 as i32;
                         let sy = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
                         let mut pt = POINT { x: sx, y: sy };
@@ -966,8 +979,8 @@ mod win {
         let _ = app.run_on_main_thread(move || {
             if let Some(hwnd) = main_hwnd(&app2) {
                 unsafe {
+                    // set_iconic_mode 内部已调用 DwmInvalidateIconicBitmaps，避免重复触发重绘
                     set_iconic_mode(hwnd, true);
-                    let _ = DwmInvalidateIconicBitmaps(hwnd);
                 }
             }
         });

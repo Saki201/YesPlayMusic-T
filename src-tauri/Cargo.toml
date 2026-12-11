@@ -19,7 +19,7 @@ tauri-plugin-opener = "2"
 
 # 本地服务：静态资源 + 网易云 API + /player 状态接口 + 本地音频/回调
 axum = "0.8"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "rt", "net", "fs", "io-util", "sync", "time", "macros"] }
 rust-embed = { version = "8", features = ["include-exclude"] }
 mime_guess = "2"
 ncm-api-rs = { version = "0.1", features = ["server"] }
@@ -68,16 +68,6 @@ tauri-plugin-autostart = "2"
 # Windows/桌面原生 SMTC 媒体控制与 Discord RPC
 souvlaki = "0.8"
 discord-rich-presence = "0.2"
-# UnblockNeteaseMusic 解灰（桌面版沿用原 rust-napi@0.4 同源引擎；移动端在 unm.rs 使用纯 rustls 实现）
-unm_engine = "0.4"
-unm_engine_bilibili = "0.4"
-unm_engine_kugou = "0.4"
-unm_engine_pyncm = "0.4"
-unm_engine_ytdl = "0.4"
-unm_types = "0.4"
-# 上游 bug 修复：unm_engine_ytdl 0.4.0 使用 winapi::um::winbase 但未声明 feature，
-# 利用 cargo feature 可加性在此显式启用
-winapi = { version = "0.3", features = ["winbase"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"

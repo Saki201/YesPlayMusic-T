@@ -1,14 +1,21 @@
-//! UnblockNeteaseMusic 解灰
+//! UnblockNeteaseMusic 解灰（桌面端与移动端统一纯 Rust `reqwest 0.12 + rustls` 实现）
 //!
-//! - 桌面端（`#[cfg(desktop)]`）：复用原 `unm_engine` 0.4（ytdl / bilibili / pyncm / kugou）。
-//! - 移动端（`#[cfg(not(desktop))]`，Android/iOS）：纯 Rust `reqwest 0.12 + rustls-tls` 实现
-//!   Bilibili / Kugou 双音源解灰，彻底摆脱 `native-tls-vendored` / `openssl-src` / `winapi`
-//!   交叉编译负担，体积极小且编译零 C 依赖。
+//! 彻底移除旧版 `unm_engine 0.4`（及其拉入的 `reqwest 0.11 / hyper 0.14 / openssl / native-tls / winapi`），
+//! 统一复用 `net_guard` 安全代理校验与连接池，消除桌面/移动双实现重复代码与 `"rivilege"` 拼写缺陷。
 
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::time::Duration;
 
 const UNM_SEARCH_TIMEOUT_SECS: u64 = 12;
 const UNM_RETRIEVE_TIMEOUT_SECS: u64 = 10;
+const DEFAULT_SOURCES: &[&str] = &["bilibili", "kugou"];
+
+#[derive(Clone, Debug)]
+pub struct UnmStreamTarget {
+    pub source: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
 
 fn bili_headers() -> Vec<(String, String)> {
     vec![
@@ -21,386 +28,243 @@ fn proxy_bili_audio(url: String, proxy: Option<&str>) -> Result<String, String> 
     if !url.contains("bilivideo.com") && !url.contains("hdslb.com") {
         return Ok(url);
     }
-    let url = crate::net_guard::validate_public_url(&url)?;
+    let validated = crate::net_guard::validate_public_url(&url)?;
+    let safe_proxy = proxy.and_then(crate::net_guard::sanitize_proxy_url);
     let token = crate::net_guard::register_audio_grant_with_proxy(
-        url.into(),
+        validated.into(),
         bili_headers(),
-        crate::net_guard::AudioProxyRoute::Explicit(proxy.map(str::to_owned)),
+        crate::net_guard::AudioProxyRoute::Explicit(safe_proxy),
     );
     Ok(format!("/audio-proxy?token={token}"))
 }
 
-#[cfg(desktop)]
-mod desktop_impl {
-    use super::*;
-    use std::sync::OnceLock;
-    use unm_engine::executor::Executor;
-    use unm_types::{config::ConfigManagerBuilder, Album, Artist, Context, SearchMode, Song};
+async fn http_client(proxy_uri: Option<&str>) -> Option<reqwest::Client> {
+    let cleaned = proxy_uri.map(str::trim).filter(|s| !s.is_empty());
+    crate::net_guard::shared_http_client(cleaned, Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS))
+        .await
+        .ok()
+}
 
-    /// 支持的音源（名称 → 引擎注册名），与 Electron 版默认列表一致
-    const DEFAULT_SOURCES: &[&str] = &["ytdl", "bilibili", "pyncm", "kugou"];
-
-    fn executor() -> &'static Executor {
-        static EXECUTOR: OnceLock<Executor> = OnceLock::new();
-        EXECUTOR.get_or_init(|| {
-            use std::borrow::Cow;
-            use std::sync::Arc;
-            let mut e = Executor::new();
-            e.register(
-                Cow::Borrowed(unm_engine_bilibili::ENGINE_ID),
-                Arc::new(unm_engine_bilibili::BilibiliEngine),
-            );
-            e.register(
-                Cow::Borrowed(unm_engine_kugou::ENGINE_ID),
-                Arc::new(unm_engine_kugou::KugouEngine),
-            );
-            e.register(
-                Cow::Borrowed(unm_engine_pyncm::ENGINE_ID),
-                Arc::new(unm_engine_pyncm::PyNCMEngine),
-            );
-            e.register(
-                Cow::Borrowed(unm_engine_ytdl::ENGINE_ID),
-                Arc::new(unm_engine_ytdl::YtDlEngine),
-            );
-            e
-        })
-    }
-
-    fn parse_sources(source_list_string: Option<&str>) -> Vec<String> {
-        let available: Vec<String> = executor().list().iter().map(|s| s.to_string()).collect();
-        match source_list_string {
-            Some(s) if !s.trim().is_empty() => s
-                .split(',')
-                .map(|x| x.trim().to_lowercase())
-                .filter(|x| {
-                    let ok = available.contains(x);
-                    if !ok {
-                        eprintln!("[unm] 不支持的音源: {x}");
+fn parse_sources(source_list_string: Option<&str>) -> Vec<&'static str> {
+    match source_list_string {
+        Some(s) if !s.trim().is_empty() => {
+            let mut out = Vec::new();
+            for item in s.split(',') {
+                let normalized = item.trim().to_ascii_lowercase();
+                let mapped = match normalized.as_str() {
+                    "bilibili" => Some("bilibili"),
+                    "kugou" => Some("kugou"),
+                    _ => None,
+                };
+                if let Some(src) = mapped {
+                    if !out.contains(&src) {
+                        out.push(src);
                     }
-                    ok
-                })
-                .collect(),
-            _ => DEFAULT_SOURCES.iter().map(|s| s.to_string()).collect(),
+                }
+            }
+            if out.is_empty() {
+                DEFAULT_SOURCES.to_vec()
+            } else {
+                out
+            }
         }
+        _ => DEFAULT_SOURCES.to_vec(),
     }
+}
 
-    fn ncm_track_to_song(track: &Value) -> Song {
-        let to_string = |v: &Value| match v {
-            Value::Number(n) => n.to_string(),
-            Value::String(s) => s.clone(),
-            _ => String::new(),
-        };
+fn build_keyword(track: &Value) -> (String, String, Option<i64>) {
+    let name = track
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let artists: Vec<&str> = track
+        .get("ar")
+        .or_else(|| track.get("artists"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| a.get("name").and_then(|n| n.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let keyword = if artists.is_empty() {
+        name.clone()
+    } else {
+        format!("{name} - {}", artists.join(" "))
+    };
+    let duration_ms = track
+        .get("dt")
+        .or_else(|| track.get("duration"))
+        .and_then(|v| v.as_i64());
+    (keyword, name, duration_ms)
+}
 
-        let mut song = Song::default();
-        song.id = track.get("id").map(&to_string).unwrap_or_default();
-        song.name = track
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
-        song.duration = track.get("dt").and_then(|v| v.as_i64());
+fn duration_close(target_ms: Option<i64>, candidate_ms: Option<i64>) -> bool {
+    match (target_ms, candidate_ms) {
+        (Some(t), Some(c)) if t > 0 && c > 0 => (t - c).abs() <= 15_000,
+        _ => true,
+    }
+}
 
-        if let Some(al) = track.get("al") {
-            let mut album = Album::default();
-            album.id = al.get("id").map(&to_string).unwrap_or_default();
-            album.name = al
-                .get("name")
+async fn resolve_bilibili_raw(
+    client: &reqwest::Client,
+    keyword: &str,
+    target_name: &str,
+    duration_ms: Option<i64>,
+) -> Option<UnmStreamTarget> {
+    let search_url = url::Url::parse_with_params(
+        "https://api.bilibili.com/audio/music-service-c/s",
+        &[
+            ("search_type", "music"),
+            ("page", "1"),
+            ("pagesize", "20"),
+            ("keyword", keyword),
+        ],
+    )
+    .ok()?;
+    let data: Value = tokio::time::timeout(
+        Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
+        async {
+            client
+                .get(search_url)
+                .send()
+                .await
+                .ok()?
+                .json::<Value>()
+                .await
+                .ok()
+        },
+    )
+    .await
+    .ok()??;
+    let list = data.pointer("/data/result").and_then(|v| v.as_array())?;
+    let lower_target = target_name.to_lowercase();
+    let chosen = list
+        .iter()
+        .find(|item| {
+            let title = item
+                .get("title")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
-                .to_string();
-            song.album = Some(album);
-        }
-
-        if let Some(Value::Array(ar)) = track.get("ar") {
-            song.artists = ar
-                .iter()
-                .map(|a| {
-                    let mut artist = Artist::default();
-                    artist.id = a.get("id").map(&to_string).unwrap_or_default();
-                    artist.name = a
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    artist
-                })
-                .collect();
-        }
-
-        song
-    }
-
-    /// 仅允许 PATH 中的 yt-dlp / youtube-dl 等 basename，拒绝绝对路径与参数注入
-    pub(super) fn sanitize_ytdl_exe(raw: &str) -> Option<String> {
-        let s = raw.trim();
-        if s.is_empty() {
-            return None;
-        }
-        if s.contains('/')
-            || s.contains('\\')
-            || s.contains("..")
-            || s.contains(|c: char| c.is_whitespace())
-            || s.contains('"')
-            || s.contains('\'')
-            || s.contains('|')
-            || s.contains(';')
-            || s.contains('&')
-            || (s.len() >= 2 && s.as_bytes()[1] == b':')
-        {
-            return None;
-        }
-        let name = s.to_ascii_lowercase();
-        let base = name.strip_suffix(".exe").unwrap_or(&name);
-        const ALLOWED: &[&str] = &["yt-dlp", "youtube-dl", "yt-dlp_x86", "yt-dlp_min"];
-        if ALLOWED.contains(&base) {
-            Some(s.to_string())
-        } else {
-            None
-        }
-    }
-
-    fn build_context(js: &Value) -> Context {
-        let mut ctx = Context::default();
-        ctx.enable_flac = js
-            .get("enableFlac")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-
-        if let Some(proxy) = js.get("proxyUri").and_then(|v| v.as_str()) {
-            if !proxy.is_empty() {
-                ctx.proxy_uri = Some(std::borrow::Cow::Owned(proxy.to_string()));
-            }
-        }
-
-        ctx.search_mode = match js.get("searchMode").and_then(|v| v.as_i64()) {
-            Some(1) => SearchMode::OrderFirst,
-            _ => SearchMode::FastFirst,
-        };
-
-        if let Some(Value::Object(config)) = js.get("config") {
-            let mut builder = ConfigManagerBuilder::new();
-            for (key, value) in config {
-                if let Some(v) = value.as_str() {
-                    if v.is_empty() {
-                        continue;
-                    }
-                    if key == "ytdl:exe" {
-                        match sanitize_ytdl_exe(v) {
-                            Some(safe) => {
-                                builder.set(key.clone(), safe);
-                            }
-                            None => {
-                                eprintln!("[unm] 拒绝不安全的 ytdl:exe: {v}");
-                            }
-                        }
-                    } else {
-                        builder.set(key.clone(), v.to_string());
-                    }
-                }
-            }
-            ctx.config = Some(builder.build());
-        }
-
-        ctx
-    }
-
-    pub async fn unblock(
-        source_list_string: Option<String>,
-        ncm_track: Value,
-        context: Value,
-    ) -> Value {
-        let sources = parse_sources(source_list_string.as_deref());
-        if sources.is_empty() {
-            return Value::Null;
-        }
-        eprintln!("[unm] 使用音源: {}", sources.join(", "));
-
-        let song = ncm_track_to_song(&ncm_track);
-        let ctx = build_context(&context);
-
-        let executor = executor();
-        let source_refs: Vec<std::borrow::Cow<'static, str>> = sources
-            .into_iter()
-            .map(std::borrow::Cow::Owned)
-            .collect();
-
-        let matched = match tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
-            executor.search(&source_refs, &song, &ctx),
-        )
-        .await
-        {
-            Ok(Ok(info)) => info,
-            Ok(Err(e)) => {
-                eprintln!("[unm] 搜索失败: {e}");
-                return Value::Null;
-            }
-            Err(_) => {
-                eprintln!("[unm] 搜索超时 ({UNM_SEARCH_TIMEOUT_SECS}s)");
-                return Value::Null;
-            }
-        };
-
-        let mut retrieved = match tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
-            executor.retrieve(&matched, &ctx),
-        )
-        .await
-        {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => {
-                eprintln!("[unm] 取回音源失败: {e}");
-                return Value::Null;
-            }
-            Err(_) => {
-                eprintln!("[unm] 取回音源超时 ({UNM_RETRIEVE_TIMEOUT_SECS}s)");
-                return Value::Null;
-            }
-        };
-
-        retrieved.url = match proxy_bili_audio(retrieved.url, ctx.proxy_uri.as_deref()) {
-            Ok(url) => url,
-            Err(err) => {
-                eprintln!("[unm] bilibili 音频 URL 无效: {err}");
-                return Value::Null;
-            }
-        };
-
-        serde_json::to_value(&retrieved).unwrap_or(Value::Null)
-    }
-
-    pub async fn unblock_stream(
-        source_list_string: Option<String>,
-        ncm_track: Value,
-        context: Value,
-    ) -> Option<UnmStreamTarget> {
-        let sources = parse_sources(source_list_string.as_deref());
-        if sources.is_empty() {
-            return None;
-        }
-        let song = ncm_track_to_song(&ncm_track);
-        let ctx = build_context(&context);
-        let executor = executor();
-        let source_refs: Vec<std::borrow::Cow<'static, str>> = sources
-            .into_iter()
-            .map(std::borrow::Cow::Owned)
-            .collect();
-
-        let matched = tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
-            executor.search(&source_refs, &song, &ctx),
-        )
-        .await
-        .ok()?
-        .ok()?;
-
-        let retrieved = tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
-            executor.retrieve(&matched, &ctx),
-        )
-        .await
-        .ok()?
-        .ok()?;
-
-        if retrieved.url.trim().is_empty() {
-            return None;
-        }
-        let headers =
-            if retrieved.url.contains("bilivideo.com") || retrieved.url.contains("hdslb.com") {
-                bili_headers()
-            } else {
-                Vec::new()
-            };
-        Some(UnmStreamTarget {
-            source: retrieved.source.to_string(),
-            url: retrieved.url,
-            headers,
+                .to_lowercase();
+            let dur = item
+                .get("duration")
+                .and_then(|v| v.as_i64())
+                .map(|s| s * 1000);
+            (title.contains(&lower_target) || lower_target.contains(&title))
+                && duration_close(duration_ms, dur)
         })
-    }
+        .or_else(|| list.first())?;
+    let sid = chosen.get("id").and_then(|v| match v {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) => Some(s.clone()),
+        _ => None,
+    })?;
+
+    let track_url = url::Url::parse_with_params(
+        "https://www.bilibili.com/audio/music-service-c/web/url",
+        &[("privilege", "2"), ("quality", "2"), ("sid", sid.as_str())],
+    )
+    .ok()?;
+    let track_res: Value = tokio::time::timeout(
+        Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
+        async {
+            client
+                .get(track_url)
+                .send()
+                .await
+                .ok()?
+                .json::<Value>()
+                .await
+                .ok()
+        },
+    )
+    .await
+    .ok()??;
+    let raw_url = track_res
+        .pointer("/data/cdns/0")
+        .and_then(|v| v.as_str())?
+        .to_string();
+    let headers = if raw_url.contains("bilivideo.com") || raw_url.contains("hdslb.com") {
+        bili_headers()
+    } else {
+        Vec::new()
+    };
+    Some(UnmStreamTarget {
+        source: "bilibili".to_string(),
+        url: raw_url,
+        headers,
+    })
 }
 
-#[cfg(not(desktop))]
-mod mobile_impl {
-    use super::*;
-    use serde_json::json;
+async fn resolve_kugou_raw(
+    client: &reqwest::Client,
+    keyword: &str,
+    duration_ms: Option<i64>,
+    enable_flac: bool,
+) -> Option<UnmStreamTarget> {
+    let search_url = url::Url::parse_with_params(
+        "http://mobilecdn.kugou.com/api/v3/search/song?page=1&pagesize=10",
+        &[("keyword", keyword)],
+    )
+    .ok()?;
+    let data: Value = tokio::time::timeout(
+        Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
+        async {
+            client
+                .get(search_url)
+                .send()
+                .await
+                .ok()?
+                .json::<Value>()
+                .await
+                .ok()
+        },
+    )
+    .await
+    .ok()??;
+    let list = data.pointer("/data/info").and_then(|v| v.as_array())?;
+    let chosen = list
+        .iter()
+        .find(|item| {
+            let dur = item
+                .get("duration")
+                .and_then(|v| v.as_i64())
+                .map(|s| s * 1000);
+            duration_close(duration_ms, dur)
+        })
+        .or_else(|| list.first())?;
+    let album_id = chosen
+        .get("album_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
 
-    const MOBILE_DEFAULT_SOURCES: &[&str] = &["bilibili", "kugou"];
-
-    fn build_http_client(proxy_uri: Option<&str>) -> Option<reqwest::Client> {
-        use std::sync::LazyLock;
-        static CLIENTS: LazyLock<crate::net_guard::ProxyClientCache> =
-            LazyLock::new(crate::net_guard::ProxyClientCache::default);
-        let proxy_uri = proxy_uri.map(str::trim).unwrap_or_default();
-        CLIENTS.get(proxy_uri, || {
-            let mut builder = reqwest::Client::builder()
-                .user_agent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
-                .connect_timeout(std::time::Duration::from_secs(8))
-                .timeout(std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS))
-                .pool_max_idle_per_host(2)
-                .pool_idle_timeout(std::time::Duration::from_secs(30));
-            if !proxy_uri.is_empty() {
-                if let Ok(proxy) = reqwest::Proxy::all(proxy_uri) {
-                    builder = builder.proxy(proxy);
-                }
-            }
-            builder.build().map_err(|err| err.to_string())
-        }).ok()
-    }
-
-    fn build_keyword(track: &Value) -> (String, String, Option<i64>) {
-        let name = track
-            .get("name")
+    let keys: &[&str] = if enable_flac {
+        &["sqhash", "320hash", "hash"]
+    } else {
+        &["320hash", "hash"]
+    };
+    for key_name in keys {
+        let Some(hash) = chosen
+            .get(*key_name)
             .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let artists: Vec<&str> = track
-            .get("ar")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|a| a.get("name").and_then(|n| n.as_str()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let keyword = if artists.is_empty() {
-            name.clone()
-        } else {
-            format!("{name} - {}", artists.join(" "))
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
         };
-        let duration_ms = track.get("dt").and_then(|v| v.as_i64());
-        (keyword, name, duration_ms)
-    }
-
-    fn duration_close(target_ms: Option<i64>, candidate_ms: Option<i64>) -> bool {
-        match (target_ms, candidate_ms) {
-            (Some(t), Some(c)) if t > 0 && c > 0 => (t - c).abs() <= 15_000,
-            _ => true,
-        }
-    }
-
-    async fn resolve_bilibili(
-        client: &reqwest::Client,
-        keyword: &str,
-        target_name: &str,
-        duration_ms: Option<i64>,
-        proxy_uri: Option<&str>,
-    ) -> Option<Value> {
-        let search_url = url::Url::parse_with_params(
-            "https://api.bilibili.com/audio/music-service-c/s",
-            &[
-                ("search_type", "music"),
-                ("page", "1"),
-                ("pagesize", "20"),
-                ("keyword", keyword),
-            ],
+        let key = format!("{hash}kgcloudv2");
+        let play_url = url::Url::parse_with_params(
+            "http://trackercdn.kugou.com/i/v2/?appid=1005&pid=2&cmd=25&behavior=play",
+            &[("key", key.as_str()), ("hash", hash), ("album_id", album_id)],
         )
         .ok()?;
-        let data: Value = tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
+        let play_res: Option<Value> = tokio::time::timeout(
+            Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
             async {
                 client
-                    .get(search_url)
+                    .get(play_url)
                     .send()
                     .await
                     .ok()?
@@ -410,342 +274,68 @@ mod mobile_impl {
             },
         )
         .await
-        .ok()??;
-        let list = data.pointer("/data/result").and_then(|v| v.as_array())?;
-        let lower_target = target_name.to_lowercase();
-        let chosen = list
-            .iter()
-            .find(|item| {
-                let title = item
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_lowercase();
-                let dur = item.get("duration").and_then(|v| v.as_i64()).map(|s| s * 1000);
-                (title.contains(&lower_target) || lower_target.contains(&title))
-                    && duration_close(duration_ms, dur)
-            })
-            .or_else(|| list.first())?;
-        let sid = chosen
-            .get("id")
-            .and_then(|v| match v {
-                Value::Number(n) => Some(n.to_string()),
-                Value::String(s) => Some(s.clone()),
-                _ => None,
-            })?;
-
-        let track_url = url::Url::parse_with_params(
-            "https://www.bilibili.com/audio/music-service-c/web/url",
-            &[("rivilege", "2"), ("quality", "2"), ("sid", sid.as_str())],
-        )
-        .ok()?;
-        let track_res: Value = tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
-            async {
-                client
-                    .get(track_url)
-                    .send()
-                    .await
-                    .ok()?
-                    .json::<Value>()
-                    .await
-                    .ok()
-            },
-        )
-        .await
-        .ok()??;
-        let raw_url = track_res
-            .pointer("/data/cdns/0")
-            .and_then(|v| v.as_str())?
-            .to_string();
-
-        let final_url = proxy_bili_audio(raw_url, proxy_uri).ok()?;
-        Some(json!({ "source": "bilibili", "url": final_url }))
-    }
-
-    async fn resolve_kugou(
-        client: &reqwest::Client,
-        keyword: &str,
-        duration_ms: Option<i64>,
-        enable_flac: bool,
-    ) -> Option<Value> {
-        let search_url = url::Url::parse_with_params(
-            "http://mobilecdn.kugou.com/api/v3/search/song?page=1&pagesize=10",
-            &[("keyword", keyword)],
-        )
-        .ok()?;
-        let data: Value = tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
-            async {
-                client
-                    .get(search_url)
-                    .send()
-                    .await
-                    .ok()?
-                    .json::<Value>()
-                    .await
-                    .ok()
-            },
-        )
-        .await
-        .ok()??;
-        let list = data.pointer("/data/info").and_then(|v| v.as_array())?;
-        let chosen = list
-            .iter()
-            .find(|item| {
-                let dur = item.get("duration").and_then(|v| v.as_i64()).map(|s| s * 1000);
-                duration_close(duration_ms, dur)
-            })
-            .or_else(|| list.first())?;
-        let album_id = chosen
-            .get("album_id")
+        .ok()
+        .flatten();
+        if let Some(url) = play_res
+            .as_ref()
+            .and_then(|v| v.pointer("/url/0"))
             .and_then(|v| v.as_str())
-            .unwrap_or_default();
-
-        let keys: &[&str] = if enable_flac {
-            &["sqhash", "320hash", "hash"]
-        } else {
-            &["320hash", "hash"]
-        };
-        for key_name in keys {
-            let Some(hash) = chosen
-                .get(*key_name)
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-            else {
-                continue;
-            };
-            let key = format!("{hash}kgcloudv2");
-            let play_url = url::Url::parse_with_params(
-                "http://trackercdn.kugou.com/i/v2/?appid=1005&pid=2&cmd=25&behavior=play",
-                &[("key", key.as_str()), ("hash", hash), ("album_id", album_id)],
-            )
-            .ok()?;
-            let play_res: Option<Value> = tokio::time::timeout(
-                std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
-                async {
-                    client
-                        .get(play_url)
-                        .send()
-                        .await
-                        .ok()?
-                        .json::<Value>()
-                        .await
-                        .ok()
-                },
-            )
-            .await
-            .ok()
-            .flatten();
-            if let Some(url) = play_res
-                .as_ref()
-                .and_then(|v| v.pointer("/url/0"))
-                .and_then(|v| v.as_str())
-                .filter(|s| s.starts_with("http"))
-            {
-                return Some(json!({ "source": "kugou", "url": url }));
-            }
+            .filter(|s| s.starts_with("http"))
+        {
+            return Some(UnmStreamTarget {
+                source: "kugou".to_string(),
+                url: url.to_string(),
+                headers: Vec::new(),
+            });
         }
-        None
+    }
+    None
+}
+
+async fn resolve_inner(
+    source_list_string: Option<String>,
+    ncm_track: Value,
+    context: Value,
+) -> Option<(UnmStreamTarget, Option<String>)> {
+    let proxy_uri = context
+        .get("proxyUri")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let enable_flac = context
+        .get("enableFlac")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let client = http_client(proxy_uri.as_deref()).await?;
+    let (keyword, name, duration_ms) = build_keyword(&ncm_track);
+    if keyword.is_empty() {
+        return None;
     }
 
-    pub async fn unblock(
-        source_list_string: Option<String>,
-        ncm_track: Value,
-        context: Value,
-    ) -> Value {
-        let proxy_uri = context
-            .get("proxyUri")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.trim().is_empty());
-        let enable_flac = context
-            .get("enableFlac")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-        let Some(client) = build_http_client(proxy_uri) else {
-            return Value::Null;
-        };
-        let (keyword, name, duration_ms) = build_keyword(&ncm_track);
-        if keyword.is_empty() {
-            return Value::Null;
-        }
-
-        let sources: Vec<String> = match source_list_string.as_deref() {
-            Some(s) if !s.trim().is_empty() => {
-                let parsed: Vec<String> = s
-                    .split(',')
-                    .map(|x| x.trim().to_lowercase())
-                    .filter(|x| matches!(x.as_str(), "bilibili" | "kugou"))
-                    .collect();
-                if parsed.is_empty() {
-                    MOBILE_DEFAULT_SOURCES.iter().map(|x| x.to_string()).collect()
-                } else {
-                    parsed
-                }
-            }
-            _ => MOBILE_DEFAULT_SOURCES.iter().map(|x| x.to_string()).collect(),
-        };
-
-        for src in sources {
-            let res = match src.as_str() {
-                "bilibili" => resolve_bilibili(&client, &keyword, &name, duration_ms, proxy_uri).await,
-                "kugou" => resolve_kugou(&client, &keyword, duration_ms, enable_flac).await,
-                _ => None,
-            };
-            if let Some(val) = res {
-                return val;
-            }
-        }
-        Value::Null
-    }
-
-    async fn resolve_bilibili_stream(
-        client: &reqwest::Client,
-        keyword: &str,
-        target_name: &str,
-        duration_ms: Option<i64>,
-    ) -> Option<UnmStreamTarget> {
-        let search_url = url::Url::parse_with_params(
-            "https://api.bilibili.com/audio/music-service-c/s",
-            &[
-                ("search_type", "music"),
-                ("page", "1"),
-                ("pagesize", "20"),
-                ("keyword", keyword),
-            ],
-        )
-        .ok()?;
-        let data: Value = tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_SEARCH_TIMEOUT_SECS),
-            async { client.get(search_url).send().await.ok()?.json::<Value>().await.ok() },
-        )
-        .await
-        .ok()??;
-        let list = data.pointer("/data/result").and_then(|v| v.as_array())?;
-        let lower_target = target_name.to_lowercase();
-        let chosen = list
-            .iter()
-            .find(|item| {
-                let title = item
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_lowercase();
-                let dur = item.get("duration").and_then(|v| v.as_i64()).map(|s| s * 1000);
-                (title.contains(&lower_target) || lower_target.contains(&title))
-                    && duration_close(duration_ms, dur)
-            })
-            .or_else(|| list.first())?;
-        let sid = chosen.get("id").and_then(|v| match v {
-            Value::Number(n) => Some(n.to_string()),
-            Value::String(s) => Some(s.clone()),
+    for src in parse_sources(source_list_string.as_deref()) {
+        let hit = match src {
+            "bilibili" => resolve_bilibili_raw(&client, &keyword, &name, duration_ms).await,
+            "kugou" => resolve_kugou_raw(&client, &keyword, duration_ms, enable_flac).await,
             _ => None,
-        })?;
-        let track_url = url::Url::parse_with_params(
-            "https://www.bilibili.com/audio/music-service-c/web/url",
-            &[("rivilege", "2"), ("quality", "2"), ("sid", sid.as_str())],
-        )
-        .ok()?;
-        let track_res: Value = tokio::time::timeout(
-            std::time::Duration::from_secs(UNM_RETRIEVE_TIMEOUT_SECS),
-            async { client.get(track_url).send().await.ok()?.json::<Value>().await.ok() },
-        )
-        .await
-        .ok()??;
-        let raw_url = track_res.pointer("/data/cdns/0").and_then(|v| v.as_str())?.to_string();
-        let mut headers = Vec::new();
-        if raw_url.contains("bilivideo.com") || raw_url.contains("hdslb.com") {
-            headers.push(("Referer".to_string(), "https://www.bilibili.com/".to_string()));
-            headers.push(("User-Agent".to_string(), "okhttp/3.4.1".to_string()));
-        }
-        Some(UnmStreamTarget {
-            source: "bilibili".to_string(),
-            url: raw_url,
-            headers,
-        })
-    }
-
-    pub async fn unblock_stream(
-        source_list_string: Option<String>,
-        ncm_track: Value,
-        context: Value,
-    ) -> Option<UnmStreamTarget> {
-        let proxy_uri = context
-            .get("proxyUri")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.trim().is_empty());
-        let enable_flac = context
-            .get("enableFlac")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-        let client = build_http_client(proxy_uri)?;
-        let (keyword, name, duration_ms) = build_keyword(&ncm_track);
-        if keyword.is_empty() {
-            return None;
-        }
-        let sources: Vec<String> = match source_list_string.as_deref() {
-            Some(s) if !s.trim().is_empty() => {
-                let parsed: Vec<String> = s
-                    .split(',')
-                    .map(|x| x.trim().to_lowercase())
-                    .filter(|x| matches!(x.as_str(), "bilibili" | "kugou"))
-                    .collect();
-                if parsed.is_empty() {
-                    MOBILE_DEFAULT_SOURCES.iter().map(|x| x.to_string()).collect()
-                } else {
-                    parsed
-                }
-            }
-            _ => MOBILE_DEFAULT_SOURCES.iter().map(|x| x.to_string()).collect(),
         };
-        for src in sources {
-            match src.as_str() {
-                "bilibili" => {
-                    if let Some(t) = resolve_bilibili_stream(&client, &keyword, &name, duration_ms).await {
-                        return Some(t);
-                    }
-                }
-                "kugou" => {
-                    if let Some(val) = resolve_kugou(&client, &keyword, duration_ms, enable_flac).await {
-                        if let Some(url) = val.get("url").and_then(|v| v.as_str()) {
-                            return Some(UnmStreamTarget {
-                                source: "kugou".to_string(),
-                                url: url.to_string(),
-                                headers: Vec::new(),
-                            });
-                        }
-                    }
-                }
-                _ => {}
-            }
+        if let Some(target) = hit {
+            return Some((target, proxy_uri));
         }
-        None
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct UnmStreamTarget {
-    pub source: String,
-    pub url: String,
-    pub headers: Vec<(String, String)>,
+    None
 }
 
 /// 供批量下载引擎使用的流式 UNM 解灰入口：
-/// 与 `unblock_music` 的区别在于绝不把 Bilibili 等大音频转成 Base64 塞进内存，
-/// 而是返回真实公网 URL 与必要请求头（如 Referer / UA），由下载引擎直接流式落盘。
+/// 返回真实公网 URL 与必要请求头（如 Referer / UA），由下载引擎直接流式落盘，不污染播放代理令牌池。
 pub async fn resolve_stream_target(
     source_list_string: Option<String>,
     ncm_track: Value,
     context: Value,
 ) -> Option<UnmStreamTarget> {
-    #[cfg(desktop)]
-    {
-        desktop_impl::unblock_stream(source_list_string, ncm_track, context).await
-    }
-    #[cfg(not(desktop))]
-    {
-        mobile_impl::unblock_stream(source_list_string, ncm_track, context).await
-    }
+    resolve_inner(source_list_string, ncm_track, context)
+        .await
+        .map(|(target, _)| target)
 }
 
 #[tauri::command]
@@ -754,29 +344,51 @@ pub async fn unblock_music(
     ncm_track: Value,
     context: Value,
 ) -> Value {
-    #[cfg(desktop)]
-    {
-        desktop_impl::unblock(source_list_string, ncm_track, context).await
-    }
-    #[cfg(not(desktop))]
-    {
-        mobile_impl::unblock(source_list_string, ncm_track, context).await
-    }
+    let Some((target, proxy_uri)) = resolve_inner(source_list_string, ncm_track, context).await
+    else {
+        return Value::Null;
+    };
+    let final_url = if target.source == "bilibili" {
+        match proxy_bili_audio(target.url, proxy_uri.as_deref()) {
+            Ok(u) => u,
+            Err(_) => return Value::Null,
+        }
+    } else {
+        target.url
+    };
+    json!({
+        "source": target.source,
+        "url": final_url,
+    })
 }
 
-#[cfg(all(test, desktop))]
+#[cfg(test)]
 mod tests {
-    use super::desktop_impl::sanitize_ytdl_exe;
+    use super::{build_keyword, duration_close, parse_sources};
+    use serde_json::json;
 
     #[test]
-    fn sanitize_ytdl_exe_allows_basename_and_rejects_paths() {
-        assert_eq!(sanitize_ytdl_exe("yt-dlp"), Some("yt-dlp".to_string()));
+    fn parse_sources_normalizes_and_dedups() {
+        assert_eq!(parse_sources(None), vec!["bilibili", "kugou"]);
         assert_eq!(
-            sanitize_ytdl_exe("yt-dlp.exe"),
-            Some("yt-dlp.exe".to_string())
+            parse_sources(Some("ytdl, Kugou, bilibili, kugou")),
+            vec!["kugou", "bilibili"]
         );
-        assert_eq!(sanitize_ytdl_exe("C:\\tools\\yt-dlp.exe"), None);
-        assert_eq!(sanitize_ytdl_exe("yt-dlp --exec calc"), None);
-        assert_eq!(sanitize_ytdl_exe("cmd.exe"), None);
+        assert_eq!(parse_sources(Some("unknown")), vec!["bilibili", "kugou"]);
+    }
+
+    #[test]
+    fn build_keyword_and_duration_tolerance() {
+        let track = json!({
+            "name": "晴天",
+            "dt": 269000,
+            "ar": [{ "name": "周杰伦" }]
+        });
+        let (kw, name, dt) = build_keyword(&track);
+        assert_eq!(kw, "晴天 - 周杰伦");
+        assert_eq!(name, "晴天");
+        assert_eq!(dt, Some(269000));
+        assert!(duration_close(Some(269000), Some(260000)));
+        assert!(!duration_close(Some(269000), Some(200000)));
     }
 }

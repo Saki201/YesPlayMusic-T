@@ -8,9 +8,14 @@ use serde_json::Value;
 use std::{
     fs,
     path::PathBuf,
-    sync::{Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, OnceLock,
+    },
+    time::Duration,
 };
 use tauri::Manager;
+use tokio::sync::Notify;
 
 /// 便携版数据目录探测：若可执行文件同级目录存在 `portable.flag` 文件或 `data` 文件夹，
 /// 则将所有配置、索引、自定义背景与 WebView2 数据目录统一落盘到 `<exe_dir>/data`，实现真绿色便携。
@@ -52,8 +57,10 @@ pub fn app_data_dir(app: &tauri::AppHandle) -> PathBuf {
 }
 
 pub struct Settings {
-    data: Mutex<Value>,
-    path: PathBuf,
+    data: Arc<Mutex<Value>>,
+    path: Arc<PathBuf>,
+    dirty: Arc<AtomicBool>,
+    notify: Arc<Notify>,
 }
 
 /// 在不截断旧目标文件的前提下原子替换文件（Windows 借助短重试；失败则保留旧文件完整并清理临时文件）
@@ -113,23 +120,85 @@ pub fn atomic_write_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<(), St
 impl Settings {
     pub fn load(app: &tauri::AppHandle) -> Self {
         let dir = app_data_dir(app);
-        let path = dir.join("settings.json");
+        let path = Arc::new(dir.join("settings.json"));
 
-        let data = fs::read_to_string(&path)
+        let data = fs::read_to_string(path.as_ref())
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_else(|| serde_json::json!({}));
 
-        Self {
-            data: Mutex::new(data),
-            path,
+        let data = Arc::new(Mutex::new(data));
+        let dirty = Arc::new(AtomicBool::new(false));
+        let notify = Arc::new(Notify::new());
+
+        // 后台单写协程：将高频设置变更（如滑块拖拽、托盘切换、快捷键）合并防抖后在阻塞池原子落盘，
+        // 彻底避免在 Tokio worker 线程或 Win32 UI 主线程中阻塞 fsync / thread::sleep。
+        {
+            let data = Arc::clone(&data);
+            let path = Arc::clone(&path);
+            let dirty = Arc::clone(&dirty);
+            let notify = Arc::clone(&notify);
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    notify.notified().await;
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                    if !dirty.swap(false, Ordering::AcqRel) {
+                        continue;
+                    }
+                    let serialized = {
+                        let guard = data.lock().unwrap_or_else(|e| e.into_inner());
+                        serde_json::to_string_pretty(&*guard).ok()
+                    };
+                    if let Some(text) = serialized {
+                        let path_clone = Arc::clone(&path);
+                        let _ = tokio::task::spawn_blocking(move || {
+                            let _ = atomic_write_bytes(path_clone.as_ref(), text.as_bytes());
+                        })
+                        .await;
+                    }
+                }
+            });
         }
+
+        Self {
+            data,
+            path,
+            dirty,
+            notify,
+        }
+    }
+
+    fn lock_data(&self) -> std::sync::MutexGuard<'_, Value> {
+        self.data.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn schedule_save(&self) {
+        self.dirty.store(true, Ordering::Release);
+        self.notify.notify_one();
     }
 
     fn save(&self, data: &Value) -> Result<(), String> {
         let text = serde_json::to_string_pretty(data)
             .map_err(|e| format!("序列化设置失败: {e}"))?;
-        atomic_write_bytes(&self.path, text.as_bytes())
+        let res = atomic_write_bytes(self.path.as_ref(), text.as_bytes());
+        if res.is_ok() {
+            self.dirty.store(false, Ordering::Release);
+        }
+        res
+    }
+
+    /// 进程退出前强制落盘所有待刷新的异步防抖写入
+    pub fn flush_sync(&self) {
+        if !self.dirty.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let text = {
+            let guard = self.lock_data();
+            serde_json::to_string_pretty(&*guard).ok()
+        };
+        if let Some(text) = text {
+            let _ = atomic_write_bytes(self.path.as_ref(), text.as_bytes());
+        }
     }
 
     /// 串行事务更新顶层键：在同一把锁内读改写并原子落盘，失败自动回滚内存快照
@@ -137,7 +206,7 @@ impl Settings {
     where
         F: FnOnce(Option<&Value>) -> Result<Value, String>,
     {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.lock_data();
         let prev = data.get(key).cloned();
         let next = f(prev.as_ref())?;
         data[key] = next.clone();
@@ -152,22 +221,21 @@ impl Settings {
         Ok(next)
     }
 
-    /// 更新 settings 子对象（前端推送的 state.settings）
+    /// 更新 settings 子对象（前端推送的 state.settings），内存即时生效 + 异步合并防抖落盘
     pub fn update_settings(&self, settings: Value) -> Value {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.lock_data();
         if data.get("settings") == Some(&settings) {
             return settings;
         }
         let previous = std::mem::replace(&mut data["settings"], settings);
-        let _ = self.save(&data);
+        drop(data);
+        self.schedule_save();
         previous
     }
 
     /// 读取 settings.<key> 字符串值
     pub fn get_setting_str(&self, key: &str) -> Option<String> {
-        self.data
-            .lock()
-            .unwrap()
+        self.lock_data()
             .get("settings")
             .and_then(|s| s.get(key))
             .and_then(|v| v.as_str())
@@ -177,9 +245,7 @@ impl Settings {
     /// 读取 settings.<key> 原始值
     #[allow(dead_code)]
     pub fn get_setting(&self, key: &str) -> Option<Value> {
-        self.data
-            .lock()
-            .unwrap()
+        self.lock_data()
             .get("settings")
             .and_then(|s| s.get(key))
             .cloned()
@@ -188,16 +254,22 @@ impl Settings {
     /// 读取/写入顶层键（如 proxy、lxSources、downloadConfig）
     #[allow(dead_code)]
     pub fn get_root(&self, key: &str) -> Option<Value> {
-        self.data.lock().unwrap().get(key).cloned()
+        self.lock_data().get(key).cloned()
     }
 
     pub fn set_root(&self, key: &str, value: Value) {
-        let _ = self.try_set_root(key, value);
+        let mut data = self.lock_data();
+        if data.get(key) == Some(&value) {
+            return;
+        }
+        data[key] = value;
+        drop(data);
+        self.schedule_save();
     }
 
     /// 带错误传播的顶层键原子落盘，失败时回滚内存快照
     pub fn try_set_root(&self, key: &str, value: Value) -> Result<(), String> {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.lock_data();
         let prev = data.get(key).cloned();
         data[key] = value;
         if let Err(e) = self.save(&data) {
@@ -211,30 +283,32 @@ impl Settings {
         Ok(())
     }
 
-    /// 原子修改顶层对象键中的单个字段（读改写在同一把锁内完成，避免并发丢键）
+    /// 原子修改顶层对象键中的单个字段（读改写在同一把锁内完成，异步防抖落盘）
     pub fn set_root_key(&self, root: &str, key: &str, value: Value) {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.lock_data();
         if !data.get(root).map(|v| v.is_object()).unwrap_or(false) {
             data[root] = serde_json::json!({});
         }
         data[root][key] = value;
-        let _ = self.save(&data);
+        drop(data);
+        self.schedule_save();
     }
 
-    /// 写入 settings.<key>
+    /// 写入 settings.<key>（内存即时更新 + 异步防抖落盘）
     pub fn set_setting(&self, key: &str, value: Value) {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.lock_data();
         if !data.get("settings").map(|s| s.is_object()).unwrap_or(false) {
             data["settings"] = serde_json::json!({});
         }
         data["settings"][key] = value;
-        let _ = self.save(&data);
+        drop(data);
+        self.schedule_save();
     }
 
     /// 修改 settings.shortcuts 中指定 id 的某个字段
     /// （对照 ipcMain.js 'updateShortcut'：kind 为 'shortcut' 或 'globalShortcut'）
     pub fn update_shortcut(&self, id: &str, kind: &str, accel: &str) {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.lock_data();
         let shortcuts = data
             .get_mut("settings")
             .and_then(|s| s.get_mut("shortcuts"))
@@ -246,7 +320,8 @@ impl Settings {
                     break;
                 }
             }
-            let _ = self.save(&data);
+            drop(data);
+            self.schedule_save();
         }
     }
 }

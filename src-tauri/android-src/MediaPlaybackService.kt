@@ -255,7 +255,7 @@ class MediaPlaybackService : Service() {
         ) {
           syncPlayback(now)
         }
-        if (metadataChanged || playingChanged) {
+        if (metadataChanged || playingChanged || !foregroundActive) {
           updateNotification()
         }
       }

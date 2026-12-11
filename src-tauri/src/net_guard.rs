@@ -16,6 +16,43 @@ pub const MAX_REDIRECTS: usize = 5;
 const AUDIO_TOKEN_TTL: Duration = Duration::from_secs(20 * 60);
 const AUDIO_TOKEN_MAX_ENTRIES: usize = 128;
 
+/// 校验并规范化代理 URL（白名单协议 + 合法 host:port，拒绝空白/控制字符，
+/// 防止恶意配置注入 WebView2 `--proxy-server=` 启动参数或 SSRF）。
+pub(crate) fn sanitize_proxy_url(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.chars().any(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '"' | '\'' | '`' | ';' | '&' | '|' | '\\' | '<' | '>')
+    }) {
+        return None;
+    }
+    let parsed = Url::parse(s).ok()?;
+    if !matches!(
+        parsed.scheme(),
+        "http" | "https" | "socks" | "socks4" | "socks5"
+    ) {
+        return None;
+    }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || (!parsed.path().is_empty() && parsed.path() != "/")
+    {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    let port = parsed.port()?;
+    if host.is_empty() || port == 0 {
+        return None;
+    }
+    Some(format!("{}://{}:{}", parsed.scheme(), host, port))
+}
+
 pub const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 /// 完整 IPv4 非公网/保留段检测
@@ -251,7 +288,7 @@ async fn safe_http_client(
     };
     if let Some(raw) = proxy_uri {
         let safe_proxy =
-            crate::ipc::sanitize_proxy_url(raw).ok_or_else(|| "非法代理配置".to_string())?;
+            sanitize_proxy_url(raw).ok_or_else(|| "非法代理配置".to_string())?;
         let url = Url::parse(&safe_proxy).map_err(|_| "非法代理配置".to_string())?;
         let mut pinned_proxy = None;
         if url.port_or_known_default() == Some(INTERNAL_SERVICE_PORT) {
@@ -300,6 +337,79 @@ async fn safe_http_client(
                     .dns_resolver(Arc::new(SafeDnsResolver))
                     .build()
                     .map_err(|e| format!("创建安全 HTTP 客户端失败: {e}"))
+            })
+            .clone()
+    }
+}
+
+/// 供 `unm` / `ncbl` / `update` 等共享的安全池化 HTTP 客户端（含代理校验与 27232 端口隔离）
+pub(crate) async fn shared_http_client(
+    proxy_uri: Option<&str>,
+    dns_timeout: Duration,
+) -> Result<reqwest::Client, String> {
+    static SHARED_DIRECT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static SHARED_PROXY: LazyLock<ProxyClientCache> = LazyLock::new(ProxyClientCache::default);
+
+    let builder = || {
+        reqwest::Client::builder()
+            .no_proxy()
+            .user_agent(DEFAULT_UA)
+            .connect_timeout(Duration::from_secs(8))
+            .read_timeout(Duration::from_secs(30))
+            .pool_max_idle_per_host(4)
+            .pool_idle_timeout(Duration::from_secs(45))
+    };
+
+    if let Some(raw) = proxy_uri.map(str::trim).filter(|s| !s.is_empty()) {
+        let safe_proxy = sanitize_proxy_url(raw).ok_or_else(|| "非法代理配置".to_string())?;
+        let url = Url::parse(&safe_proxy).map_err(|_| "非法代理配置".to_string())?;
+        let mut pinned_proxy = None;
+        if url.port_or_known_default() == Some(INTERNAL_SERVICE_PORT) {
+            let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+            if host.trim_end_matches('.').eq_ignore_ascii_case("localhost") {
+                return Err(INTERNAL_PROXY_ERROR.to_string());
+            }
+            match host.parse::<IpAddr>() {
+                Ok(ip) if is_internal_proxy_ip(ip) => return Err(INTERNAL_PROXY_ERROR.to_string()),
+                Ok(_) => {}
+                Err(_) => {
+                    let mut addrs = tokio::time::timeout(
+                        dns_timeout,
+                        tokio::net::lookup_host((host, INTERNAL_SERVICE_PORT)),
+                    )
+                    .await
+                    .map_err(|_| format!("代理域名解析超时({host})"))?
+                    .map_err(|err| format!("代理域名解析失败({host}): {err}"))?
+                    .collect::<Vec<_>>();
+                    validate_proxy_answers(&addrs)?;
+                    addrs.sort_unstable();
+                    addrs.dedup();
+                    pinned_proxy = Some((host, addrs));
+                }
+            }
+        }
+        let cache_key = match &pinned_proxy {
+            Some((_, addrs)) => format!("{safe_proxy}\n{addrs:?}"),
+            None => safe_proxy.clone(),
+        };
+        SHARED_PROXY.get(&cache_key, || {
+            let proxy =
+                reqwest::Proxy::all(&safe_proxy).map_err(|e| format!("代理初始化失败: {e}"))?;
+            let mut client = builder().proxy(proxy);
+            if let Some((host, addrs)) = pinned_proxy {
+                client = client.resolve_to_addrs(host, &addrs);
+            }
+            client
+                .build()
+                .map_err(|e| format!("创建共享代理客户端失败: {e}"))
+        })
+    } else {
+        SHARED_DIRECT
+            .get_or_init(|| {
+                builder()
+                    .dns_resolver(Arc::new(SafeDnsResolver))
+                    .build()
+                    .map_err(|e| format!("创建共享直连客户端失败: {e}"))
             })
             .clone()
     }
@@ -370,31 +480,9 @@ pub async fn execute_safe_request(
     let client = safe_http_client(proxy, remaining()?.unwrap_or(cap).min(cap)).await?;
 
     for hop in 0..=MAX_REDIRECTS {
-        let mut req_url = current_url.clone();
-        let mut forced_host_header = None;
-        if proxy.is_some() {
-            let host = current_url
-                .host_str()
-                .ok_or_else(|| "URL 缺少主机名".to_string())?;
-            let port = current_url.port_or_known_default().unwrap_or(80);
-            let addrs =
-                resolve_public_addrs(host, port, remaining()?.unwrap_or(cap).min(cap)).await?;
-            // HTTP 可直接固定公网 IP。显式 HTTPS 代理仍使用原域名建立 CONNECT 和校验 TLS。
-            if current_url.scheme() == "http"
-                && current_url
-                    .host()
-                    .is_some_and(|host| matches!(host, url::Host::Domain(_)))
-            {
-                req_url
-                    .set_ip_host(addrs[0].ip())
-                    .map_err(|_| "无法固定代理目标地址".to_string())?;
-                forced_host_header = Some(match current_url.port() {
-                    Some(port) => format!("{host}:{port}"),
-                    None => host.to_owned(),
-                });
-            }
-        }
-
+        // 代理模式下跳过本地 DNS 解析（防 DNS 泄露至代理外与本地污染域名误杀），
+        // 非法私网/回环字面量已由 validate_public_url 拦截，代理端本身已通过 27232 守卫。
+        let req_url = current_url.clone();
         let mut req_builder = client.request(current_method.clone(), req_url);
         if let Some(timeout) = remaining()? {
             req_builder = req_builder.timeout(timeout);
@@ -409,11 +497,6 @@ pub async fn execute_safe_request(
                     continue;
                 }
                 hdr_map.insert(name, val);
-            }
-        }
-        if let Some(host_val) = forced_host_header {
-            if let Ok(hv) = HeaderValue::from_str(&host_val) {
-                hdr_map.insert(reqwest::header::HOST, hv);
             }
         }
         req_builder = req_builder.headers(hdr_map);
