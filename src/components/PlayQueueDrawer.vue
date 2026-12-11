@@ -1,5 +1,6 @@
 <template>
   <transition
+    appear
     name="queue-fade"
     @enter="onDrawerEnter"
     @after-enter="onDrawerAfterEnter"
@@ -331,6 +332,10 @@ export default {
   mounted() {
     window.addEventListener('keydown', this.onKeydown);
     window.addEventListener('resize', this.onQueueResize);
+    if (this.showQueueDrawer) {
+      this.visibleEnd = Math.max(PAGE_SIZE, (this.player.current || 0) + 40);
+      this.$nextTick(this.scrollToCurrent);
+    }
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown);

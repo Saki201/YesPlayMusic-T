@@ -1,5 +1,6 @@
 <template>
   <transition
+    appear
     name="dl-drawer-fade"
     @enter="onDrawerEnter"
     @after-enter="onDrawerAfterEnter"
@@ -371,15 +372,18 @@ export default {
     },
   },
   watch: {
-    showDownloadDrawer(open) {
-      if (open) {
-        refreshDownloadState().catch(() => {});
-        if (this.activeTabCount === 0 && this.summary.completed > 0) {
-          this.activeTab = 'completed';
-        } else if (this.activeTabCount > 0) {
-          this.activeTab = 'active';
+    showDownloadDrawer: {
+      immediate: true,
+      handler(open) {
+        if (open) {
+          refreshDownloadState().catch(() => {});
+          if (this.activeTabCount === 0 && this.summary.completed > 0) {
+            this.activeTab = 'completed';
+          } else if (this.activeTabCount > 0) {
+            this.activeTab = 'active';
+          }
         }
-      }
+      },
     },
   },
   created() {

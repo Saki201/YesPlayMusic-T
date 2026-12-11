@@ -147,15 +147,19 @@ export default {
         this._progressTimer = null;
         if (!this.show) NProgress.start();
       }, 1000);
-      getRecommendPlayList(10, false).then(items => {
-        this.recommendPlaylist.items = items;
-        if (this._progressTimer) {
-          clearTimeout(this._progressTimer);
-          this._progressTimer = null;
-        }
-        NProgress.done();
-        this.show = true;
-      });
+      getRecommendPlayList(10, false)
+        .then(items => {
+          this.recommendPlaylist.items = items;
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (this._progressTimer) {
+            clearTimeout(this._progressTimer);
+            this._progressTimer = null;
+          }
+          NProgress.done();
+          this.show = true;
+        });
       newAlbums({
         area: this.settings.musicLanguage ?? 'ALL',
         limit: 10,

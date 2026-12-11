@@ -529,7 +529,7 @@ pub fn run() {
             download::init(app.handle());
 
             let url: tauri::Url = if cfg!(debug_assertions) {
-                "http://localhost:20201".parse().unwrap()
+                "http://127.0.0.1:20201".parse().unwrap()
             } else {
                 "http://127.0.0.1:27232".parse().unwrap()
             };

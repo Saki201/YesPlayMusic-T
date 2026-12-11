@@ -63,19 +63,22 @@ async fn player_handler() -> Json<Value> {
 /// 拦截来自外部网页的跨站访问/CSRF，仅放行同源与本地开发代理请求
 async fn reject_cross_site(req: Request, next: Next) -> Response {
     let headers = req.headers();
-    if let Some(site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
-        if site.eq_ignore_ascii_case("cross-site") {
-            return (StatusCode::FORBIDDEN, "cross-site request rejected").into_response();
-        }
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    let origin_allowed = origin.map(|o| {
+        o == "http://127.0.0.1:27232"
+            || o == "http://localhost:27232"
+            || o.starts_with("http://localhost:2020")
+            || o.starts_with("http://127.0.0.1:2020")
+            || o == "null"
+    });
+    if origin_allowed == Some(false) {
+        return (StatusCode::FORBIDDEN, "forbidden origin").into_response();
     }
-    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        let allowed = origin == "http://127.0.0.1:27232"
-            || origin == "http://localhost:27232"
-            || origin.starts_with("http://localhost:2020")
-            || origin.starts_with("http://127.0.0.1:2020")
-            || origin == "null";
-        if !allowed {
-            return (StatusCode::FORBIDDEN, "forbidden origin").into_response();
+    if origin_allowed != Some(true) {
+        if let Some(site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
+            if site.eq_ignore_ascii_case("cross-site") {
+                return (StatusCode::FORBIDDEN, "cross-site request rejected").into_response();
+            }
         }
     }
     next.run(req).await

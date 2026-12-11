@@ -25,9 +25,21 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [vue()],
     resolve: {
-      alias: {
-        '@': path.resolve(__dirname, 'src'),
-      },
+      alias: [
+        {
+          find: '@/shells/activeShell',
+          replacement: path.resolve(
+            __dirname,
+            isAndroid
+              ? 'src/shells/mobileShell.js'
+              : 'src/shells/desktopShell.js'
+          ),
+        },
+        {
+          find: '@',
+          replacement: path.resolve(__dirname, 'src'),
+        },
+      ],
       extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.vue'],
     },
     define: {
@@ -73,6 +85,9 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1',
       port: devPort,
       strictPort: isTauri,
+      warmup: {
+        clientFiles: ['./src/main.js', './src/App.vue'],
+      },
       proxy: {
         '/api': isTauri
           ? {

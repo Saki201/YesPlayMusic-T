@@ -1,5 +1,6 @@
 <template>
   <transition
+    appear
     name="bdl-fade"
     @enter="onModalEnter"
     @after-enter="onModalAfterEnter"
@@ -348,6 +349,15 @@ export default {
   mounted() {
     window.addEventListener('resize', this.updateTrackWindow);
     window.addEventListener('keydown', this.onKeydown);
+    if (this.modal.show) {
+      this.listNameInput = this.modal.listName || '';
+      this.selectedQuality = this.cfg.quality || 'lossless';
+      this.selectedFolderMode = this.cfg.folderMode || 'list';
+      this.filterQuery = '';
+      this.lastClickedIdx = -1;
+      this.initAllSelected();
+      this.$nextTick(this.updateTrackWindow);
+    }
   },
   beforeUnmount() {
     clearTimeout(this.filterTimer);

@@ -5,7 +5,7 @@
   "identifier": "com.qier222.yesplaymusic-t",
   "build": {
     "beforeDevCommand": "pnpm tauri:web-serve",
-    "devUrl": "http://localhost:20201",
+    "devUrl": "http://127.0.0.1:20201",
     "beforeBuildCommand": "pnpm tauri:web-build",
     "frontendDist": "http://127.0.0.1:27232"
   },

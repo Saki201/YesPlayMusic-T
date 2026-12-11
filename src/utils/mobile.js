@@ -38,15 +38,11 @@ let duckRestoreVolume = null;
 let lastAndroidSync;
 
 function ensureMobileStyles() {
-  if (mobileStylesLoaded) return;
+  if (process.env.IS_ANDROID === true || mobileStylesLoaded) return;
   mobileStylesLoaded = true;
   import('@/assets/css/mobile.scss').catch(() => {
     mobileStylesLoaded = false;
   });
-}
-
-if (process.env.IS_ANDROID === true) {
-  ensureMobileStyles();
 }
 
 // 从全屏播放页进入艺人/专辑等详情子页时的返回锚点：

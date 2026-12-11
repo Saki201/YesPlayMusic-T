@@ -142,7 +142,7 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     }
 
     let url: tauri::Url = if cfg!(debug_assertions) {
-        "http://localhost:20201/osd-lyrics.html".parse().unwrap()
+        "http://127.0.0.1:20201/osd-lyrics.html".parse().unwrap()
     } else {
         "http://127.0.0.1:27232/osd-lyrics.html".parse().unwrap()
     };

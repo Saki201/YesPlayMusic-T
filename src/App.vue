@@ -104,12 +104,14 @@
       />
     </transition>
     <MobileTabBar v-if="isMobile" :show="showNavbar && !showLyrics" />
-    <PlayQueueDrawer v-if="enablePlayer" />
-    <DownloadDrawer v-if="isTauri" />
-    <ModalBatchDownload v-if="isTauri" />
+    <PlayQueueDrawer v-if="enablePlayer && mountedOverlays.queue" />
+    <DownloadDrawer v-if="isTauri && mountedOverlays.download" />
+    <ModalBatchDownload v-if="isTauri && mountedOverlays.batchDownload" />
     <Toast />
-    <ModalAddTrackToPlaylist v-if="isAccountLoggedIn" />
-    <ModalNewPlaylist v-if="isAccountLoggedIn" />
+    <ModalAddTrackToPlaylist
+      v-if="isAccountLoggedIn && mountedOverlays.addTrack"
+    />
+    <ModalNewPlaylist v-if="isAccountLoggedIn && mountedOverlays.newPlaylist" />
     <transition v-if="enablePlayer && isMobile" name="slide-up">
       <MobileLyrics v-if="lyricsMounted" v-show="showLyrics" />
     </transition>
@@ -128,44 +130,25 @@ import { getBlurredImage } from '@/utils/blurImage';
 import { mobileState, setMobileHeader } from '@/utils/mobile';
 import { mapState } from 'vuex';
 
-// 桌面端外壳与主视图按需分包：移动端完全跳过桌面资源加载与解析
-const Scrollbar = defineAsyncComponent(
-  () => import('./components/Scrollbar.vue')
-);
-const Navbar = defineAsyncComponent(() => import('./components/Navbar.vue'));
-const Player = defineAsyncComponent(() => import('./components/Player.vue'));
-const Lyrics = defineAsyncComponent(() => import('./views/lyrics.vue'));
-const HomeView = defineAsyncComponent(() => import('./views/home.vue'));
-const ExploreView = defineAsyncComponent(() => import('./views/explore.vue'));
-const LibraryView = defineAsyncComponent(() => import('./views/library.vue'));
+import {
+  Scrollbar,
+  Navbar,
+  Player,
+  Lyrics,
+  HomeView,
+  ExploreView,
+  LibraryView,
+  MobileTabBar,
+  MobileTopBar,
+  MobileSearchOverlay,
+  MobilePlayerBar,
+  MobileLyrics,
+  MobileHome,
+  MobileExplore,
+  MobileLibrary,
+} from '@/shells/activeShell';
 
-// 移动端外壳与主视图按需分包：桌面端零加载移动端代码与样式
-const MobileTabBar = defineAsyncComponent(
-  () => import('./components/MobileTabBar.vue')
-);
-const MobileTopBar = defineAsyncComponent(
-  () => import('./components/mobile/MobileTopBar.vue')
-);
-const MobileSearchOverlay = defineAsyncComponent(
-  () => import('./components/mobile/MobileSearchOverlay.vue')
-);
-const MobilePlayerBar = defineAsyncComponent(
-  () => import('./components/mobile/MobilePlayerBar.vue')
-);
-const MobileLyrics = defineAsyncComponent(
-  () => import('./components/mobile/MobileLyrics.vue')
-);
-const MobileHome = defineAsyncComponent(
-  () => import('./views/mobile/MobileHome.vue')
-);
-const MobileExplore = defineAsyncComponent(
-  () => import('./views/mobile/MobileExplore.vue')
-);
-const MobileLibrary = defineAsyncComponent(
-  () => import('./views/mobile/MobileLibrary.vue')
-);
-
-// 非首屏浮层抽屉与弹窗按需异步挂载，减小主入口初始体积
+// 默认关闭的抽屉与弹窗改为首次打开时再按需异步加载，避免启动期编译/挂载冗余组件
 const PlayQueueDrawer = defineAsyncComponent(
   () => import('./components/PlayQueueDrawer.vue')
 );
@@ -250,6 +233,13 @@ export default {
       ],
       mobileKeepAliveComponents: ['Login'],
       lyricsMounted: false,
+      mountedOverlays: {
+        queue: false,
+        download: false,
+        batchDownload: false,
+        addTrack: false,
+        newPlaylist: false,
+      },
       lyricsPrewarmTimer: null,
       hiddenTrimTimer: null,
       customBgBlurredUrl: '',
@@ -264,6 +254,10 @@ export default {
       'player',
       'enableScrolling',
       'data',
+      'showQueueDrawer',
+      'showDownloadDrawer',
+      'batchDownloadModal',
+      'modals',
     ]),
     isAccountLoggedIn() {
       return isAccountLoggedIn();
@@ -386,6 +380,36 @@ export default {
           if (seq !== this.customBgBlurSeq) return;
           this.customBgBlurredUrl = dataUrl || '';
         });
+      },
+    },
+    showQueueDrawer: {
+      immediate: true,
+      handler(val) {
+        if (val) this.mountedOverlays.queue = true;
+      },
+    },
+    showDownloadDrawer: {
+      immediate: true,
+      handler(val) {
+        if (val) this.mountedOverlays.download = true;
+      },
+    },
+    'batchDownloadModal.show': {
+      immediate: true,
+      handler(val) {
+        if (val) this.mountedOverlays.batchDownload = true;
+      },
+    },
+    'modals.addTrackToPlaylistModal.show': {
+      immediate: true,
+      handler(val) {
+        if (val) this.mountedOverlays.addTrack = true;
+      },
+    },
+    'modals.newPlaylistModal.show': {
+      immediate: true,
+      handler(val) {
+        if (val) this.mountedOverlays.newPlaylist = true;
       },
     },
     showLyrics: {
