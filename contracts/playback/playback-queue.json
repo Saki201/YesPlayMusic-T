@@ -1,0 +1,27 @@
+{
+  "queue": {
+    "entries": [[1, 42], [2, "local:a"], [3, 42], [4, "007"]],
+    "shuffled": [4, 3, 1, 2]
+  },
+  "state": {
+    "queueRevision": 5,
+    "cursor": 1,
+    "current": 3,
+    "track": {
+      "id": 42,
+      "name": "重复曲目",
+      "dt": 180000,
+      "artists": [],
+      "album": null
+    },
+    "upNext": [[5, 42], [6, "local:b"]],
+    "repeatMode": "all",
+    "reversed": true,
+    "volume": 0.8,
+    "volumeBeforeMuted": 0.75,
+    "personalFm": false,
+    "positionMs": 1234,
+    "playWhenReady": false,
+    "playId": "play-1"
+  }
+}

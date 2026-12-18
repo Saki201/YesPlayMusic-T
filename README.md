@@ -175,7 +175,8 @@ src/store/              Vuex 4 状态与本地持久化
 src/utils/              播放器、音质/MIME 校验、EQ 引擎、缓存与 Tauri 桥接
 src/views/              页面视图（首页、发现、音乐库、歌词/评论、设置等）
 src-tauri/              Tauri 2 Windows 桌面端与 Rust 本地服务
-public/                 静态资源（含桌面歌词页 osd-lyrics.html）
+osd-lyrics.html         桌面歌词的 Vite 入口，Android 构建排除
+public/                 原样复制的静态资源
 scripts/                辅助构建脚本（任务栏图标生成等）
 images/                 README 截图资源
 ```

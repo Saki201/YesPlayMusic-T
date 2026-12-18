@@ -1,19 +1,45 @@
-// Tauri 桥接层必须最先执行（在任何模块级 window.require('electron') 之前）
-import '@/utils/tauriBridge';
+// 尽早注册宿主错误监听，以便记录应用初始化失败。
+import {
+  disposeTauriBridge,
+  installTauriBridge,
+  reportStartupFailure,
+} from '@/utils/tauriBridge';
 import { createApp } from 'vue';
 import App from './App.vue';
 import router from './router';
-import store from './store';
+import store, { ensurePlayer } from './store';
 import i18n from '@/locale';
 import { registerSvgIcons } from '@/assets/icons';
 import filters from '@/utils/filters';
-import { dailyTask } from '@/utils/common';
+import { changeAppearance, dailyTask } from '@/utils/common';
+import { disposeIpcRenderer } from '@/utils/ipcRenderer';
 import { initMobileBridge } from '@/utils/mobile';
+import {
+  addEventListenerDisposable,
+  createDisposableScope,
+  createIdempotentDisposer,
+  getPlatformAdapter,
+  isTauriEnv,
+} from '@/utils/platformAdapter';
+import { startOsdLyrics } from '@/playback/client/lyrics';
+import { startMediaControls } from '@/playback/client/media';
+import { startPlatformProjection } from '@/playback/client/platform';
+import { startPlayback } from '@/playback/client/host';
+import { extensionManager, startExtensions } from '@/extensions/manager';
+import { exportPlaybackBackup } from '@/playback/html/storage';
+import { clearDB } from '@/utils/db';
 import '@/assets/css/global.scss';
 import NProgress from 'nprogress';
 import '@/assets/css/nprogress.css';
 
-window.resetApp = () => {
+window.resetApp = async () => {
+  stop({ unmount: true, disposeBridge: true });
+  const adapter = getPlatformAdapter();
+  const caps = adapter.getCapabilities();
+  if (caps.isTauri && caps.hasTauriCore) {
+    await adapter.invokeTauri('playback_reset');
+  }
+  await clearDB();
   localStorage.clear();
   indexedDB.deleteDatabase('yesplaymusic');
   document.cookie.split(';').forEach(function (c) {
@@ -30,16 +56,13 @@ console.log(
 );
 
 NProgress.configure({ showSpinner: false, trickleSpeed: 100 });
-dailyTask();
 
 // 暴露 store 供桌面端桥接与快捷键层读取
 window.__YPM_STORE__ = store;
+window.__YPM_EXTENSIONS__ = extensionManager;
+window.exportPlaybackBackup = () => exportPlaybackBackup(store.state.player);
 
-const app = createApp(App);
-
-registerSvgIcons(app);
-app.config.globalProperties.$filters = filters;
-app.config.globalProperties.$copyText = async text => {
+async function copyText(text) {
   const str = String(text ?? '');
   if (navigator.clipboard && navigator.clipboard.writeText) {
     await navigator.clipboard.writeText(str);
@@ -56,10 +79,96 @@ app.config.globalProperties.$copyText = async text => {
     document.body.removeChild(textarea);
   }
   return str;
-};
+}
 
-app.use(store);
-app.use(router);
-app.use(i18n);
-initMobileBridge(store, router);
-app.mount('#app');
+let activeScope;
+let mountedApp;
+
+export function stop({ unmount = true, disposeBridge = true } = {}) {
+  const scope = activeScope;
+  activeScope = null;
+  disposeIpcRenderer();
+  scope?.dispose();
+  if (unmount && mountedApp) {
+    const app = mountedApp;
+    mountedApp = null;
+    app.unmount();
+  }
+  if (disposeBridge) disposeTauriBridge();
+}
+
+function mountApp(scope) {
+  // Vue 应用卸载后不能复用，重启时为本轮注册独立的卸载钩子。
+  const app = createApp(App);
+  registerSvgIcons(app);
+  app.config.globalProperties.$filters = filters;
+  app.config.globalProperties.$copyText = copyText;
+  app.use(store);
+  app.use(router);
+  app.use(i18n);
+  app.onUnmount(() => {
+    if (activeScope !== scope) return;
+    mountedApp = null;
+    stop({ unmount: false });
+  });
+  mountedApp = app;
+  app.mount('#app');
+}
+
+export async function start() {
+  stop({ unmount: true, disposeBridge: false });
+  if (isTauriEnv()) {
+    installTauriBridge();
+  }
+
+  const scope = createDisposableScope();
+  activeScope = scope;
+  const stopThisRun = createIdempotentDisposer(() => {
+    if (activeScope === scope) stop();
+    else scope.dispose();
+  });
+
+  try {
+    const player = ensurePlayer();
+    scope.add(() => player?.dispose?.());
+
+    const colorScheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const applyAppearance = () => {
+      const { appearance, windowBackdrop } = store.state.settings;
+      changeAppearance(appearance, windowBackdrop);
+    };
+    const onSchemeChange = () => {
+      if (store.state.settings.appearance === 'auto') applyAppearance();
+    };
+    applyAppearance();
+    if (colorScheme) {
+      scope.add(
+        addEventListenerDisposable(colorScheme, 'change', onSchemeChange)
+      );
+    }
+
+    const startup = new AbortController();
+    scope.add(() => startup.abort());
+    scope.add(await startPlayback(store, startup.signal));
+    if (activeScope !== scope) return stopThisRun;
+
+    scope.add(await startExtensions(store));
+    if (activeScope !== scope) return stopThisRun;
+
+    scope.add(initMobileBridge(store, router));
+    scope.add(startMediaControls(store));
+    scope.add(startOsdLyrics(player));
+    scope.add(startPlatformProjection(player));
+
+    if (activeScope !== scope) return stopThisRun;
+    mountApp(scope);
+    if (activeScope !== scope) return stopThisRun;
+    dailyTask();
+    return stopThisRun;
+  } catch (err) {
+    if (activeScope !== scope) return stopThisRun;
+    stop({ disposeBridge: false });
+    throw err;
+  }
+}
+start().catch(reportStartupFailure);

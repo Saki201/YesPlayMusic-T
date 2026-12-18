@@ -1,0 +1,4352 @@
+{
+  "started": "2026-12-17T16:04:05+08:00",
+  "gitHead": "c4984fe327e41cec23318430e2ff8a6dda337ab0",
+  "build": "audio-benchmark/release",
+  "exeSha256": "04fe15c75ba820afa761201d435c5cc798ebca14e6f5ec1438367d64af66168e",
+  "format": "wav",
+  "sampleRateHz": 48000,
+  "sourceDelayMs": 180,
+  "preopen": false,
+  "system": "Windows-10-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "logicalCores": 32,
+  "ramBytes": 16296714240,
+  "soakSeconds": 0,
+  "steadySeconds": 0,
+  "processColumns": [
+    "phase",
+    "elapsedMs",
+    "cpuPctOneCore",
+    "rssBytes",
+    "processes",
+    "mainCpuPctOneCore",
+    "mainThreads"
+  ],
+  "scriptSha256": "f4a478bafd0f602cbe318de2cd44c7ce3b2a2f6257f2ed997786f29906993557",
+  "mediaSha256": "a5f5ebf2259813ed335fbdba26f55d3a1448df480f20bc0d8b12bec9131f1977",
+  "html": {
+    "phases": {
+      "first": [
+        {
+          "readyMs": 322.30000000074506,
+          "startMs": 322.5999999977648,
+          "handoffMs": 0.29999999701976776,
+          "intentMs": 512.3999999985099,
+          "clockMs": 536.1999999992549,
+          "firstPositionMs": 3.105,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        }
+      ],
+      "warmup": [
+        {
+          "readyMs": 68.69999999925494,
+          "startMs": 69,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 69,
+          "clockMs": 135.69999999925494,
+          "firstPositionMs": 0.205,
+          "seekMs": 0.8999999985098839,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 79.90000000223517,
+          "startMs": 80.10000000149012,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 80.10000000149012,
+          "clockMs": 144.60000000149012,
+          "firstPositionMs": 3.518,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 78.89999999850988,
+          "startMs": 79.10000000149012,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 79.10000000149012,
+          "clockMs": 138.30000000074506,
+          "firstPositionMs": 3.8930000000000002,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        }
+      ],
+      "measured": [
+        {
+          "readyMs": 44.19999999925494,
+          "startMs": 44.30000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 44.30000000074506,
+          "clockMs": 102.80000000074506,
+          "firstPositionMs": 3.197,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 72.09999999776483,
+          "startMs": 72.19999999925494,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 72.19999999925494,
+          "clockMs": 132.30000000074506,
+          "firstPositionMs": 4.209,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 67.5,
+          "startMs": 67.69999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 67.69999999925494,
+          "clockMs": 127.89999999850988,
+          "firstPositionMs": 0.451,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 74.69999999925494,
+          "startMs": 74.89999999850988,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 74.89999999850988,
+          "clockMs": 132.19999999925494,
+          "firstPositionMs": 3.982,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 79.29999999701977,
+          "startMs": 79.5,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 79.5,
+          "clockMs": 136.89999999850988,
+          "firstPositionMs": 2.305,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 73.10000000149012,
+          "startMs": 73.20000000298023,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 73.20000000298023,
+          "clockMs": 147.20000000298023,
+          "firstPositionMs": 4.715,
+          "seekMs": 0.5999999977648258,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 76.39999999850988,
+          "startMs": 76.60000000149012,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 76.60000000149012,
+          "clockMs": 134.10000000149012,
+          "firstPositionMs": 2.436,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 68.39999999850988,
+          "startMs": 68.39999999850988,
+          "handoffMs": 0,
+          "intentMs": 68.39999999850988,
+          "clockMs": 123.29999999701977,
+          "firstPositionMs": 2.7720000000000002,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 66.80000000074506,
+          "startMs": 67,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 67,
+          "clockMs": 124.80000000074506,
+          "firstPositionMs": 4.774,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 67.69999999925494,
+          "startMs": 67.80000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 67.80000000074506,
+          "clockMs": 128.60000000149012,
+          "firstPositionMs": 0.482,
+          "seekMs": 1.0999999977648258,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 74.80000000074506,
+          "startMs": 75,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 75,
+          "clockMs": 131.10000000149012,
+          "firstPositionMs": 1.771,
+          "seekMs": 1.199999999254942,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 76.30000000074506,
+          "startMs": 76.80000000074506,
+          "handoffMs": 0.5,
+          "intentMs": 76.80000000074506,
+          "clockMs": 135.19999999925494,
+          "firstPositionMs": 3.4160000000000004,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 68.80000000074506,
+          "startMs": 69,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 69,
+          "clockMs": 125.80000000074506,
+          "firstPositionMs": 3.78,
+          "seekMs": 0.5999999977648258,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 72.80000000074506,
+          "startMs": 73.10000000149012,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 73.10000000149012,
+          "clockMs": 129.89999999850988,
+          "firstPositionMs": 1.5150000000000001,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 69,
+          "startMs": 69.19999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 69.19999999925494,
+          "clockMs": 134.60000000149012,
+          "firstPositionMs": 1.942,
+          "seekMs": 1.199999999254942,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 79.39999999850988,
+          "startMs": 79.59999999776483,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 79.59999999776483,
+          "clockMs": 136.39999999850988,
+          "firstPositionMs": 4.496,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 66.19999999925494,
+          "startMs": 66.30000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 66.30000000074506,
+          "clockMs": 128.10000000149012,
+          "firstPositionMs": 6.1659999999999995,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 66.5,
+          "startMs": 66.70000000298023,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 66.70000000298023,
+          "clockMs": 126.60000000149012,
+          "firstPositionMs": 4.276000000000001,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 71.89999999850988,
+          "startMs": 72.19999999925494,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 72.19999999925494,
+          "clockMs": 136.59999999776483,
+          "firstPositionMs": 3.793,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 64.5,
+          "startMs": 64.69999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 64.69999999925494,
+          "clockMs": 121.80000000074506,
+          "firstPositionMs": 1.2,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 76.60000000149012,
+          "startMs": 76.80000000074506,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 76.80000000074506,
+          "clockMs": 136.90000000223517,
+          "firstPositionMs": 3.901,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 76.89999999850988,
+          "startMs": 77,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 77,
+          "clockMs": 135.89999999850988,
+          "firstPositionMs": 0.465,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 76.10000000149012,
+          "startMs": 76.40000000223517,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 76.40000000223517,
+          "clockMs": 134.40000000223517,
+          "firstPositionMs": 1.974,
+          "seekMs": 0.5999999977648258,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 71.69999999925494,
+          "startMs": 71.80000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 71.80000000074506,
+          "clockMs": 129.5,
+          "firstPositionMs": 4.866,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 65.09999999776483,
+          "startMs": 65.39999999850988,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 65.39999999850988,
+          "clockMs": 122.39999999850988,
+          "firstPositionMs": 0.422,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 66.69999999925494,
+          "startMs": 66.80000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 66.80000000074506,
+          "clockMs": 118.60000000149012,
+          "firstPositionMs": 0.263,
+          "seekMs": 0.5999999977648258,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 71.60000000149012,
+          "startMs": 71.69999999925494,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 71.69999999925494,
+          "clockMs": 126.69999999925494,
+          "firstPositionMs": 3.065,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 65.89999999850988,
+          "startMs": 66.10000000149012,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 66.10000000149012,
+          "clockMs": 117.5,
+          "firstPositionMs": 1.078,
+          "seekMs": 0.3999999985098839,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 68.19999999925494,
+          "startMs": 68.29999999701977,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 68.29999999701977,
+          "clockMs": 121.09999999776483,
+          "firstPositionMs": 1.303,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 69.69999999925494,
+          "startMs": 69.90000000223517,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 69.90000000223517,
+          "clockMs": 128.5,
+          "firstPositionMs": 4.296,
+          "seekMs": 0.4000000022351742,
+          "seekErrorMs": 0
+        }
+      ],
+      "switch": [
+        {
+          "readyMs": 48.899999998509884,
+          "startMs": 49.100000001490116,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 49.100000001490116,
+          "clockMs": 59.899999998509884,
+          "firstPositionMs": 0.521
+        },
+        {
+          "readyMs": 32.600000001490116,
+          "startMs": 32.80000000074506,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.80000000074506,
+          "clockMs": 44.80000000074506,
+          "firstPositionMs": 5.118
+        },
+        {
+          "readyMs": 30.899999998509884,
+          "startMs": 31.099999997764826,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.099999997764826,
+          "clockMs": 37,
+          "firstPositionMs": 2.431
+        },
+        {
+          "readyMs": 30.5,
+          "startMs": 30.599999997764826,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 30.599999997764826,
+          "clockMs": 42,
+          "firstPositionMs": 4.277
+        },
+        {
+          "readyMs": 31.800000000745058,
+          "startMs": 32,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32,
+          "clockMs": 38,
+          "firstPositionMs": 2.46
+        },
+        {
+          "readyMs": 30.100000001490116,
+          "startMs": 30.300000000745058,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.300000000745058,
+          "clockMs": 41.30000000074506,
+          "firstPositionMs": 3.8600000000000003
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.300000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.300000000745058,
+          "clockMs": 37.5,
+          "firstPositionMs": 1.363
+        },
+        {
+          "readyMs": 36.400000002235174,
+          "startMs": 36.5,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 36.5,
+          "clockMs": 42.19999999925494,
+          "firstPositionMs": 3.5959999999999996
+        },
+        {
+          "readyMs": 29,
+          "startMs": 29.200000002980232,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 29.200000002980232,
+          "clockMs": 42.20000000298023,
+          "firstPositionMs": 5.691
+        },
+        {
+          "readyMs": 32.099999997764826,
+          "startMs": 32.29999999701977,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.29999999701977,
+          "clockMs": 37.899999998509884,
+          "firstPositionMs": 3.622
+        },
+        {
+          "readyMs": 29.800000000745058,
+          "startMs": 29.899999998509884,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.899999998509884,
+          "clockMs": 41.600000001490116,
+          "firstPositionMs": 5.263999999999999
+        },
+        {
+          "readyMs": 31.799999997019768,
+          "startMs": 31.899999998509884,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.899999998509884,
+          "clockMs": 38,
+          "firstPositionMs": 3.301
+        },
+        {
+          "readyMs": 38.5,
+          "startMs": 38.69999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 38.69999999925494,
+          "clockMs": 57.899999998509884,
+          "firstPositionMs": 1.085
+        },
+        {
+          "readyMs": 31.800000000745058,
+          "startMs": 32.100000001490116,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 32.100000001490116,
+          "clockMs": 43.600000001490116,
+          "firstPositionMs": 4.654
+        },
+        {
+          "readyMs": 32.099999997764826,
+          "startMs": 32.19999999925494,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 32.19999999925494,
+          "clockMs": 39.399999998509884,
+          "firstPositionMs": 4.126
+        },
+        {
+          "readyMs": 30.199999999254942,
+          "startMs": 30.300000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.300000000745058,
+          "clockMs": 41.80000000074506,
+          "firstPositionMs": 5.829
+        },
+        {
+          "readyMs": 32.099999997764826,
+          "startMs": 32.19999999925494,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 32.19999999925494,
+          "clockMs": 38.599999997764826,
+          "firstPositionMs": 4.396
+        },
+        {
+          "readyMs": 32.20000000298023,
+          "startMs": 32.400000002235174,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.400000002235174,
+          "clockMs": 38.70000000298023,
+          "firstPositionMs": 3.428
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.400000002235174,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 31.400000002235174,
+          "clockMs": 37.600000001490116,
+          "firstPositionMs": 1.024
+        },
+        {
+          "readyMs": 29,
+          "startMs": 29.300000000745058,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 29.300000000745058,
+          "clockMs": 42,
+          "firstPositionMs": 2.8600000000000003
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.099999997764826,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 30.099999997764826,
+          "clockMs": 42,
+          "firstPositionMs": 4.8549999999999995
+        },
+        {
+          "readyMs": 29.300000000745058,
+          "startMs": 29.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.5,
+          "clockMs": 35.30000000074506,
+          "firstPositionMs": 0.32699999999999996
+        },
+        {
+          "readyMs": 28.799999997019768,
+          "startMs": 29,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 29,
+          "clockMs": 39.79999999701977,
+          "firstPositionMs": 0.066
+        },
+        {
+          "readyMs": 29.300000000745058,
+          "startMs": 29.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.5,
+          "clockMs": 40.600000001490116,
+          "firstPositionMs": 0.71
+        },
+        {
+          "readyMs": 29.800000000745058,
+          "startMs": 30,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30,
+          "clockMs": 41.100000001490116,
+          "firstPositionMs": 1.656
+        },
+        {
+          "readyMs": 30.799999997019768,
+          "startMs": 31.199999999254942,
+          "handoffMs": 0.4000000022351742,
+          "intentMs": 31.199999999254942,
+          "clockMs": 42.099999997764826,
+          "firstPositionMs": 3.7889999999999997
+        },
+        {
+          "readyMs": 30.400000002235174,
+          "startMs": 30.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.600000001490116,
+          "clockMs": 36.19999999925494,
+          "firstPositionMs": 0.058
+        },
+        {
+          "readyMs": 29.900000002235174,
+          "startMs": 30.100000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.100000001490116,
+          "clockMs": 41.100000001490116,
+          "firstPositionMs": 1.24
+        },
+        {
+          "readyMs": 33,
+          "startMs": 33.099999997764826,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 33.099999997764826,
+          "clockMs": 39.29999999701977,
+          "firstPositionMs": 0.342
+        },
+        {
+          "readyMs": 32.20000000298023,
+          "startMs": 32.400000002235174,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.400000002235174,
+          "clockMs": 45.600000001490116,
+          "firstPositionMs": 6.2
+        },
+        {
+          "readyMs": 29.199999999254942,
+          "startMs": 29.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.399999998509884,
+          "clockMs": 35,
+          "firstPositionMs": 1.271
+        },
+        {
+          "readyMs": 29.199999999254942,
+          "startMs": 29.299999997019768,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.299999997019768,
+          "clockMs": 40.899999998509884,
+          "firstPositionMs": 1.913
+        },
+        {
+          "readyMs": 29.5,
+          "startMs": 29.699999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.699999999254942,
+          "clockMs": 40.600000001490116,
+          "firstPositionMs": 2.733
+        },
+        {
+          "readyMs": 33.599999997764826,
+          "startMs": 33.69999999925494,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 33.69999999925494,
+          "clockMs": 39.399999998509884,
+          "firstPositionMs": 2.2039999999999997
+        },
+        {
+          "readyMs": 34.19999999925494,
+          "startMs": 34.30000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 34.30000000074506,
+          "clockMs": 40.399999998509884,
+          "firstPositionMs": 2.488
+        },
+        {
+          "readyMs": 30.100000001490116,
+          "startMs": 30.200000002980232,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.200000002980232,
+          "clockMs": 43.900000002235174,
+          "firstPositionMs": 6.5
+        },
+        {
+          "readyMs": 31.5,
+          "startMs": 31.599999997764826,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 31.599999997764826,
+          "clockMs": 37.5,
+          "firstPositionMs": 3.9760000000000004
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.300000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.300000000745058,
+          "clockMs": 37,
+          "firstPositionMs": 0.9600000000000001
+        },
+        {
+          "readyMs": 29,
+          "startMs": 29.100000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 29.100000001490116,
+          "clockMs": 41.70000000298023,
+          "firstPositionMs": 2.715
+        },
+        {
+          "readyMs": 28,
+          "startMs": 28.299999997019768,
+          "handoffMs": 0.29999999701976776,
+          "intentMs": 28.299999997019768,
+          "clockMs": 39.899999998509884,
+          "firstPositionMs": 2.699
+        },
+        {
+          "readyMs": 28.299999997019768,
+          "startMs": 28.399999998509884,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 28.399999998509884,
+          "clockMs": 40.19999999925494,
+          "firstPositionMs": 2.8600000000000003
+        },
+        {
+          "readyMs": 27.800000000745058,
+          "startMs": 28,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 28,
+          "clockMs": 39.5,
+          "firstPositionMs": 2.578
+        },
+        {
+          "readyMs": 29.900000002235174,
+          "startMs": 30.100000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.100000001490116,
+          "clockMs": 42.5,
+          "firstPositionMs": 5.074999999999999
+        },
+        {
+          "readyMs": 29.400000002235174,
+          "startMs": 29.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.600000001490116,
+          "clockMs": 35.80000000074506,
+          "firstPositionMs": 0.816
+        },
+        {
+          "readyMs": 29.800000000745058,
+          "startMs": 30,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30,
+          "clockMs": 41,
+          "firstPositionMs": 1.906
+        },
+        {
+          "readyMs": 29.300000000745058,
+          "startMs": 29.400000002235174,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 29.400000002235174,
+          "clockMs": 39.900000002235174,
+          "firstPositionMs": 1.7409999999999999
+        },
+        {
+          "readyMs": 30.099999997764826,
+          "startMs": 30.299999997019768,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.299999997019768,
+          "clockMs": 42.5,
+          "firstPositionMs": 4.179
+        },
+        {
+          "readyMs": 30.5,
+          "startMs": 30.599999997764826,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 30.599999997764826,
+          "clockMs": 36.29999999701977,
+          "firstPositionMs": 0.47
+        },
+        {
+          "readyMs": 31,
+          "startMs": 31.200000002980232,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 31.200000002980232,
+          "clockMs": 42,
+          "firstPositionMs": 2.575
+        },
+        {
+          "readyMs": 31.800000000745058,
+          "startMs": 32,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32,
+          "clockMs": 38,
+          "firstPositionMs": 0.5770000000000001
+        },
+        {
+          "readyMs": 30.399999998509884,
+          "startMs": 30.5,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.5,
+          "clockMs": 41.899999998509884,
+          "firstPositionMs": 2.618
+        },
+        {
+          "readyMs": 29.700000002980232,
+          "startMs": 29.900000002235174,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.900000002235174,
+          "clockMs": 42.30000000074506,
+          "firstPositionMs": 4.823
+        },
+        {
+          "readyMs": 30.900000002235174,
+          "startMs": 31.199999999254942,
+          "handoffMs": 0.29999999701976776,
+          "intentMs": 31.199999999254942,
+          "clockMs": 36.900000002235174,
+          "firstPositionMs": 1.621
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.399999998509884,
+          "clockMs": 44.5,
+          "firstPositionMs": 6.13
+        },
+        {
+          "readyMs": 32.29999999701977,
+          "startMs": 32.399999998509884,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 32.399999998509884,
+          "clockMs": 38,
+          "firstPositionMs": 4.268
+        },
+        {
+          "readyMs": 30.199999999254942,
+          "startMs": 30.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.399999998509884,
+          "clockMs": 36.79999999701977,
+          "firstPositionMs": 0.9650000000000001
+        },
+        {
+          "readyMs": 32.600000001490116,
+          "startMs": 32.600000001490116,
+          "handoffMs": 0,
+          "intentMs": 32.600000001490116,
+          "clockMs": 38.899999998509884,
+          "firstPositionMs": 0.056
+        },
+        {
+          "readyMs": 30.5,
+          "startMs": 30.600000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.600000001490116,
+          "clockMs": 41.5,
+          "firstPositionMs": 1.4400000000000002
+        },
+        {
+          "readyMs": 35,
+          "startMs": 35.100000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 35.100000001490116,
+          "clockMs": 41.400000002235174,
+          "firstPositionMs": 2.891
+        },
+        {
+          "readyMs": 29.899999998509884,
+          "startMs": 30,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30,
+          "clockMs": 43.80000000074506,
+          "firstPositionMs": 6.757
+        },
+        {
+          "readyMs": 29.599999997764826,
+          "startMs": 29.799999997019768,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.799999997019768,
+          "clockMs": 35.5,
+          "firstPositionMs": 2.196
+        },
+        {
+          "readyMs": 35.399999998509884,
+          "startMs": 35.69999999925494,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 35.69999999925494,
+          "clockMs": 42.5,
+          "firstPositionMs": 4.621
+        },
+        {
+          "readyMs": 29.699999999254942,
+          "startMs": 29.899999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.899999998509884,
+          "clockMs": 40.399999998509884,
+          "firstPositionMs": 5.13
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.5,
+          "clockMs": 36.19999999925494,
+          "firstPositionMs": 1.3010000000000002
+        },
+        {
+          "readyMs": 28.400000002235174,
+          "startMs": 28.5,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 28.5,
+          "clockMs": 40.100000001490116,
+          "firstPositionMs": 1.343
+        },
+        {
+          "readyMs": 28,
+          "startMs": 28.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 28.199999999254942,
+          "clockMs": 40.69999999925494,
+          "firstPositionMs": 2.142
+        },
+        {
+          "readyMs": 29.399999998509884,
+          "startMs": 29.600000001490116,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 29.600000001490116,
+          "clockMs": 41,
+          "firstPositionMs": 3.1350000000000002
+        },
+        {
+          "readyMs": 29.199999999254942,
+          "startMs": 29.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.399999998509884,
+          "clockMs": 40.399999998509884,
+          "firstPositionMs": 3.44
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.100000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.100000001490116,
+          "clockMs": 41.70000000298023,
+          "firstPositionMs": 5.114
+        },
+        {
+          "readyMs": 44.5,
+          "startMs": 44.79999999701977,
+          "handoffMs": 0.29999999701976776,
+          "intentMs": 44.79999999701977,
+          "clockMs": 57.099999997764826,
+          "firstPositionMs": 2.21
+        },
+        {
+          "readyMs": 32.600000001490116,
+          "startMs": 32.80000000074506,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.80000000074506,
+          "clockMs": 38.400000002235174,
+          "firstPositionMs": 0.642
+        },
+        {
+          "readyMs": 30.900000002235174,
+          "startMs": 31,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 31,
+          "clockMs": 42.19999999925494,
+          "firstPositionMs": 2.785
+        },
+        {
+          "readyMs": 30.900000002235174,
+          "startMs": 31,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 31,
+          "clockMs": 42.100000001490116,
+          "firstPositionMs": 5.055
+        },
+        {
+          "readyMs": 34.099999997764826,
+          "startMs": 34.29999999701977,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 34.29999999701977,
+          "clockMs": 40.099999997764826,
+          "firstPositionMs": 5.15
+        },
+        {
+          "readyMs": 36,
+          "startMs": 36.30000000074506,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 36.30000000074506,
+          "clockMs": 61.100000001490116,
+          "firstPositionMs": 6.341
+        },
+        {
+          "readyMs": 31.899999998509884,
+          "startMs": 32.19999999925494,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 32.19999999925494,
+          "clockMs": 39,
+          "firstPositionMs": 4.944
+        },
+        {
+          "readyMs": 33.19999999925494,
+          "startMs": 33.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 33.399999998509884,
+          "clockMs": 40.5,
+          "firstPositionMs": 5.897
+        },
+        {
+          "readyMs": 31.099999997764826,
+          "startMs": 31.199999999254942,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.199999999254942,
+          "clockMs": 37.399999998509884,
+          "firstPositionMs": 3.282
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 42.600000001490116,
+          "firstPositionMs": 5.715999999999999
+        },
+        {
+          "readyMs": 30.399999998509884,
+          "startMs": 30.599999997764826,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.599999997764826,
+          "clockMs": 37,
+          "firstPositionMs": 2.851
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 43.30000000074506,
+          "firstPositionMs": 6.239
+        },
+        {
+          "readyMs": 31.5,
+          "startMs": 31.699999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.699999999254942,
+          "clockMs": 37.600000001490116,
+          "firstPositionMs": 3.8600000000000003
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.399999998509884,
+          "clockMs": 37.099999997764826,
+          "firstPositionMs": 1.0959999999999999
+        },
+        {
+          "readyMs": 31.699999999254942,
+          "startMs": 31.800000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.800000000745058,
+          "clockMs": 43.399999998509884,
+          "firstPositionMs": 4.433999999999999
+        },
+        {
+          "readyMs": 31.300000000745058,
+          "startMs": 31.600000001490116,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 31.600000001490116,
+          "clockMs": 37.80000000074506,
+          "firstPositionMs": 2.185
+        },
+        {
+          "readyMs": 37.899999998509884,
+          "startMs": 38.099999997764826,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 38.099999997764826,
+          "clockMs": 60.599999997764826,
+          "firstPositionMs": 2.868
+        },
+        {
+          "readyMs": 30.5,
+          "startMs": 30.600000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.600000001490116,
+          "clockMs": 37.30000000074506,
+          "firstPositionMs": 0.245
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.300000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.300000000745058,
+          "clockMs": 42.5,
+          "firstPositionMs": 2.747
+        },
+        {
+          "readyMs": 31,
+          "startMs": 31.100000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.100000001490116,
+          "clockMs": 42.30000000074506,
+          "firstPositionMs": 4.939
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.399999998509884,
+          "clockMs": 37,
+          "firstPositionMs": 2.142
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 42.099999997764826,
+          "firstPositionMs": 4.237
+        },
+        {
+          "readyMs": 30.600000001490116,
+          "startMs": 30.800000000745058,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.800000000745058,
+          "clockMs": 37.400000002235174,
+          "firstPositionMs": 1.627
+        },
+        {
+          "readyMs": 31.899999998509884,
+          "startMs": 32,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 32,
+          "clockMs": 38.79999999701977,
+          "firstPositionMs": 0.483
+        },
+        {
+          "readyMs": 30.200000002980232,
+          "startMs": 30.400000002235174,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.400000002235174,
+          "clockMs": 44,
+          "firstPositionMs": 4.529
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.5,
+          "clockMs": 37.600000001490116,
+          "firstPositionMs": 2.105
+        },
+        {
+          "readyMs": 30.299999997019768,
+          "startMs": 30.5,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 30.5,
+          "clockMs": 41.69999999925494,
+          "firstPositionMs": 3.869
+        },
+        {
+          "readyMs": 30.199999999254942,
+          "startMs": 30.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.399999998509884,
+          "clockMs": 41.30000000074506,
+          "firstPositionMs": 5.085
+        },
+        {
+          "readyMs": 31,
+          "startMs": 31.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.199999999254942,
+          "clockMs": 36.79999999701977,
+          "firstPositionMs": 1.913
+        },
+        {
+          "readyMs": 29.400000002235174,
+          "startMs": 29.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.600000001490116,
+          "clockMs": 41.80000000074506,
+          "firstPositionMs": 3.859
+        },
+        {
+          "readyMs": 30.699999999254942,
+          "startMs": 30.900000002235174,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 30.900000002235174,
+          "clockMs": 36.69999999925494,
+          "firstPositionMs": 0.554
+        }
+      ]
+    },
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36 Edg/160.0.0.0",
+    "webviewVersion": "160.0.4443.21",
+    "localHttp": {
+      "requests": 2,
+      "bodyBytes": 1536088
+    },
+    "processSamples": [
+      [
+        "boot",
+        244,
+        98.42,
+        46313472,
+        1,
+        98.42,
+        7
+      ],
+      [
+        "boot",
+        467,
+        98.14,
+        77422592,
+        1,
+        98.14,
+        7
+      ],
+      [
+        "boot",
+        690,
+        105.11,
+        108199936,
+        1,
+        105.11,
+        7
+      ],
+      [
+        "boot",
+        943,
+        86.51,
+        156975104,
+        2,
+        74.15,
+        25
+      ],
+      [
+        "boot",
+        1177,
+        93.41,
+        194600960,
+        3,
+        0.0,
+        25
+      ],
+      [
+        "boot",
+        1418,
+        455.26,
+        422301696,
+        7,
+        19.51,
+        27
+      ],
+      [
+        "first",
+        1639,
+        162.22,
+        457420800,
+        7,
+        21.16,
+        30
+      ],
+      [
+        "first",
+        1862,
+        28.09,
+        472891392,
+        7,
+        0.0,
+        30
+      ],
+      [
+        "first",
+        2091,
+        183.99,
+        569978880,
+        8,
+        0.0,
+        31
+      ],
+      [
+        "warmup",
+        2323,
+        121.27,
+        576258048,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "warmup",
+        2549,
+        55.27,
+        578433024,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        2776,
+        48.21,
+        579100672,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        3010,
+        33.39,
+        579194880,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        3237,
+        13.73,
+        579600384,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        3470,
+        127.66,
+        587034624,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        3695,
+        34.73,
+        589189120,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        3940,
+        38.21,
+        589017088,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        4165,
+        20.87,
+        588808192,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        4396,
+        33.77,
+        588541952,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        4644,
+        31.54,
+        589172736,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        4871,
+        27.51,
+        590123008,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        5112,
+        51.98,
+        590233600,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        5344,
+        47.08,
+        597131264,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        5569,
+        138.75,
+        603979776,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        5798,
+        47.85,
+        605863936,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        6023,
+        34.72,
+        607125504,
+        8,
+        0.0,
+        32
+      ],
+      [
+        "measured",
+        6246,
+        34.94,
+        607768576,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "measured",
+        6473,
+        55.26,
+        607129600,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        6699,
+        41.32,
+        608137216,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        6920,
+        14.15,
+        607784960,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        7146,
+        0.0,
+        607920128,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        7372,
+        13.79,
+        607846400,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        7594,
+        63.34,
+        607924224,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        7822,
+        20.62,
+        608313344,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        8046,
+        27.82,
+        608432128,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        8267,
+        28.29,
+        608632832,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        8491,
+        55.87,
+        601206784,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        8715,
+        41.86,
+        601370624,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        8938,
+        28.01,
+        601595904,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        9162,
+        27.93,
+        601858048,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        9390,
+        13.69,
+        601968640,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        9621,
+        6.76,
+        601755648,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        9846,
+        27.74,
+        602787840,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        10072,
+        48.48,
+        603033600,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        10298,
+        20.78,
+        603160576,
+        8,
+        0.0,
+        33
+      ],
+      [
+        "switch",
+        10522,
+        34.88,
+        603279360,
+        8,
+        0.0,
+        33
+      ]
+    ],
+    "summary": {
+      "measured": {
+        "readyMs": {
+          "median": 70.65,
+          "p95": 79.3
+        },
+        "startMs": {
+          "median": 70.8,
+          "p95": 79.5
+        },
+        "handoffMs": {
+          "median": 0.2,
+          "p95": 0.3
+        },
+        "intentMs": {
+          "median": 70.8,
+          "p95": 79.5
+        },
+        "clockMs": {
+          "median": 129.05,
+          "p95": 136.9
+        },
+        "firstPositionMs": {
+          "median": 2.918,
+          "p95": 4.866
+        },
+        "seekMs": {
+          "median": 0.6,
+          "p95": 1.2
+        },
+        "seekErrorMs": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "switch": {
+        "readyMs": {
+          "median": 30.55,
+          "p95": 36
+        },
+        "startMs": {
+          "median": 30.7,
+          "p95": 36.3
+        },
+        "handoffMs": {
+          "median": 0.2,
+          "p95": 0.3
+        },
+        "intentMs": {
+          "median": 30.7,
+          "p95": 36.3
+        },
+        "clockMs": {
+          "median": 40.55,
+          "p95": 45.6
+        },
+        "firstPositionMs": {
+          "median": 2.818,
+          "p95": 6.13
+        }
+      }
+    },
+    "cpuMsPerOperation": {
+      "measured": {
+        "main": 0.0,
+        "tree": 61.979
+      },
+      "switch": {
+        "main": 0.0,
+        "tree": 12.031
+      }
+    }
+  },
+  "native": {
+    "phases": {
+      "first": [
+        {
+          "readyMs": 153,
+          "startMs": 158,
+          "handoffMs": 5,
+          "intentMs": 347.80000000074506,
+          "clockMs": 170,
+          "firstPositionMs": 25,
+          "seekMs": 7.699999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0
+        }
+      ],
+      "warmup": [
+        {
+          "readyMs": 23.600000001490116,
+          "startMs": 30.900000002235174,
+          "handoffMs": 7.300000000745058,
+          "intentMs": 30.900000002235174,
+          "clockMs": 34.600000001490116,
+          "firstPositionMs": 35,
+          "seekMs": 7.399999998509884,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 19.100000001490116,
+          "startMs": 23.200000002980232,
+          "handoffMs": 4.100000001490116,
+          "intentMs": 23.200000002980232,
+          "clockMs": 26.100000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 4,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 15,
+          "startMs": 17.399999998509884,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 17.399999998509884,
+          "clockMs": 19.899999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 4.300000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0
+        }
+      ],
+      "reopen": [
+        {
+          "readyMs": 128.70000000298023,
+          "startMs": 129.90000000223517,
+          "handoffMs": 1.199999999254942,
+          "intentMs": 322.69999999925494,
+          "clockMs": 139.40000000223517,
+          "firstPositionMs": 25,
+          "seekMs": 2.399999998509884,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 123.5,
+          "startMs": 125.39999999850988,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 313.3999999985099,
+          "clockMs": 134.39999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 2.800000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 126.39999999850988,
+          "startMs": 127.80000000074506,
+          "handoffMs": 1.4000000022351742,
+          "intentMs": 316.19999999925494,
+          "clockMs": 136.39999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 2.600000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 133.19999999925494,
+          "startMs": 134.69999999925494,
+          "handoffMs": 1.5,
+          "intentMs": 329.8999999985099,
+          "clockMs": 143.5,
+          "firstPositionMs": 25,
+          "seekMs": 3.599999997764826,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 126.19999999925494,
+          "startMs": 129.19999999925494,
+          "handoffMs": 3,
+          "intentMs": 321.3999999985099,
+          "clockMs": 137.40000000223517,
+          "firstPositionMs": 25,
+          "seekMs": 2.399999998509884,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 129.39999999850988,
+          "startMs": 131.09999999776483,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 319.29999999701977,
+          "clockMs": 143.30000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 3.699999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 127.70000000298023,
+          "startMs": 129.10000000149012,
+          "handoffMs": 1.3999999985098839,
+          "intentMs": 311.3999999985099,
+          "clockMs": 137.70000000298023,
+          "firstPositionMs": 25,
+          "seekMs": 3.399999998509884,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 132.40000000223517,
+          "startMs": 133.70000000298023,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 321.80000000074506,
+          "clockMs": 143.90000000223517,
+          "firstPositionMs": 25,
+          "seekMs": 2.599999997764826,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 125.89999999850988,
+          "startMs": 127.69999999925494,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 322.30000000074506,
+          "clockMs": 137,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 138,
+          "startMs": 139.39999999850988,
+          "handoffMs": 1.3999999985098839,
+          "intentMs": 320.0999999977648,
+          "clockMs": 147.60000000149012,
+          "firstPositionMs": 25,
+          "seekMs": 2.199999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 126.29999999701977,
+          "startMs": 127.59999999776483,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 310.30000000074506,
+          "clockMs": 136.89999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 123.5,
+          "startMs": 125,
+          "handoffMs": 1.5,
+          "intentMs": 310,
+          "clockMs": 132.90000000223517,
+          "firstPositionMs": 25,
+          "seekMs": 2.399999998509884,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 143.10000000149012,
+          "startMs": 144.69999999925494,
+          "handoffMs": 1.5999999977648258,
+          "intentMs": 335.5999999977648,
+          "clockMs": 153.69999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 3.199999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 133.89999999850988,
+          "startMs": 136.39999999850988,
+          "handoffMs": 2.5,
+          "intentMs": 331.5,
+          "clockMs": 144.89999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 2.7000000029802322,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 123,
+          "startMs": 124.60000000149012,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 313.30000000074506,
+          "clockMs": 134,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 117.80000000074506,
+          "startMs": 119.60000000149012,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 304.30000000074506,
+          "clockMs": 128.19999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2.2000000029802322,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 119.89999999850988,
+          "startMs": 121.60000000149012,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 309.5,
+          "clockMs": 131.69999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2.199999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 123.69999999925494,
+          "startMs": 125.30000000074506,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 317.1000000014901,
+          "clockMs": 134.10000000149012,
+          "firstPositionMs": 25,
+          "seekMs": 2.2999999970197678,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 138.29999999701977,
+          "startMs": 143.39999999850988,
+          "handoffMs": 5.100000001490116,
+          "intentMs": 332.8999999985099,
+          "clockMs": 156,
+          "firstPositionMs": 35,
+          "seekMs": 3.599999997764826,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 129.39999999850988,
+          "startMs": 130.89999999850988,
+          "handoffMs": 1.5,
+          "intentMs": 322.8999999985099,
+          "clockMs": 140.30000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.899999998509884,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 146.39999999850988,
+          "startMs": 148.69999999925494,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 332.6000000014901,
+          "clockMs": 158.59999999776483,
+          "firstPositionMs": 25,
+          "seekMs": 2.800000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 131,
+          "startMs": 132.59999999776483,
+          "handoffMs": 1.5999999977648258,
+          "intentMs": 325.8999999985099,
+          "clockMs": 140.79999999701977,
+          "firstPositionMs": 25,
+          "seekMs": 2.2000000029802322,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 128.90000000223517,
+          "startMs": 130.90000000223517,
+          "handoffMs": 2,
+          "intentMs": 319.80000000074506,
+          "clockMs": 139.90000000223517,
+          "firstPositionMs": 25,
+          "seekMs": 2.699999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 140.39999999850988,
+          "startMs": 142.39999999850988,
+          "handoffMs": 2,
+          "intentMs": 337.5,
+          "clockMs": 150.79999999701977,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 123.60000000149012,
+          "startMs": 125.5,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 310.3999999985099,
+          "clockMs": 133.80000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 133.19999999925494,
+          "startMs": 135.60000000149012,
+          "handoffMs": 2.400000002235174,
+          "intentMs": 315.69999999925494,
+          "clockMs": 146.69999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 4,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 144.19999999925494,
+          "startMs": 146.5,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 328,
+          "clockMs": 155.39999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 5.5,
+          "seekErrorMs": 35,
+          "underruns": 0
+        },
+        {
+          "readyMs": 128.90000000223517,
+          "startMs": 131.30000000074506,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 319.5999999977648,
+          "clockMs": 141.60000000149012,
+          "firstPositionMs": 25,
+          "seekMs": 2.800000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 119.5,
+          "startMs": 121.5,
+          "handoffMs": 2,
+          "intentMs": 302.8999999985099,
+          "clockMs": 129.19999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 124.30000000074506,
+          "startMs": 126.60000000149012,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 321.8999999985099,
+          "clockMs": 137.10000000149012,
+          "firstPositionMs": 25,
+          "seekMs": 1.8999999985098839,
+          "seekErrorMs": 25,
+          "underruns": 0
+        }
+      ],
+      "measured": [
+        {
+          "readyMs": 16.300000000745058,
+          "startMs": 17.900000002235174,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 17.900000002235174,
+          "clockMs": 19.5,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.900000002235174,
+          "startMs": 16.800000000745058,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 16.800000000745058,
+          "clockMs": 18.100000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.199999999254942,
+          "startMs": 16,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 16,
+          "clockMs": 17.399999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.899999998509884,
+          "startMs": 16.800000000745058,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 16.800000000745058,
+          "clockMs": 18,
+          "firstPositionMs": 25,
+          "seekMs": 1.800000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 13.899999998509884,
+          "startMs": 15.800000000745058,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 15.800000000745058,
+          "clockMs": 17.199999999254942,
+          "firstPositionMs": 25,
+          "seekMs": 1.8999999985098839,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.5,
+          "startMs": 16.300000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 16.300000000745058,
+          "clockMs": 17.900000002235174,
+          "firstPositionMs": 35,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 13.099999997764826,
+          "startMs": 15.299999997019768,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 15.299999997019768,
+          "clockMs": 16.799999997019768,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.899999998509884,
+          "startMs": 17.5,
+          "handoffMs": 2.600000001490116,
+          "intentMs": 17.5,
+          "clockMs": 18.800000000745058,
+          "firstPositionMs": 25,
+          "seekMs": 2.199999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.199999999254942,
+          "startMs": 16,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 16,
+          "clockMs": 17.599999997764826,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 17.699999999254942,
+          "startMs": 21.300000000745058,
+          "handoffMs": 3.600000001490116,
+          "intentMs": 21.300000000745058,
+          "clockMs": 23.800000000745058,
+          "firstPositionMs": 35,
+          "seekMs": 2.899999998509884,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 12.100000001490116,
+          "startMs": 14,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 14,
+          "clockMs": 15.400000002235174,
+          "firstPositionMs": 25,
+          "seekMs": 1.699999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 15,
+          "startMs": 17.699999999254942,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 17.699999999254942,
+          "clockMs": 19.699999999254942,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 12.600000001490116,
+          "startMs": 14.5,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 14.5,
+          "clockMs": 15.900000002235174,
+          "firstPositionMs": 35,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 12.800000000745058,
+          "startMs": 14.600000001490116,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 14.600000001490116,
+          "clockMs": 15.800000000745058,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 15.399999998509884,
+          "startMs": 17.599999997764826,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 17.599999997764826,
+          "clockMs": 19.099999997764826,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.5,
+          "startMs": 16.5,
+          "handoffMs": 2,
+          "intentMs": 16.5,
+          "clockMs": 18,
+          "firstPositionMs": 35,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 13.200000002980232,
+          "startMs": 14.900000002235174,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 14.900000002235174,
+          "clockMs": 16.200000002980232,
+          "firstPositionMs": 25,
+          "seekMs": 1.7999999970197678,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.100000001490116,
+          "startMs": 15.800000000745058,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 15.800000000745058,
+          "clockMs": 17.100000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 15.399999998509884,
+          "startMs": 17.5,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 17.5,
+          "clockMs": 19,
+          "firstPositionMs": 25,
+          "seekMs": 1.8999999985098839,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 16.5,
+          "startMs": 19.199999999254942,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 19.199999999254942,
+          "clockMs": 20.900000002235174,
+          "firstPositionMs": 25,
+          "seekMs": 2.599999997764826,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 13,
+          "startMs": 15.599999997764826,
+          "handoffMs": 2.599999997764826,
+          "intentMs": 15.599999997764826,
+          "clockMs": 17.399999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.900000002235174,
+          "startMs": 17.100000001490116,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 17.100000001490116,
+          "clockMs": 18.5,
+          "firstPositionMs": 25,
+          "seekMs": 1.9000000022351742,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 16.300000000745058,
+          "startMs": 19.300000000745058,
+          "handoffMs": 3,
+          "intentMs": 19.300000000745058,
+          "clockMs": 21,
+          "firstPositionMs": 25,
+          "seekMs": 2.199999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.800000000745058,
+          "startMs": 17,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 17,
+          "clockMs": 18.899999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 12.199999999254942,
+          "startMs": 14,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 14,
+          "clockMs": 15.199999999254942,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 15.599999997764826,
+          "startMs": 17.5,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 17.5,
+          "clockMs": 18.899999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 2.199999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 12.699999999254942,
+          "startMs": 14.599999997764826,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 14.599999997764826,
+          "clockMs": 15.800000000745058,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.900000002235174,
+          "startMs": 16.900000002235174,
+          "handoffMs": 2,
+          "intentMs": 16.900000002235174,
+          "clockMs": 18.300000000745058,
+          "firstPositionMs": 25,
+          "seekMs": 3.199999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 14.899999998509884,
+          "startMs": 16.699999999254942,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 16.699999999254942,
+          "clockMs": 18.099999997764826,
+          "firstPositionMs": 25,
+          "seekMs": 1.9000000022351742,
+          "seekErrorMs": 0,
+          "underruns": 0
+        },
+        {
+          "readyMs": 13.699999999254942,
+          "startMs": 15.400000002235174,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 15.400000002235174,
+          "clockMs": 16.600000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 3,
+          "seekErrorMs": 25,
+          "underruns": 0
+        }
+      ],
+      "switch": [
+        {
+          "readyMs": 3,
+          "startMs": 5,
+          "handoffMs": 2,
+          "intentMs": 5,
+          "clockMs": 15.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.300000000745058,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.300000000745058,
+          "clockMs": 15.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.399999998509884,
+          "clockMs": 14.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.899999998509884,
+          "handoffMs": 2.099999997764826,
+          "intentMs": 3.899999998509884,
+          "clockMs": 14.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.2000000029802322,
+          "startMs": 4.400000002235174,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.400000002235174,
+          "clockMs": 7.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.800000000745058,
+          "handoffMs": 2,
+          "intentMs": 3.800000000745058,
+          "clockMs": 14.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.300000000745058,
+          "startMs": 4.900000002235174,
+          "handoffMs": 2.600000001490116,
+          "intentMs": 4.900000002235174,
+          "clockMs": 15.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2,
+          "intentMs": 4.399999998509884,
+          "clockMs": 8,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.300000000745058,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.300000000745058,
+          "clockMs": 14.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.899999998509884,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 3.899999998509884,
+          "clockMs": 7.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4,
+          "handoffMs": 2,
+          "intentMs": 4,
+          "clockMs": 14.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 4,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4,
+          "clockMs": 20.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.800000000745058,
+          "startMs": 5.300000000745058,
+          "handoffMs": 2.5,
+          "intentMs": 5.300000000745058,
+          "clockMs": 15.400000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 5.099999997764826,
+          "handoffMs": 2.899999998509884,
+          "intentMs": 5.099999997764826,
+          "clockMs": 8.299999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.600000001490116,
+          "startMs": 4.800000000745058,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.800000000745058,
+          "clockMs": 17.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.600000001490116,
+          "startMs": 5.300000000745058,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 5.300000000745058,
+          "clockMs": 17,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.100000001490116,
+          "startMs": 5.600000001490116,
+          "handoffMs": 2.5,
+          "intentMs": 5.600000001490116,
+          "clockMs": 19.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.5,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 4.5,
+          "clockMs": 7.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.699999999254942,
+          "clockMs": 16,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.699999999254942,
+          "startMs": 5.399999998509884,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 5.399999998509884,
+          "clockMs": 18.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4,
+          "handoffMs": 2,
+          "intentMs": 4,
+          "clockMs": 7.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.9000000022351742,
+          "startMs": 3.600000001490116,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 3.600000001490116,
+          "clockMs": 13.900000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.699999999254942,
+          "startMs": 3.699999999254942,
+          "handoffMs": 2,
+          "intentMs": 3.699999999254942,
+          "clockMs": 14.799999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.800000000745058,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 4.800000000745058,
+          "clockMs": 8.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.900000002235174,
+          "startMs": 5,
+          "handoffMs": 2.099999997764826,
+          "intentMs": 5,
+          "clockMs": 16.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.5,
+          "intentMs": 4.699999999254942,
+          "clockMs": 15.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.100000001490116,
+          "handoffMs": 2,
+          "intentMs": 4.100000001490116,
+          "clockMs": 17.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.300000000745058,
+          "startMs": 6.199999999254942,
+          "handoffMs": 2.899999998509884,
+          "intentMs": 6.199999999254942,
+          "clockMs": 17.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.600000001490116,
+          "intentMs": 4.699999999254942,
+          "clockMs": 15.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.7000000029802322,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 3.7000000029802322,
+          "clockMs": 15,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 3.900000002235174,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.900000002235174,
+          "clockMs": 15.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.300000000745058,
+          "startMs": 5,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 5,
+          "clockMs": 8.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.2000000029802322,
+          "startMs": 4.300000000745058,
+          "handoffMs": 2.099999997764826,
+          "intentMs": 4.300000000745058,
+          "clockMs": 15.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 5.200000002980232,
+          "handoffMs": 3.100000001490116,
+          "intentMs": 5.200000002980232,
+          "clockMs": 15.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.800000000745058,
+          "clockMs": 15.400000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.699999999254942,
+          "clockMs": 14.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.5,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.5,
+          "clockMs": 17,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 4,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4,
+          "clockMs": 15.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.899999998509884,
+          "handoffMs": 2,
+          "intentMs": 3.899999998509884,
+          "clockMs": 7.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.699999999254942,
+          "startMs": 3.399999998509884,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 3.399999998509884,
+          "clockMs": 14.799999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4.300000000745058,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.300000000745058,
+          "clockMs": 7.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.600000001490116,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.600000001490116,
+          "clockMs": 13.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 5.100000001490116,
+          "handoffMs": 3,
+          "intentMs": 5.100000001490116,
+          "clockMs": 18,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 5.199999999254942,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 5.199999999254942,
+          "clockMs": 8.900000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.5,
+          "intentMs": 4.699999999254942,
+          "clockMs": 10.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.400000002235174,
+          "startMs": 5.400000002235174,
+          "handoffMs": 3,
+          "intentMs": 5.400000002235174,
+          "clockMs": 9.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 5.100000001490116,
+          "handoffMs": 2.600000001490116,
+          "intentMs": 5.100000001490116,
+          "clockMs": 8.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.5,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.5,
+          "clockMs": 16.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.400000002235174,
+          "startMs": 4.800000000745058,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 4.800000000745058,
+          "clockMs": 17,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.300000000745058,
+          "startMs": 4.700000002980232,
+          "handoffMs": 2.400000002235174,
+          "intentMs": 4.700000002980232,
+          "clockMs": 8.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.600000001490116,
+          "handoffMs": 2.5,
+          "intentMs": 4.600000001490116,
+          "clockMs": 8.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 5.300000000745058,
+          "handoffMs": 2.800000000745058,
+          "intentMs": 5.300000000745058,
+          "clockMs": 9,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.600000001490116,
+          "startMs": 5.199999999254942,
+          "handoffMs": 2.599999997764826,
+          "intentMs": 5.199999999254942,
+          "clockMs": 9.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 4.400000002235174,
+          "startMs": 8.600000001490116,
+          "handoffMs": 4.199999999254942,
+          "intentMs": 8.600000001490116,
+          "clockMs": 12.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3,
+          "startMs": 6.200000002980232,
+          "handoffMs": 3.2000000029802322,
+          "intentMs": 6.200000002980232,
+          "clockMs": 9.700000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.7999999970197678,
+          "startMs": 5.599999997764826,
+          "handoffMs": 2.800000000745058,
+          "intentMs": 5.599999997764826,
+          "clockMs": 9,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.599999997764826,
+          "startMs": 5.199999999254942,
+          "handoffMs": 2.600000001490116,
+          "intentMs": 5.199999999254942,
+          "clockMs": 9,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.699999999254942,
+          "startMs": 6.800000000745058,
+          "handoffMs": 3.100000001490116,
+          "intentMs": 6.800000000745058,
+          "clockMs": 11.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 5.100000001490116,
+          "handoffMs": 2.7000000029802322,
+          "intentMs": 5.100000001490116,
+          "clockMs": 8.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.899999998509884,
+          "startMs": 7.099999997764826,
+          "handoffMs": 4.199999999254942,
+          "intentMs": 7.099999997764826,
+          "clockMs": 12.299999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.100000001490116,
+          "startMs": 7.300000000745058,
+          "handoffMs": 4.199999999254942,
+          "intentMs": 7.300000000745058,
+          "clockMs": 13.700000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3,
+          "startMs": 5.899999998509884,
+          "handoffMs": 2.899999998509884,
+          "intentMs": 5.899999998509884,
+          "clockMs": 19.299999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.800000000745058,
+          "startMs": 5.700000002980232,
+          "handoffMs": 2.900000002235174,
+          "intentMs": 5.700000002980232,
+          "clockMs": 17.900000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.899999998509884,
+          "startMs": 5.5,
+          "handoffMs": 2.600000001490116,
+          "intentMs": 5.5,
+          "clockMs": 8.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.299999997019768,
+          "handoffMs": 2.099999997764826,
+          "intentMs": 4.299999997019768,
+          "clockMs": 7.799999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 1.9000000022351742,
+          "startMs": 4.100000001490116,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.100000001490116,
+          "clockMs": 15.700000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.199999999254942,
+          "startMs": 6.899999998509884,
+          "handoffMs": 3.699999999254942,
+          "intentMs": 6.899999998509884,
+          "clockMs": 20.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.899999998509884,
+          "startMs": 5.399999998509884,
+          "handoffMs": 2.5,
+          "intentMs": 5.399999998509884,
+          "clockMs": 18.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.899999998509884,
+          "startMs": 7.199999999254942,
+          "handoffMs": 4.300000000745058,
+          "intentMs": 7.199999999254942,
+          "clockMs": 19,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 4.100000001490116,
+          "startMs": 7.199999999254942,
+          "handoffMs": 3.099999997764826,
+          "intentMs": 7.199999999254942,
+          "clockMs": 20.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.699999999254942,
+          "startMs": 5.099999997764826,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 5.099999997764826,
+          "clockMs": 9.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.199999999254942,
+          "startMs": 6.100000001490116,
+          "handoffMs": 2.900000002235174,
+          "intentMs": 6.100000001490116,
+          "clockMs": 9.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4.099999997764826,
+          "handoffMs": 2,
+          "intentMs": 4.099999997764826,
+          "clockMs": 7.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 5,
+          "handoffMs": 2.800000000745058,
+          "intentMs": 5,
+          "clockMs": 8.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.100000001490116,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 4.100000001490116,
+          "clockMs": 14.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4.199999999254942,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.199999999254942,
+          "clockMs": 9.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.400000002235174,
+          "startMs": 5.5,
+          "handoffMs": 3.099999997764826,
+          "intentMs": 5.5,
+          "clockMs": 9.200000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.599999997764826,
+          "startMs": 5.599999997764826,
+          "handoffMs": 3,
+          "intentMs": 5.599999997764826,
+          "clockMs": 9,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.699999999254942,
+          "startMs": 4.899999998509884,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.899999998509884,
+          "clockMs": 8.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.5,
+          "startMs": 5.699999999254942,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 5.699999999254942,
+          "clockMs": 9,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 5.400000002235174,
+          "handoffMs": 3.300000000745058,
+          "intentMs": 5.400000002235174,
+          "clockMs": 17.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 4.899999998509884,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 4.899999998509884,
+          "clockMs": 18.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2,
+          "intentMs": 4.399999998509884,
+          "clockMs": 14.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 5,
+          "handoffMs": 2.800000000745058,
+          "intentMs": 5,
+          "clockMs": 9.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.400000002235174,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.400000002235174,
+          "clockMs": 15.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.5,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.5,
+          "clockMs": 16.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.600000001490116,
+          "startMs": 5,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 5,
+          "clockMs": 8.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 5.699999999254942,
+          "handoffMs": 3.199999999254942,
+          "intentMs": 5.699999999254942,
+          "clockMs": 8.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.5,
+          "handoffMs": 2.399999998509884,
+          "intentMs": 4.5,
+          "clockMs": 18.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 5.100000001490116,
+          "handoffMs": 2.600000001490116,
+          "intentMs": 5.100000001490116,
+          "clockMs": 16.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.400000002235174,
+          "startMs": 5.100000001490116,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 5.100000001490116,
+          "clockMs": 19.400000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 4.300000000745058,
+          "startMs": 9.200000002980232,
+          "handoffMs": 4.900000002235174,
+          "intentMs": 9.200000002980232,
+          "clockMs": 15.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.600000001490116,
+          "startMs": 6.100000001490116,
+          "handoffMs": 3.5,
+          "intentMs": 6.100000001490116,
+          "clockMs": 13.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 4.100000001490116,
+          "startMs": 7.100000001490116,
+          "handoffMs": 3,
+          "intentMs": 7.100000001490116,
+          "clockMs": 18.700000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 5.399999998509884,
+          "handoffMs": 2.899999998509884,
+          "intentMs": 5.399999998509884,
+          "clockMs": 8.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4.099999997764826,
+          "handoffMs": 2,
+          "intentMs": 4.099999997764826,
+          "clockMs": 15.5,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.899999998509884,
+          "startMs": 6.599999997764826,
+          "handoffMs": 2.699999999254942,
+          "intentMs": 6.599999997764826,
+          "clockMs": 18,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.800000000745058,
+          "startMs": 6.099999997764826,
+          "handoffMs": 3.2999999970197678,
+          "intentMs": 6.099999997764826,
+          "clockMs": 21.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 3.300000000745058,
+          "startMs": 6.199999999254942,
+          "handoffMs": 2.899999998509884,
+          "intentMs": 6.199999999254942,
+          "clockMs": 21.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.300000000745058,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.300000000745058,
+          "clockMs": 16,
+          "firstPositionMs": 25,
+          "underruns": 0
+        }
+      ]
+    },
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36 Edg/160.0.0.0",
+    "source": {
+      "input": {
+        "sourceKind": "local",
+        "container": "WAV",
+        "codec": "PCM",
+        "quality": null
+      },
+      "decode": {
+        "sampleRateHz": 48000,
+        "bitDepth": 16,
+        "channels": 2,
+        "trimStartFrames": 0,
+        "trimEndFrames": 0
+      }
+    },
+    "output": {
+      "actualDeviceName": "耳机 (Realtek(R) Audio)",
+      "sampleRateHz": 48000,
+      "bitDepth": 32,
+      "channels": 2,
+      "backend": "wasapi-shared",
+      "mode": "shared"
+    },
+    "webviewVersion": "160.0.4443.21",
+    "localHttp": {
+      "requests": 0,
+      "bodyBytes": 0
+    },
+    "processSamples": [
+      [
+        "boot",
+        254,
+        102.73,
+        45789184,
+        1,
+        102.73,
+        7
+      ],
+      [
+        "boot",
+        477,
+        98.11,
+        77131776,
+        1,
+        98.11,
+        7
+      ],
+      [
+        "boot",
+        703,
+        103.37,
+        108625920,
+        1,
+        103.37,
+        7
+      ],
+      [
+        "boot",
+        933,
+        88.57,
+        146485248,
+        1,
+        88.57,
+        24
+      ],
+      [
+        "boot",
+        1194,
+        221.56,
+        296157184,
+        5,
+        0.0,
+        25
+      ],
+      [
+        "boot",
+        1424,
+        339.22,
+        452935680,
+        7,
+        54.28,
+        30
+      ],
+      [
+        "first",
+        1743,
+        122.32,
+        495316992,
+        7,
+        9.79,
+        33
+      ],
+      [
+        "reopen",
+        1988,
+        70.28,
+        499621888,
+        7,
+        31.95,
+        34
+      ],
+      [
+        "reopen",
+        2213,
+        13.9,
+        495894528,
+        7,
+        13.9,
+        34
+      ],
+      [
+        "reopen",
+        2438,
+        6.92,
+        496082944,
+        7,
+        6.92,
+        33
+      ],
+      [
+        "reopen",
+        2683,
+        0.0,
+        496242688,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        2908,
+        27.73,
+        496488448,
+        7,
+        6.93,
+        33
+      ],
+      [
+        "reopen",
+        3134,
+        0.0,
+        496959488,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        3413,
+        39.08,
+        505724928,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        3638,
+        6.94,
+        506019840,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        3864,
+        6.94,
+        506163200,
+        7,
+        6.94,
+        33
+      ],
+      [
+        "reopen",
+        4180,
+        14.84,
+        507748352,
+        7,
+        0.0,
+        35
+      ],
+      [
+        "reopen",
+        4404,
+        6.96,
+        507076608,
+        7,
+        6.96,
+        34
+      ],
+      [
+        "reopen",
+        4644,
+        32.52,
+        507342848,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        4895,
+        37.34,
+        507797504,
+        7,
+        6.22,
+        35
+      ],
+      [
+        "reopen",
+        5118,
+        0.0,
+        507498496,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        5343,
+        13.87,
+        507695104,
+        7,
+        6.94,
+        33
+      ],
+      [
+        "reopen",
+        5598,
+        61.17,
+        521691136,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        5832,
+        6.69,
+        524640256,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        6053,
+        0.0,
+        525037568,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        6298,
+        0.0,
+        525795328,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        6554,
+        0.0,
+        525312000,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        6780,
+        20.73,
+        525570048,
+        7,
+        6.91,
+        33
+      ],
+      [
+        "reopen",
+        7023,
+        6.43,
+        526016512,
+        7,
+        6.43,
+        34
+      ],
+      [
+        "reopen",
+        7242,
+        7.15,
+        526249984,
+        7,
+        7.15,
+        33
+      ],
+      [
+        "reopen",
+        7465,
+        0.0,
+        526499840,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        7691,
+        0.0,
+        526553088,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        7909,
+        7.15,
+        526749696,
+        7,
+        7.15,
+        33
+      ],
+      [
+        "reopen",
+        8136,
+        13.81,
+        527388672,
+        7,
+        13.81,
+        35
+      ],
+      [
+        "reopen",
+        8354,
+        0.0,
+        527192064,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        8581,
+        6.88,
+        527417344,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        8861,
+        0.0,
+        528019456,
+        7,
+        0.0,
+        35
+      ],
+      [
+        "reopen",
+        9089,
+        0.0,
+        527785984,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        9315,
+        6.94,
+        527994880,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        9549,
+        0.0,
+        528039936,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        9769,
+        0.0,
+        528674816,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        9995,
+        27.61,
+        528953344,
+        7,
+        0.0,
+        33
+      ],
+      [
+        "reopen",
+        10215,
+        7.12,
+        528990208,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        10434,
+        14.27,
+        529195008,
+        7,
+        14.27,
+        33
+      ],
+      [
+        "reopen",
+        10660,
+        0.0,
+        529227776,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        10880,
+        21.32,
+        529391616,
+        7,
+        7.11,
+        33
+      ],
+      [
+        "reopen",
+        11108,
+        27.37,
+        529616896,
+        7,
+        6.84,
+        33
+      ],
+      [
+        "reopen",
+        11330,
+        14.13,
+        529903616,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        11548,
+        50.0,
+        530341888,
+        7,
+        14.29,
+        33
+      ],
+      [
+        "reopen",
+        11824,
+        11.32,
+        530915328,
+        7,
+        0.0,
+        35
+      ],
+      [
+        "reopen",
+        12051,
+        6.9,
+        530604032,
+        7,
+        6.9,
+        34
+      ],
+      [
+        "reopen",
+        12277,
+        20.71,
+        530788352,
+        7,
+        6.9,
+        33
+      ],
+      [
+        "reopen",
+        12512,
+        0.0,
+        530833408,
+        7,
+        0.0,
+        34
+      ],
+      [
+        "reopen",
+        12731,
+        28.47,
+        530948096,
+        7,
+        28.47,
+        33
+      ],
+      [
+        "measured",
+        12957,
+        48.52,
+        532774912,
+        7,
+        6.93,
+        36
+      ],
+      [
+        "measured",
+        13182,
+        55.39,
+        536702976,
+        7,
+        34.62,
+        35
+      ],
+      [
+        "measured",
+        13414,
+        114.85,
+        539541504,
+        7,
+        6.76,
+        35
+      ],
+      [
+        "measured",
+        13641,
+        116.97,
+        542466048,
+        7,
+        34.4,
+        36
+      ],
+      [
+        "switch",
+        13875,
+        46.73,
+        545660928,
+        7,
+        6.68,
+        36
+      ],
+      [
+        "switch",
+        14116,
+        71.21,
+        548593664,
+        7,
+        19.42,
+        36
+      ],
+      [
+        "switch",
+        14353,
+        145.19,
+        551256064,
+        7,
+        39.6,
+        36
+      ],
+      [
+        "switch",
+        14604,
+        124.17,
+        553254912,
+        7,
+        37.25,
+        36
+      ],
+      [
+        "switch",
+        14846,
+        135.83,
+        556220416,
+        7,
+        38.81,
+        36
+      ],
+      [
+        "switch",
+        15084,
+        111.45,
+        558313472,
+        7,
+        13.11,
+        35
+      ]
+    ],
+    "summary": {
+      "reopen": {
+        "readyMs": {
+          "median": 128.8,
+          "p95": 144.2
+        },
+        "startMs": {
+          "median": 130.4,
+          "p95": 146.5
+        },
+        "handoffMs": {
+          "median": 1.75,
+          "p95": 3
+        },
+        "intentMs": {
+          "median": 319.95,
+          "p95": 335.6
+        },
+        "clockMs": {
+          "median": 139.65,
+          "p95": 156
+        },
+        "firstPositionMs": {
+          "median": 25.0,
+          "p95": 25
+        },
+        "seekMs": {
+          "median": 2.55,
+          "p95": 4
+        },
+        "seekErrorMs": {
+          "median": 25.0,
+          "p95": 25
+        },
+        "underruns": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "measured": {
+        "readyMs": {
+          "median": 14.65,
+          "p95": 16.5
+        },
+        "startMs": {
+          "median": 16.6,
+          "p95": 19.3
+        },
+        "handoffMs": {
+          "median": 1.9,
+          "p95": 3
+        },
+        "intentMs": {
+          "median": 16.6,
+          "p95": 19.3
+        },
+        "clockMs": {
+          "median": 18.0,
+          "p95": 21
+        },
+        "firstPositionMs": {
+          "median": 25.0,
+          "p95": 35
+        },
+        "seekMs": {
+          "median": 2.0,
+          "p95": 3
+        },
+        "seekErrorMs": {
+          "median": 0.0,
+          "p95": 25
+        },
+        "underruns": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "switch": {
+        "readyMs": {
+          "median": 2.4,
+          "p95": 3.7
+        },
+        "startMs": {
+          "median": 4.95,
+          "p95": 7.1
+        },
+        "handoffMs": {
+          "median": 2.5,
+          "p95": 3.7
+        },
+        "intentMs": {
+          "median": 4.95,
+          "p95": 7.1
+        },
+        "clockMs": {
+          "median": 14.75,
+          "p95": 19.4
+        },
+        "firstPositionMs": {
+          "median": 25.0,
+          "p95": 25
+        },
+        "underruns": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    },
+    "cpuMsPerOperation": {
+      "reopen": {
+        "main": 14.062,
+        "tree": 48.958
+      },
+      "measured": {
+        "main": 6.25,
+        "tree": 22.396
+      },
+      "switch": {
+        "main": 3.75,
+        "tree": 15.312
+      }
+    },
+    "coldStarts": [
+      {
+        "readyMs": 143.69999999925494,
+        "startMs": 146.40000000223517,
+        "handoffMs": 2.7000000029802322,
+        "intentMs": 342.6000000014901,
+        "clockMs": 157.60000000149012,
+        "firstPositionMs": 25,
+        "seekMs": 3.699999999254942,
+        "seekErrorMs": 0,
+        "underruns": 0
+      },
+      {
+        "readyMs": 134.5,
+        "startMs": 136.40000000223517,
+        "handoffMs": 1.9000000022351742,
+        "intentMs": 316.69999999925494,
+        "clockMs": 146.80000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 2.699999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 139.40000000223517,
+        "startMs": 141.20000000298023,
+        "handoffMs": 1.800000000745058,
+        "intentMs": 322,
+        "clockMs": 150.30000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 3.199999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 129.89999999850988,
+        "startMs": 132.19999999925494,
+        "handoffMs": 2.300000000745058,
+        "intentMs": 317.8999999985099,
+        "clockMs": 142.09999999776483,
+        "firstPositionMs": 25,
+        "seekMs": 3.400000002235174,
+        "seekErrorMs": 0,
+        "underruns": 0
+      },
+      {
+        "readyMs": 132.09999999776483,
+        "startMs": 134.89999999850988,
+        "handoffMs": 2.800000000745058,
+        "intentMs": 320.5999999977648,
+        "clockMs": 146.5,
+        "firstPositionMs": 25,
+        "seekMs": 3.199999999254942,
+        "seekErrorMs": 0,
+        "underruns": 0
+      },
+      {
+        "readyMs": 138.59999999776483,
+        "startMs": 141.30000000074506,
+        "handoffMs": 2.7000000029802322,
+        "intentMs": 328.1000000014901,
+        "clockMs": 150.69999999925494,
+        "firstPositionMs": 25,
+        "seekMs": 2.5,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 139.30000000074506,
+        "startMs": 141.60000000149012,
+        "handoffMs": 2.300000000745058,
+        "intentMs": 330.1000000014901,
+        "clockMs": 151.60000000149012,
+        "firstPositionMs": 25,
+        "seekMs": 3.699999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 133.60000000149012,
+        "startMs": 135.60000000149012,
+        "handoffMs": 2,
+        "intentMs": 328.6000000014901,
+        "clockMs": 144.30000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 2.800000000745058,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 129.69999999925494,
+        "startMs": 131.69999999925494,
+        "handoffMs": 2,
+        "intentMs": 323,
+        "clockMs": 140.5,
+        "firstPositionMs": 25,
+        "seekMs": 3.699999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 137.5,
+        "startMs": 139.69999999925494,
+        "handoffMs": 2.199999999254942,
+        "intentMs": 330.19999999925494,
+        "clockMs": 151.09999999776483,
+        "firstPositionMs": 25,
+        "seekMs": 3.600000001490116,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 136.30000000074506,
+        "startMs": 138.30000000074506,
+        "handoffMs": 2,
+        "intentMs": 330.69999999925494,
+        "clockMs": 148.5,
+        "firstPositionMs": 25,
+        "seekMs": 4.100000001490116,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 142.39999999850988,
+        "startMs": 145.19999999925494,
+        "handoffMs": 2.800000000745058,
+        "intentMs": 333.80000000074506,
+        "clockMs": 154.19999999925494,
+        "firstPositionMs": 25,
+        "seekMs": 3.600000001490116,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 137,
+        "startMs": 139.19999999925494,
+        "handoffMs": 2.199999999254942,
+        "intentMs": 320.79999999701977,
+        "clockMs": 148.30000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 2.7999999970197678,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 132.60000000149012,
+        "startMs": 134.5,
+        "handoffMs": 1.8999999985098839,
+        "intentMs": 315.8999999985099,
+        "clockMs": 144.40000000223517,
+        "firstPositionMs": 25,
+        "seekMs": 3.199999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 139.39999999850988,
+        "startMs": 141.30000000074506,
+        "handoffMs": 1.9000000022351742,
+        "intentMs": 322.5,
+        "clockMs": 150.19999999925494,
+        "firstPositionMs": 25,
+        "seekMs": 2.699999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 141,
+        "startMs": 143.29999999701977,
+        "handoffMs": 2.2999999970197678,
+        "intentMs": 326.5999999977648,
+        "clockMs": 153.89999999850988,
+        "firstPositionMs": 25,
+        "seekMs": 3.600000001490116,
+        "seekErrorMs": 0,
+        "underruns": 0
+      },
+      {
+        "readyMs": 143,
+        "startMs": 145.60000000149012,
+        "handoffMs": 2.600000001490116,
+        "intentMs": 327.20000000298023,
+        "clockMs": 154.89999999850988,
+        "firstPositionMs": 25,
+        "seekMs": 3.2000000029802322,
+        "seekErrorMs": 0,
+        "underruns": 0
+      },
+      {
+        "readyMs": 126.80000000074506,
+        "startMs": 128.69999999925494,
+        "handoffMs": 1.8999999985098839,
+        "intentMs": 322,
+        "clockMs": 137.30000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 3.099999997764826,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 130.80000000074506,
+        "startMs": 133.30000000074506,
+        "handoffMs": 2.5,
+        "intentMs": 314.4000000022352,
+        "clockMs": 142.69999999925494,
+        "firstPositionMs": 25,
+        "seekMs": 7.699999999254942,
+        "seekErrorMs": 35,
+        "underruns": 0
+      },
+      {
+        "readyMs": 134.80000000074506,
+        "startMs": 136.89999999850988,
+        "handoffMs": 2.099999997764826,
+        "intentMs": 319.69999999925494,
+        "clockMs": 146.19999999925494,
+        "firstPositionMs": 25,
+        "seekMs": 3.699999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 136.19999999925494,
+        "startMs": 138.69999999925494,
+        "handoffMs": 2.5,
+        "intentMs": 319.19999999925494,
+        "clockMs": 149.60000000149012,
+        "firstPositionMs": 25,
+        "seekMs": 6.800000000745058,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 136,
+        "startMs": 139.59999999776483,
+        "handoffMs": 3.599999997764826,
+        "intentMs": 320.30000000074506,
+        "clockMs": 151,
+        "firstPositionMs": 25,
+        "seekMs": 4.899999998509884,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 133,
+        "startMs": 135,
+        "handoffMs": 2,
+        "intentMs": 317.5999999977648,
+        "clockMs": 145.30000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 3.600000001490116,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 135.40000000223517,
+        "startMs": 137.70000000298023,
+        "handoffMs": 2.300000000745058,
+        "intentMs": 328.4000000022352,
+        "clockMs": 147.80000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 3,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 132.29999999701977,
+        "startMs": 135.09999999776483,
+        "handoffMs": 2.800000000745058,
+        "intentMs": 316.30000000074506,
+        "clockMs": 147.09999999776483,
+        "firstPositionMs": 25,
+        "seekMs": 4.199999999254942,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 152.60000000149012,
+        "startMs": 155.10000000149012,
+        "handoffMs": 2.5,
+        "intentMs": 335.3999999985099,
+        "clockMs": 165.90000000223517,
+        "firstPositionMs": 25,
+        "seekMs": 4.099999997764826,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 135.80000000074506,
+        "startMs": 138,
+        "handoffMs": 2.199999999254942,
+        "intentMs": 318.69999999925494,
+        "clockMs": 146.39999999850988,
+        "firstPositionMs": 25,
+        "seekMs": 2.800000000745058,
+        "seekErrorMs": 25,
+        "underruns": 0
+      },
+      {
+        "readyMs": 132.89999999850988,
+        "startMs": 134.79999999701977,
+        "handoffMs": 1.8999999985098839,
+        "intentMs": 323.8999999985099,
+        "clockMs": 144.79999999701977,
+        "firstPositionMs": 25,
+        "seekMs": 3.5,
+        "seekErrorMs": 0,
+        "underruns": 0
+      },
+      {
+        "readyMs": 130.80000000074506,
+        "startMs": 133.09999999776483,
+        "handoffMs": 2.2999999970197678,
+        "intentMs": 314.0999999977648,
+        "clockMs": 143.30000000074506,
+        "firstPositionMs": 25,
+        "seekMs": 2.899999998509884,
+        "seekErrorMs": 0,
+        "underruns": 0
+      },
+      {
+        "readyMs": 126.5,
+        "startMs": 128.5,
+        "handoffMs": 2,
+        "intentMs": 314.29999999701977,
+        "clockMs": 137.90000000223517,
+        "firstPositionMs": 25,
+        "seekMs": 2.599999997764826,
+        "seekErrorMs": 25,
+        "underruns": 0
+      }
+    ]
+  }
+}

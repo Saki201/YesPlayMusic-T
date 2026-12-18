@@ -1,13 +1,19 @@
+#[cfg(target_os = "android")]
+mod android_bridge;
+mod audio;
 #[cfg(desktop)]
 mod discord;
 mod download;
+mod extensions;
 mod ipc;
 mod local_music;
 mod lx_source;
+mod lyrics;
 mod ncbl;
 mod net_guard;
 #[cfg(desktop)]
 mod osd;
+mod playback;
 mod server;
 mod settings;
 #[cfg(desktop)]
@@ -31,6 +37,41 @@ use std::sync::atomic::AtomicU64;
 use tauri::{Emitter, Manager};
 #[cfg(not(desktop))]
 use tauri::Manager;
+
+const DEFAULT_DEV_URL: &str = "http://127.0.0.1:20201";
+
+fn use_dev_frontend() -> bool {
+    cfg!(any(debug_assertions, feature = "audio-benchmark"))
+}
+
+fn resolve_frontend_base_url(dev_url: Option<&tauri::Url>, use_dev: bool) -> tauri::Url {
+    if use_dev {
+        dev_url
+            .cloned()
+            .unwrap_or_else(|| DEFAULT_DEV_URL.parse().expect("默认开发地址合法"))
+    } else {
+        server::LOCAL_ORIGIN.parse().expect("本地服务地址合法")
+    }
+}
+
+/// 主窗口与桌面歌词窗口共用的前端基址（Windows、Android 与开发/基准构建保持一致）。
+pub(crate) fn frontend_base_url(app: &tauri::AppHandle) -> tauri::Url {
+    resolve_frontend_base_url(app.config().build.dev_url.as_ref(), use_dev_frontend())
+}
+
+#[cfg(any(desktop, test))]
+pub(crate) fn resolve_osd_url(base_url: &tauri::Url) -> tauri::Url {
+    let mut url = base_url.clone();
+    url.set_path(&format!("/{}", server::OSD_HTML_PATH));
+    url.set_query(None);
+    url.set_fragment(None);
+    url
+}
+
+#[cfg(desktop)]
+pub(crate) fn osd_url(app: &tauri::AppHandle) -> tauri::Url {
+    resolve_osd_url(&frontend_base_url(app))
+}
 
 /// 全部 WebView 共用的浏览器启动参数（仅桌面端）。
 #[cfg(desktop)]
@@ -234,6 +275,7 @@ fn resume_webview(app: &tauri::AppHandle) {
     let resume = WEBVIEW_SUSPENDED.load(Ordering::Relaxed);
     let restore_visible = visible && WEBVIEW_CONTROLLER_HIDDEN.load(Ordering::Relaxed);
     if resume || restore_visible {
+        let main = app.clone();
         let _ = win.with_webview(move |webview| unsafe {
             let controller = webview.controller();
             if resume {
@@ -243,6 +285,7 @@ fn resume_webview(app: &tauri::AppHandle) {
                 {
                     if core.Resume().is_ok() {
                         WEBVIEW_SUSPENDED.store(false, Ordering::Relaxed);
+                        notify_audio_resumed(&main);
                     }
                 }
             }
@@ -274,7 +317,10 @@ fn dispatch_after_resume(
                 .push(Box::new(action));
             return;
         }
-        resume_webview(&main);
+        #[cfg(target_os = "windows")]
+        if WEBVIEW_SUSPENDED.load(Ordering::Relaxed) {
+            resume_webview(&main);
+        }
         action(&main);
     });
 }
@@ -295,14 +341,19 @@ fn drain_pending_wake_actions(app: &tauri::AppHandle) {
 }
 
 #[cfg(target_os = "windows")]
-fn can_suspend_webview() -> bool {
+fn notify_audio_resumed(app: &tauri::AppHandle) {
+    let _ = app.emit_to(
+        "main",
+        "native-audio-event",
+        serde_json::json!({"type": "resumed"}),
+    );
+}
+
+#[cfg(target_os = "windows")]
+fn can_suspend_webview(app: &tauri::AppHandle) -> bool {
     HIDDEN_TO_TRAY.load(Ordering::Relaxed)
         && !download::has_active_tasks()
-        && !ipc::player_is_busy(
-            &server::PLAYER_STATE
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        )
+        && ipc::can_suspend_playback(app)
 }
 
 #[cfg(target_os = "windows")]
@@ -312,7 +363,7 @@ fn try_suspend_webview(app: &tauri::AppHandle, generation: u64) {
     use windows_core::Interface;
 
     if SUSPEND_GENERATION.load(Ordering::Relaxed) != generation
-        || !can_suspend_webview()
+        || !can_suspend_webview(app)
         || WEBVIEW_SUSPENDED.load(Ordering::Relaxed)
         || WEBVIEW_SUSPEND_PENDING.load(Ordering::Relaxed)
     {
@@ -348,11 +399,14 @@ fn try_suspend_webview(app: &tauri::AppHandle, generation: u64) {
                     || window.is_visible().unwrap_or(false);
                 let needs_wake = visible
                     || SUSPEND_GENERATION.load(Ordering::Relaxed) != generation
-                    || !can_suspend_webview()
+                    || !can_suspend_webview(&main)
                     || !PENDING_WAKE_ACTIONS.lock().unwrap().is_empty();
                 let mut suspended = result.is_ok() && suspended;
                 if needs_wake {
                     if core.Resume().is_ok() {
+                        if suspended {
+                            notify_audio_resumed(&main);
+                        }
                         suspended = false;
                     }
                     if visible && controller.SetIsVisible(true).is_ok() {
@@ -429,6 +483,8 @@ async fn set_taskbar_cover(url: String, data_base64: String) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(windows, feature = "audio-benchmark"))]
+    let run_at = std::time::Instant::now();
     // 合理配置 Tokio 线程数：2 个工作线程处理本地异步 I/O，16 个阻塞线程避免下载写标签/封面解码/曲库扫描互锁饥饿
     let _slim_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -484,6 +540,7 @@ pub fn run() {
         local_music::pick_local_music_dir,
         local_music::scan_local_music,
         local_music::get_local_music,
+        local_music::get_local_tracks,
         lx_source::lx_get_state,
         lx_source::lx_import_file,
         lx_source::lx_import_url,
@@ -510,13 +567,58 @@ pub fn run() {
         download::download_open_folder,
         download::download_confirm_android_publish,
         download::download_replay_android_publishes,
-        download::download_set_session_cookie,
+        playback::playback_open,
+        playback::playback_refresh,
+        playback::playback_reset,
+        playback::playback_save,
+        playback::playback_claim_writer,
+        playback::playback_resolve,
+        playback::cache::playback_cache,
+        playback::cache::playback_cache_verify,
+        extensions::ext_get_state,
+        extensions::ext_pick_and_preview,
+        extensions::ext_install_package,
+        extensions::ext_set_enabled,
+        extensions::ext_update_permissions,
+        extensions::ext_select_slot,
+        extensions::ext_set_safe_mode,
+        extensions::ext_set_scripts_enabled,
+        extensions::ext_runtime_dispatch,
+        extensions::ext_runtime_stop,
+        extensions::ext_runtime_stats,
+        extensions::ext_mark_healthy,
+        extensions::ext_restore_defaults,
+        extensions::ext_uninstall_package,
+        extensions::ext_set_config,
+        audio::audio_get_capabilities,
+        audio::audio_list_devices,
+        audio::audio_get_signal_chain,
+        audio::audio_preopen,
+        audio::audio_cancel_preopen,
+        audio::audio_prepare,
+        audio::audio_cancel_prepare,
+        audio::audio_start,
+        audio::audio_schedule_transition,
+        audio::audio_cancel_transition,
+        audio::audio_pause,
+        audio::audio_seek,
+        audio::audio_set_range_loop,
+        audio::audio_set_gain,
+        audio::audio_configure_dsp,
+        audio::audio_select_device,
+        audio::audio_read_clock,
+        audio::audio_dispose,
     ]);
 
     builder
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(all(windows, feature = "audio-benchmark"))]
+            let setup_at = std::time::Instant::now();
             // 全局设置（由前端 'settings' channel 推送，对应 electron-store）
             app.manage(settings::Settings::load(app.handle()));
+            playback::init(app.handle());
+            extensions::init(app.handle());
+            audio::init(app.handle());
 
             // 本地服务：静态资源 + /api（网易云 API）+ /player + /local + /lastfm/callback + /audio-proxy
             if let Err(e) = server::start(app.handle().clone()) {
@@ -528,18 +630,14 @@ pub fn run() {
             lx_source::init(app.handle());
             download::init(app.handle());
 
-            let url: tauri::Url = if cfg!(debug_assertions) {
-                "http://127.0.0.1:20201".parse().unwrap()
-            } else {
-                "http://127.0.0.1:27232".parse().unwrap()
-            };
+            let url = frontend_base_url(app.handle());
 
             #[cfg(desktop)]
             {
                 let mut win_builder = tauri::WebviewWindowBuilder::new(
                     app,
                     "main",
-                    tauri::WebviewUrl::External(url),
+                    tauri::WebviewUrl::External(url.clone()),
                 )
                 .title("YesPlayMusic-T")
                 .inner_size(1440.0, 840.0)
@@ -562,7 +660,22 @@ pub fn run() {
                 }
                 app.manage(BrowserArgs(browser_args));
 
+                #[cfg(windows)]
+                {
+                    let script = include_str!("audio/webview.js")
+                        .replace("__YPM_ORIGIN__", &url.origin().ascii_serialization())
+                        .replace("__YPM_KEY__", app.invoke_key());
+                    win_builder = win_builder.initialization_script(script);
+                }
+                #[cfg(all(windows, feature = "audio-benchmark"))]
+                let build_at = std::time::Instant::now();
                 let win = win_builder.build()?;
+                #[cfg(all(windows, feature = "audio-benchmark"))]
+                app.manage(StartupTimes {
+                    run_to_setup_us: (setup_at - run_at).as_micros() as u64,
+                    setup_to_build_us: (build_at - setup_at).as_micros() as u64,
+                    webview_build_us: build_at.elapsed().as_micros() as u64,
+                });
                 enable_local_notifications(&win);
 
                 let w = win.clone();
@@ -653,14 +766,88 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                download::flush_on_exit_best_effort();
                 app.state::<settings::Settings>().flush_sync();
             }
         });
 }
 
+#[cfg(all(windows, feature = "audio-benchmark"))]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StartupTimes {
+    run_to_setup_us: u64,
+    setup_to_build_us: u64,
+    webview_build_us: u64,
+}
+
 #[cfg(all(test, desktop))]
 mod tests {
     use super::{build_browser_args, BASE_WEBVIEW_ARGS};
+
+    #[test]
+    fn frontend_and_osd_urls_share_origin_and_match_tauri_config() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let conf_dev = conf["build"]["devUrl"].as_str().unwrap();
+        let conf_dist = conf["build"]["frontendDist"].as_str().unwrap();
+        assert_eq!(conf_dev, super::DEFAULT_DEV_URL);
+        assert_eq!(conf_dist, super::server::LOCAL_ORIGIN);
+        assert_eq!(
+            super::use_dev_frontend(),
+            cfg!(any(debug_assertions, feature = "audio-benchmark"))
+        );
+
+        let parsed_dev = tauri::Url::parse(conf_dev).unwrap();
+        let dev_base = super::resolve_frontend_base_url(Some(&parsed_dev), true);
+        let fallback_dev_base = super::resolve_frontend_base_url(None, true);
+        assert_eq!(dev_base, fallback_dev_base);
+        assert_eq!(dev_base.as_str(), "http://127.0.0.1:20201/");
+        let dev_osd = super::resolve_osd_url(&dev_base);
+        assert_eq!(dev_osd.as_str(), "http://127.0.0.1:20201/osd-lyrics.html");
+        assert_eq!(dev_osd.origin(), dev_base.origin());
+
+        let custom_dev = tauri::Url::parse("http://localhost:20202/sub/path?open=1#hash").unwrap();
+        let custom_base = super::resolve_frontend_base_url(Some(&custom_dev), true);
+        let custom_osd = super::resolve_osd_url(&custom_base);
+        assert_eq!(custom_osd.as_str(), "http://localhost:20202/osd-lyrics.html");
+        assert_eq!(custom_osd.origin(), custom_base.origin());
+
+        let prod_base = super::resolve_frontend_base_url(Some(&parsed_dev), false);
+        assert_eq!(prod_base.as_str(), "http://127.0.0.1:27232/");
+        let prod_osd = super::resolve_osd_url(&prod_base);
+        assert_eq!(prod_osd.as_str(), "http://127.0.0.1:27232/osd-lyrics.html");
+        assert_eq!(prod_osd.origin(), prod_base.origin());
+
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let patterns: Vec<tauri::utils::url::UrlPattern> =
+            serde_json::from_value(capability["remote"]["urls"].clone()).unwrap();
+        for url in [&dev_base, &dev_osd, &prod_base, &prod_osd] {
+            assert!(
+                patterns.iter().any(|p| p.test(url)),
+                "capability 缺少来源放行: {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn desktop_capability_preserves_loopback_origins() {
+        // Tauri 为每条命令分别解析来源模式。合并端口后仍应覆盖原有的七个来源。
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let patterns: Vec<tauri::utils::url::UrlPattern> =
+            serde_json::from_value(capability["remote"]["urls"].clone()).unwrap();
+        for host in ["127.0.0.1", "localhost"] {
+            for port in [20200, 20201, 20202, 20203, 20204, 27231, 27232, 27233] {
+                let url = format!("http://{host}:{port}/osd-lyrics.html?open=1");
+                let expected =
+                    (20201..=20203).contains(&port) || (host == "127.0.0.1" && port == 27232);
+                let url = tauri::Url::parse(&url).unwrap();
+                assert_eq!(patterns.iter().any(|p| p.test(&url)), expected, "{url}");
+            }
+        }
+    }
 
     #[test]
     fn browser_args_include_memory_flags_and_optional_proxy() {

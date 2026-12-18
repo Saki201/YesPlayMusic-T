@@ -32,6 +32,7 @@ NeteaseCloudMusicApi-master.zip
 
 # Tauri / Rust build output
 src-tauri/target/
+/releases/prototype-*/
 src-tauri/gen/android/
 /android-dist/
 

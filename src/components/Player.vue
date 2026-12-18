@@ -4,7 +4,7 @@
       class="progress-bar"
       :class="{
         nyancat: settings.nyancatStyle,
-        'nyancat-stop': settings.nyancatStyle && !player.playing,
+        'nyancat-stop': settings.nyancatStyle && !playing,
       }"
       @click.stop
       @mousedown.stop
@@ -28,9 +28,9 @@
         <div class="container" @click.stop>
           <div
             class="cover-wrap"
-            :class="{ 'is-loading': player.loading }"
+            :class="{ 'is-loading': player.playbackState.loading }"
             :title="
-              player.loading
+              player.playbackState.loading
                 ? player.loadingStage || '正在加载音源…'
                 : undefined
             "
@@ -38,7 +38,10 @@
           >
             <img v-if="coverSrc" :src="coverSrc" loading="eager" />
             <div v-else class="cover-fallback">♪</div>
-            <div v-if="player.loading" class="cover-loading-overlay">
+            <div
+              v-if="player.playbackState.loading"
+              class="cover-loading-overlay"
+            >
               <span class="cover-spinner"></span>
             </div>
             <div v-else class="cover-hover-hint" title="查看专辑 / 歌词">
@@ -72,7 +75,7 @@
                 {{ qualityBadgeLabel }}
               </button>
               <span
-                v-if="player.loading"
+                v-if="player.playbackState.loading"
                 class="loading-pill"
                 :title="player.loadingStage || '正在加载音源…'"
               >
@@ -145,10 +148,10 @@
           /></button-icon>
           <button-icon
             class="play"
-            :title="$t(player.playing ? 'player.pause' : 'player.play')"
+            :title="$t(playing ? 'player.pause' : 'player.play')"
             @click="playOrPause"
           >
-            <svg-icon :icon-class="player.playing ? 'pause' : 'play'"
+            <svg-icon :icon-class="playing ? 'pause' : 'play'"
           /></button-icon>
           <button-icon
             class="next-btn"
@@ -326,6 +329,7 @@ import {
   isAutoQualitySetting,
 } from '@/utils/audioFormat';
 import { isAndroidEnv } from '@/utils/mobile';
+import { getPlatformAdapter } from '@/utils/platformAdapter';
 
 export default {
   name: 'Player',
@@ -469,13 +473,10 @@ export default {
       },
     },
     playing() {
-      return this.player.playing;
+      return this.player.playbackState.playing;
     },
     audioSource() {
-      if (this.player._howler?._src?.includes?.('kuwo.cn')) {
-        return '音源来自酷我音乐';
-      }
-      return this.player.audioSourceBadge?.detail || '';
+      return this.player.audioSourceDescription;
     },
     isDesktopApp() {
       return (
@@ -485,8 +486,6 @@ export default {
     },
   },
   mounted() {
-    this.setupMediaControls();
-    window.addEventListener('keydown', this.handleKeydown);
     window.addEventListener('focus', this.refreshDesktopLyricState);
     this.refreshDesktopLyricState();
     // 由 Rust osd 窗口开关直接事件推送，消除 1.5s 后台 IPC 轮询
@@ -498,7 +497,6 @@ export default {
   beforeUnmount() {
     this._unlistenOsdState?.();
     this._unlistenOsdState = null;
-    window.removeEventListener('keydown', this.handleKeydown);
     window.removeEventListener('focus', this.refreshDesktopLyricState);
     if (this.suppressLyricsClickTimer) {
       clearTimeout(this.suppressLyricsClickTimer);
@@ -509,11 +507,8 @@ export default {
     ...mapMutations(['toggleLyrics']),
     ...mapActions(['showToast', 'likeATrack']),
     getIpc() {
-      try {
-        return window.require && window.require('electron')?.ipcRenderer;
-      } catch (e) {
-        return null;
-      }
+      const adapter = getPlatformAdapter();
+      return adapter.capabilities.hasIpc ? adapter.ipc : null;
     },
     refreshDesktopLyricState() {
       if (!this.isDesktopApp) return;
@@ -586,11 +581,7 @@ export default {
       this.player.playOrPause();
     },
     playNextTrack() {
-      if (this.player.isPersonalFM) {
-        this.player.playNextFMTrack();
-      } else {
-        this.player.playNextTrack();
-      }
+      this.player.playNextTrack();
     },
     goToNextTracksPage() {
       if (this.player.isPersonalFM) return;
@@ -729,39 +720,6 @@ export default {
     },
     mute() {
       this.player.mute();
-    },
-
-    setupMediaControls() {
-      if ('mediaSession' in navigator) {
-        navigator.mediaSession.setActionHandler('play', () => {
-          this.playOrPause();
-        });
-        navigator.mediaSession.setActionHandler('pause', () => {
-          this.playOrPause();
-        });
-        navigator.mediaSession.setActionHandler('previoustrack', () => {
-          this.playPrevTrack();
-        });
-        navigator.mediaSession.setActionHandler('nexttrack', () => {
-          this.playNextTrack();
-        });
-      }
-    },
-
-    handleKeydown(event) {
-      switch (event.code) {
-        case 'MediaPlayPause':
-          this.playOrPause();
-          break;
-        case 'MediaTrackPrevious':
-          this.playPrevTrack();
-          break;
-        case 'MediaTrackNext':
-          this.playNextTrack();
-          break;
-        default:
-          break;
-      }
     },
   },
 };

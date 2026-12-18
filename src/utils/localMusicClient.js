@@ -1,9 +1,27 @@
+import { getPlatformAdapter } from '@/utils/platformAdapter';
+
 function getIpc() {
-  try {
-    return window.require && window.require('electron')?.ipcRenderer;
-  } catch {
-    return null;
+  const adapter = getPlatformAdapter();
+  return adapter.capabilities.hasIpc ? adapter.ipc : null;
+}
+
+// 曲库以整批快照发布，播放和队列共享同一份按 ID 建立的视图。
+const localIndexes = new WeakMap();
+export function localTracksById(tracks) {
+  if (!tracks) return;
+  let index = localIndexes.get(tracks);
+  if (!index) {
+    index = new Map();
+    for (const track of tracks) index.set(track.id, track);
+    localIndexes.set(tracks, index);
   }
+  return index;
+}
+
+export async function queryLocalTracks(ids) {
+  const adapter = getPlatformAdapter();
+  if (!adapter.capabilities.hasTauriCore) return null;
+  return adapter.invokeTauri('get_local_tracks', { ids }).catch(() => []);
 }
 
 export async function loadLocalMusicState(store, { setLoading = false } = {}) {

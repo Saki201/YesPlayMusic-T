@@ -90,18 +90,26 @@
         </router-view>
       </div>
     </main>
-    <transition name="slide-up">
-      <Player
+    <!-- 只对 v-show 的显隐执行动画，切换或撤权时立即卸载旧槽位。 -->
+    <transition name="slide-up" persisted>
+      <PluginSlot
         v-if="enablePlayer && !isMobile"
-        v-show="showPlayer"
-        ref="player"
-      />
+        name="player.bar"
+        platform="desktop"
+        :visible="showPlayer"
+      >
+        <Player v-show="showPlayer" ref="player" />
+      </PluginSlot>
     </transition>
-    <transition name="slide-up">
-      <MobilePlayerBar
+    <transition name="slide-up" persisted>
+      <PluginSlot
         v-if="enablePlayer && isMobile"
-        v-show="showPlayer && !showLyrics"
-      />
+        name="player.bar"
+        platform="mobile"
+        :visible="showPlayer && !showLyrics"
+      >
+        <MobilePlayerBar v-show="showPlayer && !showLyrics" />
+      </PluginSlot>
     </transition>
     <MobileTabBar v-if="isMobile" :show="showNavbar && !showLyrics" />
     <PlayQueueDrawer v-if="enablePlayer && mountedOverlays.queue" />
@@ -112,16 +120,32 @@
       v-if="isAccountLoggedIn && mountedOverlays.addTrack"
     />
     <ModalNewPlaylist v-if="isAccountLoggedIn && mountedOverlays.newPlaylist" />
-    <transition v-if="enablePlayer && isMobile" name="slide-up">
-      <MobileLyrics v-if="lyricsMounted" v-show="showLyrics" />
+    <transition v-if="enablePlayer && isMobile" name="slide-up" persisted>
+      <PluginSlot
+        v-if="lyricsMounted"
+        name="player.page"
+        platform="mobile"
+        :visible="showLyrics"
+      >
+        <MobileLyrics v-show="showLyrics" />
+      </PluginSlot>
     </transition>
-    <Lyrics v-if="enablePlayer && !isMobile && lyricsMounted" />
+    <PluginSlot
+      v-if="enablePlayer && !isMobile && lyricsMounted"
+      name="player.page"
+      platform="desktop"
+      :visible="showLyrics"
+    >
+      <Lyrics />
+    </PluginSlot>
   </div>
 </template>
 
 <script>
 import { defineAsyncComponent } from 'vue';
 import Toast from './components/Toast.vue';
+import PluginSlot from '@/extensions/PluginSlot.vue';
+import { extensionManager } from '@/extensions/manager';
 import { initLxAndDownloadBridge } from '@/utils/downloadClient';
 import { ipcRenderer } from '@/utils/ipcRenderer';
 import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
@@ -199,6 +223,7 @@ export default {
     MobileLyrics,
     Player,
     PlayQueueDrawer,
+    PluginSlot,
     DownloadDrawer,
     ModalBatchDownload,
     Toast,
@@ -418,14 +443,18 @@ export default {
         if (val) {
           this.lyricsMounted = true;
           this.$store.commit('setLyricsOverlayActive', true);
-        } else if (this.isMobile || !this.lyricsMounted) {
+        } else if (
+          this.isMobile ||
+          !this.lyricsMounted ||
+          extensionManager.hasCustomPlayerPage('desktop')
+        ) {
           this.$store.commit('setLyricsOverlayActive', false);
         }
       },
     },
   },
   created() {
-    if (this.isElectron) ipcRenderer(this);
+    if (this.isElectron) this.stopIpc = ipcRenderer(this);
     if (this.isTauri) {
       initLxAndDownloadBridge().catch(() => {});
     }
@@ -446,6 +475,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.stopIpc?.();
     setBackdropMaskHost(null);
     window.removeEventListener('keydown', this.handleKeydown);
     document.removeEventListener(
@@ -467,7 +497,10 @@ export default {
         clearTimeout(this.hiddenTrimTimer);
         this.hiddenTrimTimer = null;
       }
-      if (!document.hidden) return;
+      if (!document.hidden) {
+        this.player.reconcileAndroidNativeSession();
+        return;
+      }
       // 窗口最小化/隐藏至托盘满 3 分钟后，释放未展示的非活跃主标签页与已收起的歌词页 DOM，
       // 前台浏览期间三页仍保持 0ms 秒切不受影响
       this.hiddenTrimTimer = setTimeout(() => {
@@ -485,7 +518,7 @@ export default {
       }, 180000);
     },
     handleKeydown(e) {
-      if (e.code === 'Space') {
+      if (e.code === 'Space' && !e.repeat && !e.defaultPrevented) {
         const tag = e.target?.tagName;
         if (
           tag === 'INPUT' ||

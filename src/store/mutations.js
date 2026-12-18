@@ -1,12 +1,6 @@
 import { markRaw } from 'vue';
+import { createLikedState } from './state';
 import shortcuts from '@/utils/shortcuts';
-
-function scheduleIpcSync(player) {
-  if (!player) return;
-  Promise.resolve().then(() => {
-    player.sendSelfToIpcMain();
-  });
-}
 
 export default {
   updateLikedXXX(state, { name, data }) {
@@ -14,7 +8,6 @@ export default {
     if (name === 'songs') {
       state.liked.songsSet = markRaw(new Set(Array.isArray(data) ? data : []));
       state.liked.songsRev += 1;
-      scheduleIpcSync(state.player);
     }
   },
   setLikedSong(state, { id, like }) {
@@ -33,7 +26,6 @@ export default {
       state.liked.songs = state.liked.songs.filter(d => d !== id);
     }
     state.liked.songsRev += 1;
-    scheduleIpcSync(state.player);
   },
   changeLang(state, lang) {
     state.settings.lang = lang;
@@ -51,6 +43,13 @@ export default {
     state.settings[key] = value;
   },
   updateData(state, { key, value }) {
+    if (
+      (key === 'user' && state.data.user?.userId !== value?.userId) ||
+      (key === 'loginMode' && state.data.loginMode !== value)
+    ) {
+      state.liked = createLikedState();
+      state.data.likedSongPlaylistID = undefined;
+    }
     state.data[key] = value;
   },
   togglePlaylistCategory(state, name) {

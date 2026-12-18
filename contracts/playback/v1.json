@@ -1,0 +1,126 @@
+{
+  "protocolVersion": 1,
+  "clientId": "desktop-main",
+  "initial": {
+    "revision": 0,
+    "queueRevision": 0,
+    "currentEntryId": null,
+    "pendingEntryId": null,
+    "playId": null,
+    "status": "idle",
+    "playing": false,
+    "loading": false,
+    "playWhenReady": false,
+    "positionMs": 0,
+    "durationMs": null,
+    "playbackRate": 1,
+    "volume": 1,
+    "muted": false,
+    "repeatMode": "off",
+    "shuffle": false,
+    "reversed": false,
+    "output": {
+      "backend": "html",
+      "mode": "system",
+      "sampleRateHz": null,
+      "verified": false
+    },
+    "lastError": null
+  },
+  "steps": [
+    {
+      "command": {
+        "commandId": "play-empty",
+        "type": "setPlaying",
+        "payload": {
+          "playing": true
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "error": "EMPTY_QUEUE"
+      }
+    },
+    {
+      "command": {
+        "commandId": "insert-1",
+        "type": "enqueue",
+        "expectedQueueRevision": 0,
+        "payload": {
+          "trackId": "local:a"
+        }
+      },
+      "expected": {
+        "status": "completed",
+        "queueRevision": 1
+      }
+    },
+    {
+      "command": {
+        "commandId": "insert-1",
+        "type": "enqueue",
+        "expectedQueueRevision": 0,
+        "payload": {
+          "trackId": "local:a"
+        }
+      },
+      "expected": {
+        "status": "completed",
+        "queueRevision": 1
+      }
+    },
+    {
+      "command": {
+        "commandId": "insert-1",
+        "type": "enqueue",
+        "expectedQueueRevision": 0,
+        "payload": {
+          "trackId": "local:b"
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "error": "COMMAND_CONFLICT"
+      }
+    },
+    {
+      "command": {
+        "commandId": "insert-2",
+        "type": "enqueue",
+        "expectedQueueRevision": 0,
+        "payload": {
+          "trackId": "local:b"
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "error": "QUEUE_CONFLICT"
+      }
+    },
+    {
+      "command": {
+        "commandId": "pause",
+        "type": "setPlaying",
+        "payload": {
+          "playing": false
+        }
+      },
+      "expected": {
+        "status": "completed",
+        "queueRevision": 1
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "stateChanged",
+      "revision": 1,
+      "payload": {
+        "status": "idle",
+        "queueRevision": 1,
+        "currentEntryId": null,
+        "playWhenReady": false
+      }
+    }
+  ]
+}

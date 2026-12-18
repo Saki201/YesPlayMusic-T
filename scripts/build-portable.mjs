@@ -51,6 +51,15 @@ if (!fs.existsSync(exePath)) {
   process.exit(1);
 }
 
+// 同名基准程序会加载本地测试页。打包前核对实际二进制，避免误发旧构建。
+const executable = fs.readFileSync(exePath);
+if (
+  executable.includes('YPM_BENCH_RENDER') ||
+  executable.includes('webviewBuildUs')
+) {
+  throw new Error('检测到 audio-benchmark 基准程序，请重新构建正式客户端');
+}
+
 const outBase = path.join(releaseDir, 'bundle', 'portable');
 const folderName = `YesPlayMusic-T_${version}_${archLabel}-portable`;
 const stageDir = path.join(outBase, folderName);
@@ -60,7 +69,7 @@ fs.rmSync(stageDir, { recursive: true, force: true });
 fs.rmSync(zipPath, { force: true });
 fs.mkdirSync(stageDir, { recursive: true });
 
-fs.copyFileSync(exePath, path.join(stageDir, 'yesplaymusic-t.exe'));
+fs.writeFileSync(path.join(stageDir, 'yesplaymusic-t.exe'), executable);
 fs.cpSync(
   path.join(rootDir, 'src-tauri', 'icons', 'taskbar'),
   path.join(stageDir, 'icons', 'taskbar'),

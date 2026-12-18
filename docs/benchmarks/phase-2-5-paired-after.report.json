@@ -1,0 +1,1458 @@
+{
+  "schemaVersion": "pc-audio-continuous-report/v1",
+  "generatedAt": "2026-12-18T18:06:33+08:00",
+  "thresholds": {
+    "minSwitchSamples": 30,
+    "minReopenSamples": 30,
+    "minColdRuns": 30,
+    "minSteadySeconds": 10.0,
+    "minMatrixSamples": 30
+  },
+  "metadata": {
+    "sourcePath": "docs\\benchmarks\\phase-2-5-paired-after.json",
+    "started": "2026-12-18T18:02:48+08:00",
+    "gitHead": "c4984fe327e41cec23318430e2ff8a6dda337ab0",
+    "build": "audio-benchmark/release",
+    "exeSha256": "0fa501513c61cc7614a1ecfde6b6b78557006d130c823af8409ec19d74206630",
+    "scriptSha256": "650eb1b850de648c176a53bb27c079c61a451782a324f78dacd0e57203fcbfa0",
+    "mediaSha256": "a5f5ebf2259813ed335fbdba26f55d3a1448df480f20bc0d8b12bec9131f1977",
+    "longMediaSha256": "e926b2331546fc9c45b885fa1b1fe1532ac7ee018ac02a5a3126b07a6861d9ce",
+    "format": "wav",
+    "sampleRateHz": 48000,
+    "sourceDelayMs": 0,
+    "preopen": false,
+    "preopenDelayMs": 0,
+    "soakSeconds": 0,
+    "steadySeconds": 45,
+    "steadyProfile": "plain",
+    "deviceMatrix": false,
+    "idleGapMs": 0,
+    "profileRender": false,
+    "scanTracks": 2,
+    "audioIpc": "message",
+    "webviewVersion": "160.0.4443.21",
+    "output": {
+      "actualDeviceName": "耳机 (Realtek(R) Audio)",
+      "sampleRateHz": 48000,
+      "bitDepth": 32,
+      "channels": 2,
+      "backend": "wasapi-shared",
+      "mode": "shared"
+    },
+    "system": "Windows-10-10.0.26300-SP0",
+    "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "logicalCores": 32,
+    "ramBytes": 16296714240,
+    "error": null
+  },
+  "domains": {
+    "webview2TailLatency": {
+      "title": "WebView2 请求/回调尾延迟",
+      "status": "ok",
+      "audioIpc": "message",
+      "switchFetchMatched": null,
+      "notes": [],
+      "metrics": [
+        {
+          "label": "prepare 发起到 fetch",
+          "phase": "switch",
+          "metric": "prepareToFetchMs",
+          "unit": "ms",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "prepare WebView2 fetch 请求",
+          "phase": "switch",
+          "metric": "prepareFetchMs",
+          "unit": "ms",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "prepare WebView2 回调",
+          "phase": "switch",
+          "metric": "prepareCallbackMs",
+          "unit": "ms",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "prepare IPC 桥接",
+          "phase": "switch",
+          "metric": "prepareBridgeMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 100,
+          "minSamples": 30,
+          "median": 0.384,
+          "p95": 0.662,
+          "min": 0.194,
+          "max": 3.063,
+          "note": null
+        },
+        {
+          "label": "prepare 端到端往返",
+          "phase": "switch",
+          "metric": "prepareRoundTripMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 100,
+          "minSamples": 30,
+          "median": 0.6,
+          "p95": 0.9,
+          "min": 0.4,
+          "max": 3.4,
+          "note": null
+        },
+        {
+          "label": "start 发起到 fetch",
+          "phase": "switch",
+          "metric": "startToFetchMs",
+          "unit": "ms",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "start WebView2 fetch 请求",
+          "phase": "switch",
+          "metric": "startFetchMs",
+          "unit": "ms",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "start WebView2 回调",
+          "phase": "switch",
+          "metric": "startCallbackMs",
+          "unit": "ms",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "start IPC 桥接",
+          "phase": "switch",
+          "metric": "startBridgeMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 100,
+          "minSamples": 30,
+          "median": 0.348,
+          "p95": 0.535,
+          "min": 0.157,
+          "max": 0.653,
+          "note": null
+        },
+        {
+          "label": "start 端到端往返",
+          "phase": "switch",
+          "metric": "startRoundTripMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 100,
+          "minSamples": 30,
+          "median": 0.6,
+          "p95": 0.9,
+          "min": 0.4,
+          "max": 1.2,
+          "note": null
+        }
+      ]
+    },
+    "coldStartStages": {
+      "title": "独立进程冷启动分段",
+      "status": "ok",
+      "coldRuns": 30,
+      "minColdRuns": 30,
+      "metrics": [
+        {
+          "label": "进程进入应用到初始化",
+          "phase": "coldStarts",
+          "metric": "runToSetupUs",
+          "unit": "us",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 231309.5,
+          "p95": 257601.0,
+          "min": 222360.0,
+          "max": 258634.0,
+          "note": null
+        },
+        {
+          "label": "初始化到创建窗口",
+          "phase": "coldStarts",
+          "metric": "setupToBuildUs",
+          "unit": "us",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 2589.0,
+          "p95": 3575.0,
+          "min": 2311.0,
+          "max": 4634.0,
+          "note": null
+        },
+        {
+          "label": "WebView 窗口创建",
+          "phase": "coldStarts",
+          "metric": "webviewBuildUs",
+          "unit": "us",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 399806.5,
+          "p95": 487523.0,
+          "min": 364881.0,
+          "max": 557684.0,
+          "note": null
+        },
+        {
+          "label": "页面导航到开始扫描",
+          "phase": "coldStarts",
+          "metric": "navigationToScanMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 108.45,
+          "p95": 297.7,
+          "min": 93.3,
+          "max": 305.0,
+          "note": null
+        },
+        {
+          "label": "素材扫描",
+          "phase": "coldStarts",
+          "metric": "scanMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 16.6,
+          "p95": 20.7,
+          "min": 10.9,
+          "max": 25.4,
+          "note": null
+        },
+        {
+          "label": "进程启动到文档请求",
+          "phase": "coldStarts",
+          "metric": "launchToDocumentMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 778.751,
+          "p95": 931.023,
+          "min": 723.486,
+          "max": 963.553,
+          "note": null
+        },
+        {
+          "label": "文档到脚本请求",
+          "phase": "coldStarts",
+          "metric": "documentToScriptMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 11.731,
+          "p95": 18.253,
+          "min": 10.07,
+          "max": 20.683,
+          "note": null
+        },
+        {
+          "label": "脚本到首次 first 上报",
+          "phase": "coldStarts",
+          "metric": "scriptToFirstReportMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 29.752,
+          "p95": 63.531,
+          "min": 19.229,
+          "max": 71.978,
+          "note": null
+        },
+        {
+          "label": "进程启动到首次 first 上报总耗时",
+          "phase": "coldStarts",
+          "metric": "launchToFirstPhaseReportMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 827.285,
+          "p95": 972.486,
+          "min": 757.666,
+          "max": 995.686,
+          "note": null
+        },
+        {
+          "label": "冷启动 ready",
+          "phase": "coldStarts",
+          "metric": "readyMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 133.3,
+          "p95": 150.2,
+          "min": 125.0,
+          "max": 249.9,
+          "note": null
+        },
+        {
+          "label": "冷启动 start",
+          "phase": "coldStarts",
+          "metric": "startMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 134.15,
+          "p95": 151.2,
+          "min": 125.8,
+          "max": 250.9,
+          "note": null
+        },
+        {
+          "label": "播放请求到播放确认",
+          "phase": "coldStarts",
+          "metric": "intentMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 134.15,
+          "p95": 151.2,
+          "min": 125.8,
+          "max": 250.9,
+          "note": null
+        },
+        {
+          "label": "冷启动首次时钟推进",
+          "phase": "coldStarts",
+          "metric": "clockMs",
+          "unit": "ms",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 134.5,
+          "p95": 151.7,
+          "min": 126.2,
+          "max": 251.3,
+          "note": null
+        }
+      ]
+    },
+    "wasapiInit": {
+      "title": "WASAPI 初始化",
+      "status": "ok",
+      "output": {
+        "actualDeviceName": "耳机 (Realtek(R) Audio)",
+        "sampleRateHz": 48000,
+        "bitDepth": 32,
+        "channels": 2,
+        "backend": "wasapi-shared",
+        "mode": "shared"
+      },
+      "metrics": [
+        {
+          "label": "reopen WASAPI 初始化",
+          "phase": "reopen",
+          "metric": "initializeUs",
+          "unit": "us",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 132534.5,
+          "p95": 141592.0,
+          "min": 125655.0,
+          "max": 143529.0,
+          "note": null
+        },
+        {
+          "label": "reopen 设备复检",
+          "phase": "reopen",
+          "metric": "recheckUs",
+          "unit": "us",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "note": null
+        },
+        {
+          "label": "冷启动 WASAPI 初始化",
+          "phase": "coldStarts",
+          "metric": "initializeUs",
+          "unit": "us",
+          "status": "ok",
+          "sampleCount": 30,
+          "minSamples": 30,
+          "median": 119567.0,
+          "p95": 135863.0,
+          "min": 112113.0,
+          "max": 205529.0,
+          "note": null
+        },
+        {
+          "label": "矩阵直开 WASAPI 初始化",
+          "phase": "matrixOpen",
+          "metric": "initializeUs",
+          "unit": "us",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "矩阵复用设备复检",
+          "phase": "matrixReuse",
+          "metric": "recheckUs",
+          "unit": "us",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "矩阵预开 WASAPI 初始化",
+          "phase": "matrixPreopen",
+          "metric": "initializeUs",
+          "unit": "us",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        },
+        {
+          "label": "矩阵续租 WASAPI 初始化",
+          "phase": "matrixRenew",
+          "metric": "initializeUs",
+          "unit": "us",
+          "status": "missing",
+          "sampleCount": 0,
+          "minSamples": 30,
+          "median": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "note": "本轮未采集该指标"
+        }
+      ]
+    },
+    "steadyCpu": {
+      "title": "持续播放 CPU",
+      "status": "ok",
+      "elapsedSeconds": 45.511,
+      "minSteadySeconds": 10.0,
+      "nativeMainPct": 0.378,
+      "nativeTreePct": 0.549,
+      "htmlMainPct": null,
+      "htmlTreePct": null,
+      "topThreadsMs": [
+        {
+          "thread": "ypm-wasapi-events",
+          "cpuMs": 46.875
+        },
+        {
+          "thread": "main",
+          "cpuMs": 31.25
+        },
+        {
+          "thread": "MojoThread",
+          "cpuMs": 31.25
+        },
+        {
+          "thread": "ypm-wasapi-render",
+          "cpuMs": 31.25
+        },
+        {
+          "thread": "unnamed",
+          "cpuMs": 15.625
+        }
+      ],
+      "steadyRender": null,
+      "note": null
+    },
+    "underruns": {
+      "title": "播放 Underrun",
+      "status": "ok",
+      "observedSamples": 235,
+      "totalAcrossBuckets": 0,
+      "maxObserved": 0,
+      "buckets": [
+        {
+          "bucket": "reopen",
+          "status": "ok",
+          "sampleCount": 30,
+          "total": 0,
+          "max": 0
+        },
+        {
+          "bucket": "measured",
+          "status": "ok",
+          "sampleCount": 30,
+          "total": 0,
+          "max": 0
+        },
+        {
+          "bucket": "switch",
+          "status": "ok",
+          "sampleCount": 100,
+          "total": 0,
+          "max": 0
+        },
+        {
+          "bucket": "coldStarts",
+          "status": "ok",
+          "sampleCount": 30,
+          "total": 0,
+          "max": 0
+        },
+        {
+          "bucket": "steady",
+          "status": "ok",
+          "sampleCount": 45,
+          "total": 0,
+          "max": 0
+        },
+        {
+          "bucket": "soak.visible",
+          "status": "missing",
+          "sampleCount": 0,
+          "total": null,
+          "max": null
+        },
+        {
+          "bucket": "soak.hidden",
+          "status": "missing",
+          "sampleCount": 0,
+          "total": null,
+          "max": null
+        },
+        {
+          "bucket": "matrixOpen",
+          "status": "missing",
+          "sampleCount": 0,
+          "total": null,
+          "max": null
+        },
+        {
+          "bucket": "matrixReuse",
+          "status": "missing",
+          "sampleCount": 0,
+          "total": null,
+          "max": null
+        },
+        {
+          "bucket": "matrixPreopen",
+          "status": "missing",
+          "sampleCount": 0,
+          "total": null,
+          "max": null
+        },
+        {
+          "bucket": "matrixRenew",
+          "status": "missing",
+          "sampleCount": 0,
+          "total": null,
+          "max": null
+        }
+      ],
+      "note": null
+    }
+  },
+  "baseline": {
+    "status": "comparable",
+    "metadata": {
+      "sourcePath": "docs\\benchmarks\\phase-2-5-paired-before.json",
+      "started": "2026-12-18T18:02:49+08:00",
+      "gitHead": "c4984fe327e41cec23318430e2ff8a6dda337ab0",
+      "build": "audio-benchmark/release",
+      "exeSha256": "071e54f2e57dde14bfa9ae8481d8f11d23e0c74aec18d6d69e990cb9d0648d92",
+      "scriptSha256": "a43d3184e5015dafda6026dffb185e15c8a03f3bfa5929e7b218496c70ecb2c3",
+      "mediaSha256": "a5f5ebf2259813ed335fbdba26f55d3a1448df480f20bc0d8b12bec9131f1977",
+      "longMediaSha256": "e926b2331546fc9c45b885fa1b1fe1532ac7ee018ac02a5a3126b07a6861d9ce",
+      "format": "wav",
+      "sampleRateHz": 48000,
+      "sourceDelayMs": 0,
+      "preopen": false,
+      "preopenDelayMs": 0,
+      "soakSeconds": 0,
+      "steadySeconds": 45,
+      "steadyProfile": "plain",
+      "deviceMatrix": false,
+      "idleGapMs": 0,
+      "profileRender": false,
+      "scanTracks": 2,
+      "audioIpc": "message",
+      "webviewVersion": "160.0.4443.21",
+      "output": {
+        "actualDeviceName": "耳机 (Realtek(R) Audio)",
+        "sampleRateHz": 48000,
+        "bitDepth": 32,
+        "channels": 2,
+        "backend": "wasapi-shared",
+        "mode": "shared"
+      },
+      "system": "Windows-10-10.0.26300-SP0",
+      "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+      "logicalCores": 32,
+      "ramBytes": 16296714240,
+      "error": null
+    },
+    "comparability": {
+      "comparable": true,
+      "status": "comparable",
+      "globalReasons": [],
+      "domains": {
+        "webview2TailLatency": {
+          "comparable": true,
+          "status": "comparable",
+          "reasons": []
+        },
+        "coldStartStages": {
+          "comparable": true,
+          "status": "comparable",
+          "reasons": []
+        },
+        "wasapiInit": {
+          "comparable": true,
+          "status": "comparable",
+          "reasons": []
+        },
+        "steadyCpu": {
+          "comparable": true,
+          "status": "comparable",
+          "reasons": []
+        },
+        "underruns": {
+          "comparable": true,
+          "status": "comparable",
+          "reasons": []
+        }
+      }
+    },
+    "domains": {
+      "webview2TailLatency": [
+        {
+          "label": "prepare 发起到 fetch",
+          "phase": "switch",
+          "metric": "prepareToFetchMs",
+          "unit": "ms",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "prepare WebView2 fetch 请求",
+          "phase": "switch",
+          "metric": "prepareFetchMs",
+          "unit": "ms",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "prepare WebView2 回调",
+          "phase": "switch",
+          "metric": "prepareCallbackMs",
+          "unit": "ms",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "prepare IPC 桥接",
+          "phase": "switch",
+          "metric": "prepareBridgeMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 0.384,
+            "baseline": 0.378,
+            "delta": 0.006,
+            "deltaPct": 1.59,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 0.662,
+            "baseline": 0.5,
+            "delta": 0.162,
+            "deltaPct": 32.4,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "prepare 端到端往返",
+          "phase": "switch",
+          "metric": "prepareRoundTripMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 0.6,
+            "baseline": 0.6,
+            "delta": 0.0,
+            "deltaPct": 0.0,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 0.9,
+            "baseline": 0.7,
+            "delta": 0.2,
+            "deltaPct": 28.57,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "start 发起到 fetch",
+          "phase": "switch",
+          "metric": "startToFetchMs",
+          "unit": "ms",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "start WebView2 fetch 请求",
+          "phase": "switch",
+          "metric": "startFetchMs",
+          "unit": "ms",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "start WebView2 回调",
+          "phase": "switch",
+          "metric": "startCallbackMs",
+          "unit": "ms",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "start IPC 桥接",
+          "phase": "switch",
+          "metric": "startBridgeMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 0.348,
+            "baseline": 0.339,
+            "delta": 0.009,
+            "deltaPct": 2.65,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 0.535,
+            "baseline": 0.486,
+            "delta": 0.049,
+            "deltaPct": 10.08,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "start 端到端往返",
+          "phase": "switch",
+          "metric": "startRoundTripMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 0.6,
+            "baseline": 0.6,
+            "delta": 0.0,
+            "deltaPct": 0.0,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 0.9,
+            "baseline": 0.8,
+            "delta": 0.1,
+            "deltaPct": 12.5,
+            "status": "comparable"
+          }
+        }
+      ],
+      "coldStartStages": [
+        {
+          "label": "进程进入应用到初始化",
+          "phase": "coldStarts",
+          "metric": "runToSetupUs",
+          "unit": "us",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 231309.5,
+            "baseline": 232018.5,
+            "delta": -709.0,
+            "deltaPct": -0.31,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 257601.0,
+            "baseline": 259432.0,
+            "delta": -1831.0,
+            "deltaPct": -0.71,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "初始化到创建窗口",
+          "phase": "coldStarts",
+          "metric": "setupToBuildUs",
+          "unit": "us",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 2589.0,
+            "baseline": 2499.0,
+            "delta": 90.0,
+            "deltaPct": 3.6,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 3575.0,
+            "baseline": 2895.0,
+            "delta": 680.0,
+            "deltaPct": 23.49,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "WebView 窗口创建",
+          "phase": "coldStarts",
+          "metric": "webviewBuildUs",
+          "unit": "us",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 399806.5,
+            "baseline": 393575.5,
+            "delta": 6231.0,
+            "deltaPct": 1.58,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 487523.0,
+            "baseline": 593090.0,
+            "delta": -105567.0,
+            "deltaPct": -17.8,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "页面导航到开始扫描",
+          "phase": "coldStarts",
+          "metric": "navigationToScanMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 108.45,
+            "baseline": 102.1,
+            "delta": 6.35,
+            "deltaPct": 6.22,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 297.7,
+            "baseline": 129.1,
+            "delta": 168.6,
+            "deltaPct": 130.6,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "素材扫描",
+          "phase": "coldStarts",
+          "metric": "scanMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 16.6,
+            "baseline": 16.55,
+            "delta": 0.05,
+            "deltaPct": 0.3,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 20.7,
+            "baseline": 21.8,
+            "delta": -1.1,
+            "deltaPct": -5.05,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "进程启动到文档请求",
+          "phase": "coldStarts",
+          "metric": "launchToDocumentMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 778.751,
+            "baseline": 754.099,
+            "delta": 24.652,
+            "deltaPct": 3.27,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 931.023,
+            "baseline": 996.572,
+            "delta": -65.549,
+            "deltaPct": -6.58,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "文档到脚本请求",
+          "phase": "coldStarts",
+          "metric": "documentToScriptMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 11.731,
+            "baseline": 11.609,
+            "delta": 0.122,
+            "deltaPct": 1.05,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 18.253,
+            "baseline": 24.342,
+            "delta": -6.089,
+            "deltaPct": -25.01,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "脚本到首次 first 上报",
+          "phase": "coldStarts",
+          "metric": "scriptToFirstReportMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 29.752,
+            "baseline": 31.105,
+            "delta": -1.353,
+            "deltaPct": -4.35,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 63.531,
+            "baseline": 59.886,
+            "delta": 3.645,
+            "deltaPct": 6.09,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "进程启动到首次 first 上报总耗时",
+          "phase": "coldStarts",
+          "metric": "launchToFirstPhaseReportMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 827.285,
+            "baseline": 816.827,
+            "delta": 10.458,
+            "deltaPct": 1.28,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 972.486,
+            "baseline": 1060.86,
+            "delta": -88.374,
+            "deltaPct": -8.33,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "冷启动 ready",
+          "phase": "coldStarts",
+          "metric": "readyMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 133.3,
+            "baseline": 132.25,
+            "delta": 1.05,
+            "deltaPct": 0.79,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 150.2,
+            "baseline": 152.2,
+            "delta": -2.0,
+            "deltaPct": -1.31,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "冷启动 start",
+          "phase": "coldStarts",
+          "metric": "startMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 134.15,
+            "baseline": 133.7,
+            "delta": 0.45,
+            "deltaPct": 0.34,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 151.2,
+            "baseline": 153.4,
+            "delta": -2.2,
+            "deltaPct": -1.43,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "播放请求到播放确认",
+          "phase": "coldStarts",
+          "metric": "intentMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 134.15,
+            "baseline": 133.7,
+            "delta": 0.45,
+            "deltaPct": 0.34,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 151.2,
+            "baseline": 153.4,
+            "delta": -2.2,
+            "deltaPct": -1.43,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "冷启动首次时钟推进",
+          "phase": "coldStarts",
+          "metric": "clockMs",
+          "unit": "ms",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 134.5,
+            "baseline": 134.3,
+            "delta": 0.2,
+            "deltaPct": 0.15,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 151.7,
+            "baseline": 154.5,
+            "delta": -2.8,
+            "deltaPct": -1.81,
+            "status": "comparable"
+          }
+        }
+      ],
+      "wasapiInit": [
+        {
+          "label": "reopen WASAPI 初始化",
+          "phase": "reopen",
+          "metric": "initializeUs",
+          "unit": "us",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 132534.5,
+            "baseline": 130649.5,
+            "delta": 1885.0,
+            "deltaPct": 1.44,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 141592.0,
+            "baseline": 140538.0,
+            "delta": 1054.0,
+            "deltaPct": 0.75,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "reopen 设备复检",
+          "phase": "reopen",
+          "metric": "recheckUs",
+          "unit": "us",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 0.0,
+            "baseline": 0.0,
+            "delta": 0.0,
+            "deltaPct": null,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 0.0,
+            "baseline": 0.0,
+            "delta": 0.0,
+            "deltaPct": null,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "冷启动 WASAPI 初始化",
+          "phase": "coldStarts",
+          "metric": "initializeUs",
+          "unit": "us",
+          "currentStatus": "ok",
+          "baselineStatus": "ok",
+          "comparisonStatus": "comparable",
+          "reasons": [],
+          "median": {
+            "current": 119567.0,
+            "baseline": 118608.5,
+            "delta": 958.5,
+            "deltaPct": 0.81,
+            "status": "comparable"
+          },
+          "p95": {
+            "current": 135863.0,
+            "baseline": 136278.0,
+            "delta": -415.0,
+            "deltaPct": -0.3,
+            "status": "comparable"
+          }
+        },
+        {
+          "label": "矩阵直开 WASAPI 初始化",
+          "phase": "matrixOpen",
+          "metric": "initializeUs",
+          "unit": "us",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "矩阵复用设备复检",
+          "phase": "matrixReuse",
+          "metric": "recheckUs",
+          "unit": "us",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "矩阵预开 WASAPI 初始化",
+          "phase": "matrixPreopen",
+          "metric": "initializeUs",
+          "unit": "us",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        },
+        {
+          "label": "矩阵续租 WASAPI 初始化",
+          "phase": "matrixRenew",
+          "metric": "initializeUs",
+          "unit": "us",
+          "currentStatus": "missing",
+          "baselineStatus": "missing",
+          "comparisonStatus": "missing_in_both",
+          "reasons": [],
+          "median": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          },
+          "p95": {
+            "current": null,
+            "baseline": null,
+            "delta": null,
+            "deltaPct": null,
+            "status": "missing_in_both"
+          }
+        }
+      ],
+      "steadyCpu": {
+        "comparisonStatus": "comparable",
+        "reasons": [],
+        "nativeMainPct": {
+          "current": 0.378,
+          "baseline": 0.378,
+          "delta": 0.0,
+          "deltaPct": 0.0,
+          "status": "comparable"
+        },
+        "nativeTreePct": {
+          "current": 0.549,
+          "baseline": 0.515,
+          "delta": 0.034,
+          "deltaPct": 6.6,
+          "status": "comparable"
+        }
+      },
+      "underruns": {
+        "comparisonStatus": "comparable",
+        "reasons": [],
+        "totalAcrossBuckets": {
+          "current": 0.0,
+          "baseline": 0.0,
+          "delta": 0.0,
+          "deltaPct": null,
+          "status": "comparable"
+        },
+        "maxObserved": {
+          "current": 0.0,
+          "baseline": 0.0,
+          "delta": 0.0,
+          "deltaPct": null,
+          "status": "comparable"
+        }
+      }
+    }
+  }
+}

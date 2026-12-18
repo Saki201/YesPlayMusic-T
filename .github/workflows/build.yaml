@@ -81,6 +81,10 @@ jobs:
         if: matrix.arch == 'x64'
         run: pnpm lint
 
+      - name: 前端回归与模块依赖边界检查
+        if: matrix.arch == 'x64'
+        run: pnpm test
+
       - name: 运行 Rust 测试 (${{ matrix.arch }})
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
 

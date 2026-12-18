@@ -1,11 +1,11 @@
 //! 桌面歌词窗口（Tauri 版新增，Electron 版在 Windows 无对应实现）
 //!
 //! 窗口：无边框、透明、置顶、不进任务栏，加载本地服务的 /osd-lyrics.html
-//! （dev 模式走 webpack dev server）。
+//! （dev 与 audio-benchmark 模式随主窗口共用前端基址，默认 Vite dev server）。
 //!
-//! 数据流：主窗口每秒推送播放状态（ipc::update_player_state）→ 以 `osd-state`
-//! 事件转发给歌词窗口；拖动进度条时经 `seeked` channel 即时下发 `osd-seek`；
-//! 歌词文本由页面自行请求同源 `/api/lyric` 并解析 LRC。
+//! 歌词窗口订阅 osd-state 后调用 osdSync 获取完整播放状态。
+//! 主窗口通过 update_player_state 同步时钟，切歌时附曲目信息，显式定位时附 seeked。
+//! 歌词文本由页面自行请求同源接口并解析。
 //!
 //! 配置持久化在 settings.json **顶层** `osdLyrics` 键：
 //! { enabled, locked, fontSize, colorMode, fontColor, fontColor2, showWordProgress }。
@@ -141,11 +141,7 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     }
 
-    let url: tauri::Url = if cfg!(debug_assertions) {
-        "http://127.0.0.1:20201/osd-lyrics.html".parse().unwrap()
-    } else {
-        "http://127.0.0.1:27232/osd-lyrics.html".parse().unwrap()
-    };
+    let url = crate::osd_url(app);
 
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
         .title("桌面歌词")

@@ -22,6 +22,23 @@ if (localStorage.getItem('appVersion') === null) {
 
 updateApp();
 
+export function createLikedState() {
+  return {
+    songs: [],
+    songsSet: markRaw(new Set()),
+    songsRev: 0,
+    songsWithDetails: [], // 只有前12首
+    playlists: [],
+    albums: [],
+    artists: [],
+    mvs: [],
+    playHistory: {
+      weekData: [],
+      allData: [],
+    },
+  };
+}
+
 export default {
   showLyrics: false,
   lyricsOverlayActive: false,
@@ -86,21 +103,7 @@ export default {
     tracks: [],
     loading: false,
   },
-  liked: {
-    songs: [],
-    songsSet: markRaw(new Set()),
-    songsRev: 0,
-    songsWithDetails: [], // 只有前12首
-    playlists: [],
-    albums: [],
-    artists: [],
-    mvs: [],
-    cloudDisk: [],
-    playHistory: {
-      weekData: [],
-      allData: [],
-    },
-  },
+  liked: createLikedState(),
   toast: {
     show: false,
     text: '',

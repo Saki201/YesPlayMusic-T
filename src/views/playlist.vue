@@ -1,5 +1,5 @@
 <template>
-  <div v-show="show" class="playlist">
+  <div class="playlist">
     <div
       v-if="specialPlaylistInfo === undefined && !isLikeSongsPage"
       class="playlist-info"
@@ -10,6 +10,7 @@
         :show-play-button="true"
         :always-show-shadow="true"
         :click-cover-to-play="true"
+        :play-action="playPlaylistByID"
         :fixed-size="288"
         type="playlist"
         :cover-hover="false"
@@ -84,21 +85,6 @@
           </ButtonTwoTone>
         </div>
       </div>
-      <div v-if="displaySearchInPlaylist" class="search-box">
-        <div class="container" :class="{ active: inputFocus }">
-          <svg-icon icon-class="search" />
-          <div class="input">
-            <input
-              v-model.trim="inputSearchKeyWords"
-              v-focus
-              :placeholder="inputFocus ? '' : $t('playlist.search')"
-              @input="inputDebounce()"
-              @focus="inputFocus = true"
-              @blur="inputFocus = false"
-            />
-          </div>
-        </div>
-      </div>
     </div>
     <div v-if="specialPlaylistInfo !== undefined" class="special-playlist">
       <div
@@ -166,14 +152,14 @@
     </div>
 
     <!-- 歌单内快捷过滤与排序工具栏 -->
-    <div v-if="tracks.length > 0" class="playlist-toolbar">
+    <div v-if="pages?.total" class="playlist-toolbar">
       <div class="toolbar-search" :class="{ active: inputFocus }">
         <svg-icon icon-class="search" />
         <input
+          ref="searchInput"
           v-model.trim="inputSearchKeyWords"
           type="text"
           placeholder="搜索歌单内歌曲、歌手或专辑..."
-          @input="inputDebounce()"
           @focus="inputFocus = true"
           @blur="inputFocus = false"
         />
@@ -188,8 +174,14 @@
       </div>
       <div class="toolbar-sort">
         <span v-if="canReorderTracks" class="reorder-hint">可拖拽排序</span>
-        <span v-if="searchKeyWords" class="match-count">
-          命中 {{ filteredTracks.length }} / {{ tracks.length }} 首
+        <span
+          v-if="inputSearchKeyWords !== searchKeyWords"
+          class="match-count"
+          role="status"
+          >正在检索…</span
+        >
+        <span v-else-if="scanning" class="match-count" role="status">
+          {{ pages.progress(filteredTracks.length) }}
         </span>
         <button
           v-if="filteredTracks.length"
@@ -218,6 +210,7 @@
       :id="playlist.id"
       ref="trackList"
       :tracks="filteredTracks"
+      :play-action="playPlaylistByID"
       type="playlist"
       :list-name="playlistDownloadName"
       :sortable="canReorderTracks && !selectionMode"
@@ -225,10 +218,13 @@
       :selected-ids="selectedTrackIds"
       :allow-quick-select="true"
       :extra-context-menu-item="
-        isUserOwnPlaylist ? ['removeTrackFromPlaylist'] : []
+        isUserOwnPlaylist && !savingOrder && !removingSelected
+          ? ['removeTrackFromPlaylist']
+          : []
       "
       @update:selected-ids="selectedTrackIds = $event"
       @enter-selection="selectionMode = true"
+      @remove-track="removeSelectedFromPlaylist($event)"
       @reorder="onReorderTrack"
     />
 
@@ -244,18 +240,19 @@
       @select-all="selectAllFiltered"
       @clear="clearSelection"
       @add-to-playlist="addSelectedToPlaylist"
-      @remove-from-playlist="removeSelectedFromPlaylist"
+      @remove-from-playlist="removeSelectedFromPlaylist()"
       @download="downloadSelectedTracks"
       @cancel="exitSelectionMode"
     />
 
-    <div class="load-more">
+    <div v-if="loadError || (pages && !pages.complete)" class="load-more">
       <ButtonTwoTone
-        v-show="hasMore"
         color="grey"
-        :loading="loadingMore"
-        @click="loadMore(100)"
-        >{{ $t('explore.loadMore') }}</ButtonTwoTone
+        :loading="pages?.loading"
+        @click="loadError ? loadData(targetId) : pages.load(scanning)"
+        >{{
+          loadError || pages.error ? '加载失败，重试' : $t('explore.loadMore')
+        }}</ButtonTwoTone
       >
     </div>
 
@@ -310,7 +307,7 @@
           ? $t('contextMenu.removeFromLibrary')
           : $t('contextMenu.saveToLibrary')
       }}</div>
-      <div class="item" @click="searchInPlaylist()">{{
+      <div class="item" @click="$refs.searchInput?.focus()">{{
         $t('contextMenu.searchInPlaylist')
       }}</div>
       <div
@@ -350,8 +347,7 @@ import {
   updatePlaylistTrackOrder,
   addOrRemoveTrackFromPlaylist,
 } from '@/api/playlist';
-import { getTrackDetail } from '@/api/track';
-import { freezeTracks, trackCollator } from '@/utils/common';
+import { filterTracks, PlaylistPages } from '@/collections/tracks';
 import { isAccountLoggedIn } from '@/utils/auth';
 import nativeAlert from '@/utils/nativeAlert';
 import locale from '@/locale';
@@ -469,16 +465,13 @@ export default {
     ContextMenu,
     MultiSelectBar,
   },
-  directives: {
-    focus: {
-      mounted: function (el) {
-        el.focus();
-      },
-    },
-  },
   data() {
     return {
-      show: false,
+      pages: null,
+      loadError: false,
+      loadSeq: 0,
+      savingOrder: false,
+      active: true,
       playlist: {
         id: 0,
         coverImgUrl: '',
@@ -494,16 +487,10 @@ export default {
         name: '',
         description: '',
       },
-      tracks: [],
-      loadingMore: false,
-      hasMore: false,
-      lastLoadedTrackIndex: 9,
-      displaySearchInPlaylist: false, // 是否显示搜索框
       searchKeyWords: '', // 搜索使用的关键字
       inputSearchKeyWords: '', // 搜索框中正在输入的关键字
       inputFocus: false,
       debounceTimeout: null,
-      searchInputWidth: '0px', // 搜索框宽度
       sortKey: 'default', // default | name | artist | duration
       sortOrder: 'asc',
       selectionMode: false,
@@ -560,45 +547,33 @@ export default {
     canReorderTracks() {
       return (
         this.isUserOwnPlaylist &&
+        !this.savingOrder &&
+        !this.removingSelected &&
+        !this.pages?.loading &&
         !this.isLikeSongsPage &&
         !this.searchKeyWords &&
         this.sortKey === 'default' &&
         this.tracks.length > 1
       );
     },
+    targetId() {
+      return this.isLikeSongsPage
+        ? this.data.likedSongPlaylistID
+        : this.$route.params.id;
+    },
+    tracks() {
+      return this.pages?.items || [];
+    },
+    scanning() {
+      return Boolean(this.searchKeyWords) || this.sortKey !== 'default';
+    },
     filteredTracks() {
-      const kw = (this.searchKeyWords || '').toLowerCase();
-      let list = kw
-        ? this.tracks.filter(
-            track =>
-              (track?.name && track.name.toLowerCase().includes(kw)) ||
-              (track?.al?.name && track.al.name.toLowerCase().includes(kw)) ||
-              (Array.isArray(track?.ar) &&
-                track.ar.find(
-                  artist =>
-                    artist?.name && artist.name.toLowerCase().includes(kw)
-                ))
-          )
-        : this.tracks;
-
-      if (this.sortKey !== 'default') {
-        const dir = this.sortOrder === 'asc' ? 1 : -1;
-        list = list.slice().sort((a, b) => {
-          if (this.sortKey === 'name') {
-            return trackCollator.compare(a?.name || '', b?.name || '') * dir;
-          }
-          if (this.sortKey === 'artist') {
-            const aa = a?.ar?.[0]?.name || '';
-            const ba = b?.ar?.[0]?.name || '';
-            return trackCollator.compare(aa, ba) * dir;
-          }
-          if (this.sortKey === 'duration') {
-            return ((a?.dt || 0) - (b?.dt || 0)) * dir;
-          }
-          return 0;
-        });
-      }
-      return list;
+      return filterTracks(
+        this.tracks,
+        this.searchKeyWords,
+        this.sortKey,
+        this.sortOrder
+      );
     },
     downloadableFilteredTracks() {
       return this.filteredTracks.filter(isDownloadableTrack);
@@ -617,29 +592,48 @@ export default {
     },
   },
   watch: {
-    '$route.fullPath'() {
-      this.exitSelectionMode();
+    inputSearchKeyWords(value) {
+      clearTimeout(this.debounceTimeout);
+      if (!value) {
+        this.searchKeyWords = '';
+        return;
+      }
+      this.debounceTimeout = setTimeout(() => {
+        this.searchKeyWords = value;
+      }, 160);
+    },
+    scanning(needed) {
+      if (!this.pages || !this.active) return;
+      if (needed) this.pages.load(true);
+      else this.pages.pause();
+    },
+    'data.user.userId'() {
+      this.pages?.pause();
+      this.pages = null;
+      if (this.active) this.loadData(this.targetId);
+      else this.invalidateData();
+    },
+    'data.likedSongPlaylistID'(id) {
+      if (this.active && this.isLikeSongsPage && id) this.loadData(id);
     },
   },
   beforeUnmount() {
-    clearTimeout(this.debounceTimeout);
-    clearTimeout(this.progressTimer);
+    this.invalidateData();
     this.exitSelectionMode();
   },
   activated() {
+    this.active = true;
     const firstActivate = !this.hasActivatedOnce;
     this.hasActivatedOnce = true;
-    const targetId = this.isLikeSongsPage
-      ? this.data.likedSongPlaylistID
-      : this.$route.params.id;
-    const mutatedWhileAway =
-      !firstActivate &&
-      ((targetId != null &&
-        getPlaylistMutationRev(targetId) !== this.loadedMutationRev) ||
+    if (!firstActivate) {
+      if (
+        !this.pages ||
+        getPlaylistMutationRev(this.targetId) !== this.loadedMutationRev ||
         (this.isLikeSongsPage &&
-          this.$store.state.liked.songs !== this.loadedLikedSongsRef));
-    if (mutatedWhileAway) {
-      this.loadData(targetId);
+          this.$store.state.liked.songs !== this.loadedLikedSongsRef)
+      )
+        this.loadData(this.targetId);
+      else if (this.scanning) this.pages.load(true);
     }
     this.$nextTick(() => {
       this.$root?.$refs?.scrollbar?.restorePosition();
@@ -647,29 +641,22 @@ export default {
     });
   },
   deactivated() {
-    clearTimeout(this.debounceTimeout);
-    clearTimeout(this.progressTimer);
+    this.active = false;
+    this.invalidateData();
+    this.searchKeyWords = this.inputSearchKeyWords;
     this.exitSelectionMode();
   },
   created() {
-    if (this.$route.name === 'likedSongs') {
-      this.loadData(this.data.likedSongPlaylistID);
-    } else {
-      this.loadData(this.$route.params.id);
-    }
-    this.progressTimer = setTimeout(() => {
-      if (!this.show) NProgress.start();
-    }, 1000);
+    this.loadData(this.targetId);
   },
   methods: {
     ...mapActions(['showToast']),
-    playPlaylistByID(trackID = 'first') {
-      let trackIDs = this.playlist.trackIds.map(t => t.id);
-      this.$store.state.player.replacePlaylist(
-        trackIDs,
+    playPlaylistByID(index) {
+      this.pages?.play(
+        this.player,
         this.playlist.id,
-        'playlist',
-        trackID
+        this.filteredTracks,
+        index
       );
     },
     clearToolbarSearch() {
@@ -701,112 +688,46 @@ export default {
               this.playlist.subscribed ? '已保存到音乐库' : '已从音乐库删除'
             );
         }
-        getPlaylistDetail(this.id, true).then(data => {
-          this.playlist = data.playlist;
-        });
       });
     },
-    loadData(id, next = undefined) {
+    invalidateData() {
+      this.loadSeq++;
+      this.pages?.pause();
+      clearTimeout(this.debounceTimeout);
+      clearTimeout(this.progressTimer);
+      if (this.progressTimer) NProgress.done();
+      this.progressTimer = null;
+    },
+    async loadData(id) {
+      this.invalidateData();
       this.exitSelectionMode();
-      this.id = id;
+      this.loadError = false;
+      this.pages = null;
+      if (!id) return;
+      const seq = this.loadSeq;
       this.loadedMutationRev = getPlaylistMutationRev(id);
-      if (this.isLikeSongsPage) {
+      if (this.isLikeSongsPage)
         this.loadedLikedSongsRef = this.$store.state.liked.songs;
-      }
-      // 先显示骨架，避免失败时整页 v-show=false 永久空白
-      this.show = true;
-      getPlaylistDetail(this.id, true)
-        .then(data => {
+      this.progressTimer = setTimeout(() => NProgress.start(), 1000);
+      try {
+        const data = await getPlaylistDetail(id, true);
+        if (seq !== this.loadSeq) return;
+        if (!data?.playlist) throw new Error(data?.msg || '歌单加载失败');
+        this.playlist = data.playlist;
+        this.pages = new PlaylistPages(data.playlist);
+        if (!this.tracks.length || this.scanning)
+          this.pages.load(this.scanning);
+      } catch (err) {
+        if (seq !== this.loadSeq) return;
+        this.loadError = true;
+        this.showToast(err.message);
+      } finally {
+        if (seq === this.loadSeq) {
           clearTimeout(this.progressTimer);
-          if (!data?.playlist) {
-            throw new Error(
-              data?.msg || `歌单详情为空 (code=${data?.code ?? '?'})`
-            );
-          }
-          this.playlist = data.playlist;
-          // tracks 可能为 null / undefined（接口限流、登录态、无权限时）
-          this.tracks = freezeTracks(data.playlist.tracks);
+          this.progressTimer = null;
           NProgress.done();
-          if (next !== undefined) next();
-          this.lastLoadedTrackIndex = Math.max(this.tracks.length - 1, -1);
-          console.debug(
-            '[playlist] loaded',
-            this.id,
-            'tracks=',
-            this.tracks.length,
-            'trackIds=',
-            this.playlist.trackIds?.length
-          );
-          return data;
-        })
-        .then(() => {
-          // 详情只带前若干首时，用 trackIds 继续拉全量
-          const trackIds = this.playlist?.trackIds || [];
-          if (trackIds.length > this.tracks.length) {
-            this.loadingMore = true;
-            this.loadMore();
-          } else if (
-            this.tracks.length === 0 &&
-            Array.isArray(this.playlist?.trackIds) &&
-            this.playlist.trackIds.length > 0
-          ) {
-            // tracks 为空但有 trackIds：直接按 id 拉详情
-            this.loadingMore = true;
-            this.lastLoadedTrackIndex = -1;
-            this.loadMore(Math.min(100, this.playlist.trackIds.length));
-          }
-        })
-        .catch(err => {
-          NProgress.done();
-          this.show = true;
-          console.error('[playlist] loadData failed', err);
-          const msg =
-            err?.response?.data?.msg ||
-            err?.response?.data?.message ||
-            err?.message ||
-            '歌单加载失败，请检查网络或登录状态';
-          this.showToast(msg);
-        });
-    },
-    loadMore(loadNum = 100) {
-      if (!this.playlist?.trackIds?.length) {
-        this.loadingMore = false;
-        this.hasMore = false;
-        return;
-      }
-      let trackIDs = this.playlist.trackIds.filter((t, index) => {
-        if (
-          index > this.lastLoadedTrackIndex &&
-          index <= this.lastLoadedTrackIndex + loadNum
-        ) {
-          return t;
         }
-      });
-      trackIDs = trackIDs.map(t => t.id);
-      if (!trackIDs.length) {
-        this.loadingMore = false;
-        this.hasMore = false;
-        return;
       }
-      getTrackDetail(trackIDs.join(','))
-        .then(data => {
-          const songs = Array.isArray(data?.songs) ? data.songs : [];
-          this.tracks = Object.freeze(this.tracks.concat(freezeTracks(songs)));
-          this.lastLoadedTrackIndex += trackIDs.length;
-          this.loadingMore = false;
-          if (this.lastLoadedTrackIndex + 1 >= this.playlist.trackIds.length) {
-            this.hasMore = false;
-          } else {
-            this.hasMore = true;
-          }
-        })
-        .catch(err => {
-          this.loadingMore = false;
-          console.error('[playlist] loadMore failed', err);
-          this.showToast(
-            err?.response?.data?.msg || err?.message || '歌曲列表加载失败'
-          );
-        });
     },
     openMenu(e) {
       this.$refs.playlistMenu.openMenu(e);
@@ -848,8 +769,8 @@ export default {
         }
       );
     },
-    async removeSelectedFromPlaylist() {
-      if (this.removingSelected) return;
+    async removeSelectedFromPlaylist(single) {
+      if (this.removingSelected || this.savingOrder) return;
       if (!isAccountLoggedIn()) {
         this.showToast(locale.t('toast.needToLogin'));
         return;
@@ -858,23 +779,25 @@ export default {
         this.showToast('只能从自己创建的歌单移除歌曲');
         return;
       }
-      const targets = this.selectedTrackObjects;
+      const targets = single ? [single] : this.selectedTrackObjects;
       if (!targets.length) {
         this.showToast('请先勾选至少一首歌曲');
         return;
       }
-      if (!confirm(`确定要从当前歌单移除已选的 ${targets.length} 首歌曲？`)) {
-        return;
-      }
-      const ids = targets.map(t => String(t.id));
-      const idSet = new Set(ids);
+      const ids = new Set(targets.map(t => String(t.id)));
+      const question = single
+        ? `确定要从歌单删除 ${single.name}？`
+        : `确定要从当前歌单移除已选的 ${ids.size} 首歌曲？`;
+      if (!confirm(question)) return;
+      const pages = this.pages;
       this.removingSelected = true;
       try {
         const res = await addOrRemoveTrackFromPlaylist({
           op: 'del',
           pid: this.playlist.id,
-          tracks: ids.join(','),
+          tracks: [...ids].join(','),
         });
+        if (pages !== this.pages) return;
         const code = res?.body?.code ?? res?.code;
         if (code !== 200) {
           this.showToast(
@@ -882,28 +805,17 @@ export default {
           );
           return;
         }
-        this.tracks = Object.freeze(
-          this.tracks.filter(t => !idSet.has(String(t.id)))
-        );
+        pages.remove(this.playlist, ids);
         this.loadedMutationRev = getPlaylistMutationRev(this.playlist.id);
-        if (Array.isArray(this.playlist.trackIds)) {
-          this.playlist.trackIds = this.playlist.trackIds.filter(
-            x => !idSet.has(String(x.id))
-          );
-        }
-        if (typeof this.playlist.trackCount === 'number') {
-          this.playlist.trackCount = Math.max(
-            0,
-            this.playlist.trackCount - ids.length
-          );
-        }
+        if (this.active && this.scanning) pages.load(true);
         this.$store.dispatch('fetchLikedPlaylist');
         if (this.playlist.id === this.data?.likedSongPlaylistID) {
           this.$store.dispatch('fetchLikedSongs');
         }
-        this.showToast(`已从当前歌单移除 ${ids.length} 首歌曲`);
+        this.showToast(`已从当前歌单移除 ${ids.size} 首歌曲`);
         this.exitSelectionMode();
       } catch (err) {
+        if (pages !== this.pages) return;
         this.showToast(
           err?.response?.data?.message || err?.message || '移出当前歌单失败'
         );
@@ -998,66 +910,36 @@ export default {
         this.showToast(locale.t('toast.needToLogin'));
         return;
       }
-      const prevTracks = this.tracks.slice();
-      const prevTrackIds = Array.isArray(this.playlist.trackIds)
-        ? this.playlist.trackIds.slice()
-        : [];
-      const nextTracks = this.tracks.slice();
-      const [moved] = nextTracks.splice(fromIndex, 1);
-      if (!moved) return;
-      nextTracks.splice(toIndex, 0, moved);
-      this.tracks = Object.freeze(nextTracks);
-
-      // 保留尚未翻页加载的尾部 ID，避免长歌单误截断
-      const loadedIds = nextTracks.map(t => t.id);
-      const loadedSet = new Set(loadedIds);
-      const tailIds = prevTrackIds
-        .map(x => x.id)
-        .filter(id => !loadedSet.has(id));
-      const fullIds = [...loadedIds, ...tailIds];
-      this.playlist.trackIds = fullIds.map(id => ({ id }));
+      const pages = this.pages;
+      const previous = this.playlist.trackIds;
+      const ordered = previous.slice();
+      const [moved] = ordered.splice(pages.positions[fromIndex], 1);
+      ordered.splice(pages.positions[toIndex], 0, moved);
+      this.savingOrder = true;
+      this.playlist.trackIds = Object.freeze(ordered);
+      pages.resetOrder(ordered);
 
       try {
         const res = await updatePlaylistTrackOrder({
           pid: this.playlist.id,
-          ids: fullIds,
+          ids: pages.ids,
         });
+        if (pages !== this.pages) return;
         if (res && res.code && res.code !== 200) {
           throw new Error(res.message || res.msg || '排序保存失败');
         }
         this.loadedMutationRev = getPlaylistMutationRev(this.playlist.id);
         this.showToast('歌单歌曲顺序已保存');
       } catch (err) {
-        this.tracks = prevTracks;
-        this.playlist.trackIds = prevTrackIds;
+        if (pages !== this.pages) return;
+        pages.resetOrder(previous);
+        this.playlist.trackIds = previous;
         this.showToast(
           err?.response?.data?.msg || err?.message || '保存歌曲顺序失败'
         );
+      } finally {
+        this.savingOrder = false;
       }
-    },
-    searchInPlaylist() {
-      this.displaySearchInPlaylist =
-        !this.displaySearchInPlaylist || this.isLikeSongsPage;
-      if (this.displaySearchInPlaylist == false) {
-        this.clearToolbarSearch();
-      } else {
-        this.searchInputWidth = '172px';
-        this.loadMore(500);
-      }
-    },
-    removeTrack(trackID) {
-      if (!isAccountLoggedIn()) {
-        this.showToast(locale.t('toast.needToLogin'));
-        return;
-      }
-      this.tracks = Object.freeze(this.tracks.filter(t => t.id !== trackID));
-      this.loadedMutationRev = getPlaylistMutationRev(this.playlist.id);
-    },
-    inputDebounce() {
-      if (this.debounceTimeout) clearTimeout(this.debounceTimeout);
-      this.debounceTimeout = setTimeout(() => {
-        this.searchKeyWords = this.inputSearchKeyWords;
-      }, 160);
     },
     toggleFullDescription() {
       this.showFullDescription = !this.showFullDescription;
@@ -1435,135 +1317,6 @@ export default {
       border-radius: 50%;
       border: rgba(0, 0, 0, 0.2);
     }
-  }
-}
-
-.search-box {
-  display: flex;
-  position: absolute;
-  right: 20px;
-  bottom: -55px;
-  justify-content: flex-end;
-  -webkit-app-region: no-drag;
-
-  .container {
-    display: flex;
-    align-items: center;
-    height: 32px;
-    background: var(--color-secondary-bg-for-transparent);
-    border-radius: 8px;
-    width: 200px;
-  }
-
-  .svg-icon {
-    height: 15px;
-    width: 15px;
-    color: var(--color-text);
-    opacity: 0.28;
-    margin: {
-      left: 8px;
-      right: 4px;
-    }
-  }
-
-  input {
-    font-size: 16px;
-    border: none;
-    background: transparent;
-    width: 96%;
-    font-weight: 600;
-    margin-top: -1px;
-    color: var(--color-text);
-  }
-
-  .active {
-    background: var(--color-primary-bg-for-transparent);
-    input,
-    .svg-icon {
-      opacity: 1;
-      color: var(--color-primary);
-    }
-  }
-}
-
-[data-theme='dark'] {
-  .search-box {
-    .active {
-      input,
-      .svg-icon {
-        color: var(--color-text);
-      }
-    }
-  }
-}
-
-.search-box-likepage {
-  display: flex;
-  position: absolute;
-  right: 12vw;
-  top: 95px;
-  justify-content: flex-end;
-  -webkit-app-region: no-drag;
-
-  .input {
-    transition:
-      width 0.28s ease,
-      opacity 0.2s ease;
-  }
-
-  .container {
-    display: flex;
-    align-items: center;
-    height: 32px;
-    background: var(--color-secondary-bg-for-transparent);
-    border-radius: 8px;
-  }
-
-  .svg-icon {
-    height: 15px;
-    width: 15px;
-    color: var(--color-text);
-    opacity: 0.28;
-    margin: {
-      left: 8px;
-      right: 8px;
-    }
-  }
-
-  input {
-    font-size: 16px;
-    border: none;
-    background: transparent;
-    width: 96%;
-    font-weight: 600;
-    margin-top: -1px;
-    color: var(--color-text);
-  }
-
-  .active {
-    background: var(--color-primary-bg-for-transparent);
-    input,
-    .svg-icon {
-      opacity: 1;
-      color: var(--color-primary);
-    }
-  }
-}
-
-[data-theme='dark'] {
-  .search-box-likepage {
-    .active {
-      input,
-      .svg-icon {
-        color: var(--color-text);
-      }
-    }
-  }
-}
-
-@media (max-width: 1336px) {
-  .search-box-likepage {
-    right: 8vw;
   }
 }
 

@@ -18,7 +18,7 @@
         loading="eager"
       />
       <div v-else class="cover-fallback">♪</div>
-      <div v-if="player.loading" class="loading-mask">
+      <div v-if="player.playbackState.loading" class="loading-mask">
         <span class="spinner"></span>
       </div>
     </div>
@@ -37,11 +37,11 @@
     <div class="actions" @click.stop>
       <button
         class="glyph-btn play-btn"
-        :aria-label="player.playing ? '暂停' : '播放'"
+        :aria-label="player.playbackState.playing ? '暂停' : '播放'"
         @click="handlePlayOrPause"
       >
         <svg
-          v-if="player.playing"
+          v-if="player.playbackState.playing"
           viewBox="0 0 24 24"
           fill="currentColor"
           class="play-ico"
@@ -222,8 +222,7 @@ export default {
       this.suppressTapUntil = Date.now() + 260;
       if (dx <= -48) {
         triggerHaptic('medium');
-        if (this.player.isPersonalFM) this.player.playNextFMTrack();
-        else this.player.playNextTrack();
+        this.player.playNextTrack();
       } else if (dx >= 48 && !this.player.isPersonalFM) {
         triggerHaptic('medium');
         this.player.playPrevTrack();

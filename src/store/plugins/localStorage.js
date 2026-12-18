@@ -19,6 +19,7 @@ export default store => {
       clearTimeout(timer);
       timer = null;
     }
+    if (localStorage.getItem('appVersion') === null) return;
     const state = store.state;
     if (settingsDirty) {
       settingsDirty = false;

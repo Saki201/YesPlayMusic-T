@@ -368,8 +368,8 @@
       <div class="resize-handle resize-se" data-resize="SouthEast" title="拖拽调整窗口大小"></div>
     </div>
 
-    <script>
-      'use strict';
+    <script type="module">
+      import { activeLyricIndex } from './src/utils/lyrics.js';
       (function () {
         var PLAY_D = 'M8 5v14l11-7z';
         var PAUSE_D = 'M6 19h4V5H6zm8-14v14h4V5z';
@@ -441,8 +441,16 @@
         function invoke(channel, args) {
           return T.core.invoke('ipc_send', { channel: channel, args: args || [] });
         }
+        var playbackSessionId = null;
+        var playbackRevision = 0;
         function control(channel) {
-          invoke('mediaControl', [channel]).catch(function () {});
+          var command = playbackSessionId ? {
+            action: channel === 'play' ? 'toggle' : channel,
+            protocolVersion: 1,
+            sessionId: playbackSessionId,
+            commandId: crypto.getRandomValues(new Uint32Array(4)).join('-'),
+          } : channel;
+          invoke('mediaControl', [command]).catch(function () {});
         }
         function saveConfig(patch) {
           invoke('osdUpdateConfig', [patch]).catch(function () {});
@@ -851,270 +859,29 @@
           img.src = src;
         }
 
-        // ---- LRC / YRC ----
-        function parseLrc(text) {
-          var out = [];
-          var offset = 0;
-          var rows = String(text || '').split(/\r?\n/);
-          for (var i = 0; i < rows.length; i++) {
-            var raw = rows[i];
-            var offsetTag = raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
-            if (offsetTag) {
-              offset = parseInt(offsetTag[1], 10) / 1000;
-              continue;
-            }
-            var tagRe = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
-            var times = [];
-            var lastIndex = 0;
-            var m;
-            while ((m = tagRe.exec(raw))) {
-              times.push(
-                parseInt(m[1], 10) * 60 + parseFloat(m[2].replace(':', '.'))
-              );
-              lastIndex = tagRe.lastIndex;
-            }
-            if (!times.length) continue;
-            var txt = raw.slice(lastIndex).trim();
-            if (!txt) continue;
-            for (var j = 0; j < times.length; j++) out.push({ t: times[j], txt: txt });
-          }
-          out.sort(function (a, b) {
-            return a.t - b.t;
-          });
-          return { lines: out, offset: offset };
-        }
-
-        function parseYrc(text) {
-          var out = [];
-          var rows = String(text || '').split(/\r?\n/);
-          for (var i = 0; i < rows.length; i++) {
-            var raw = rows[i].trim();
-            if (!raw || raw.charAt(0) === '{') continue;
-            var head = raw.match(/^\[(\d+),(\d+)\](.*)$/);
-            if (!head) continue;
-            var lineStart = parseInt(head[1], 10) / 1000;
-            var lineDur = parseInt(head[2], 10) / 1000;
-            var body = head[3] || '';
-            var words = [];
-            var re = /\((\d+),(\d+),?-?\d*\)([^(<]*)/g;
-            var m;
-            var matched = false;
-            while ((m = re.exec(body))) {
-              matched = true;
-              if (!m[3]) continue;
-              var wt = parseInt(m[1], 10) / 1000;
-              var wd = parseInt(m[2], 10) / 1000;
-              words.push({ t: wt, end: wt + wd, txt: m[3] });
-            }
-            if (!matched) {
-              re = /<(\d+),(\d+),?-?\d*>([^<]*)/g;
-              while ((m = re.exec(body))) {
-                if (!m[3]) continue;
-                var wt2 = lineStart + parseInt(m[1], 10) / 1000;
-                var wd2 = parseInt(m[2], 10) / 1000;
-                words.push({ t: wt2, end: wt2 + wd2, txt: m[3] });
-              }
-            }
-            var full = words
-              .map(function (w) {
-                return w.txt;
-              })
-              .join('');
-            if (!full && body) full = body.replace(/^\s+/, '');
-            if (!full) continue;
-            out.push({
-              t: lineStart,
-              end: lineStart + lineDur,
-              txt: full,
-              words: words.length ? words : null,
-            });
-          }
-          out.sort(function (a, b) {
-            return a.t - b.t;
-          });
-          return out;
-        }
-
-        // 翻译对齐：同轴（yrc+ytlrc / lrc+tlyric）精确命中；跨轴回退时按最近邻（不越界抢邻句）+ 句序兜底
-        function matchTranslations(result, tlyricText) {
-          if (!tlyricText || !result.length) return;
-          var tParsed = parseLrc(tlyricText);
-          var tLines = tParsed.lines;
-          if (tParsed.offset) {
-            for (var tk = 0; tk < tLines.length; tk++) {
-              tLines[tk].t = Math.max(0, tLines[tk].t - tParsed.offset);
-            }
-          }
-          if (!tLines.length) return;
-
-          var used = {};
-          // Pass 1: 精确时间匹配（<=25ms）
-          for (var j = 0; j < result.length; j++) {
-            var bestExact = -1;
-            var bestExactD = 0.026;
-            for (var p = 0; p < tLines.length; p++) {
-              if (used[p]) continue;
-              var d0 = Math.abs(tLines[p].t - result[j].t);
-              if (d0 < bestExactD) {
-                bestExactD = d0;
-                bestExact = p;
-              }
-            }
-            if (bestExact >= 0) {
-              result[j].tr = tLines[bestExact].txt;
-              used[bestExact] = true;
-            }
-          }
-
-          // Pass 2: 跨轴容差最近邻（<=1.2s），且不抢邻句翻译
-          for (j = 0; j < result.length; j++) {
-            if (result[j].tr) continue;
-            var prevT = j > 0 ? result[j - 1].t : -Infinity;
-            var nextT = j + 1 < result.length ? result[j + 1].t : Infinity;
-            var bestIdx = -1;
-            var bestD = 1.2;
-            for (p = 0; p < tLines.length; p++) {
-              if (used[p]) continue;
-              var st = tLines[p].t;
-              var d = Math.abs(st - result[j].t);
-              if (d >= bestD) continue;
-              if (d > Math.abs(st - prevT) || d > Math.abs(st - nextT)) continue;
-              bestD = d;
-              bestIdx = p;
-            }
-            if (bestIdx >= 0) {
-              result[j].tr = tLines[bestIdx].txt;
-              used[bestIdx] = true;
-            }
-          }
-
-          // 仍有大量未匹配且句数接近：按顺序填未占用的翻译（跳过已有 tr 的主句）
-          var unmatchedMain = 0;
-          for (j = 0; j < result.length; j++) {
-            if (!result[j].tr) unmatchedMain++;
-          }
-          if (unmatchedMain > 0 && Math.abs(result.length - tLines.length) <= 3) {
-            var ti = 0;
-            for (j = 0; j < result.length; j++) {
-              if (result[j].tr) continue;
-              while (ti < tLines.length && used[ti]) ti++;
-              if (ti >= tLines.length) break;
-              result[j].tr = tLines[ti].txt;
-              used[ti] = true;
-              ti++;
-            }
-          }
-        }
-
-        function buildLyrics(lrcText, tlyricText, yrcText, ytlrcText) {
-          var yrcLines = yrcText ? parseYrc(yrcText) : [];
-          var useYrc = yrcLines.length > 0;
-          var result;
-          if (useYrc) {
-            result = yrcLines;
-          } else {
-            var main = parseLrc(lrcText);
-            result = main.lines.map(function (l) {
-              return { t: l.t, txt: l.txt, words: null };
-            });
-            if (main.offset) {
-              for (var k = 0; k < result.length; k++) {
-                result[k].t = Math.max(0, result[k].t - main.offset);
-              }
-            }
-          }
-          // 同轴优先：YRC 优先配对 ytlrc，LRC 优先配对 tlyric
-          var preferredTrans = useYrc
-            ? ytlrcText || tlyricText || ''
-            : tlyricText || ytlrcText || '';
-          matchTranslations(result, preferredTrans);
-          for (var n = 0; n < result.length; n++) {
-            if (result[n].end == null) {
-              result[n].end =
-                n + 1 < result.length ? result[n + 1].t : result[n].t + 5;
-            }
-          }
-          return result;
-        }
-
+        // 由主窗统一解析，重建浮窗时按当前歌曲重新获取投影。
         function loadLyric(id) {
           lines = [];
           curIdx = -2;
           lastWordKey = '';
           renderMode = '';
           setPlainLine(trackTitle, '', 'title');
-          if (!id) return;
           var seq = ++loadSeq;
-          function applyData(data) {
-            if (seq !== loadSeq) return;
-            var yrc =
-              (data && data.yrc && data.yrc.lyric) ||
-              (data && data.yrc && typeof data.yrc === 'string' ? data.yrc : '') ||
-              '';
-            if (typeof yrc !== 'string') yrc = (yrc && yrc.lyric) || '';
-            var lrc = (data && data.lrc && data.lrc.lyric) || '';
-            var tlyric = (data && data.tlyric && data.tlyric.lyric) || '';
-            var ytlrc = (data && data.ytlrc && data.ytlrc.lyric) || '';
-            lines = buildLyrics(lrc, tlyric, yrc, ytlrc);
-            curIdx = -2;
-            lastWordKey = '';
-            renderMode = '';
-            renderOnce();
-          }
-          if (String(id || '').indexOf('local:') === 0) {
-            fetch('/local/lyric?id=' + encodeURIComponent(id))
-              .then(function (r) {
-                return r.json();
-              })
-              .then(applyData)
-              .catch(function () {});
-            return;
-          }
-          fetch('/api/lyric/new?id=' + id)
-            .then(function (r) {
-              return r.json();
-            })
-            .then(function (data) {
-              if (seq !== loadSeq) return;
-              var has =
-                (data && data.yrc && data.yrc.lyric) ||
-                (data && data.lrc && data.lrc.lyric);
-              if (!has) {
-                return fetch('/api/lyric?id=' + id)
-                  .then(function (r2) {
-                    return r2.json();
-                  })
-                  .then(applyData);
-              }
-              applyData(data);
-            })
-            .catch(function () {
-              if (seq !== loadSeq) return;
-              fetch('/api/lyric?id=' + id)
-                .then(function (r) {
-                  return r.json();
-                })
-                .then(applyData)
-                .catch(function () {});
-            });
+          if (id) T.event.emitTo('main', 'osd-lyrics-request', { id, seq });
+        }
+
+        function receiveLyrics({ payload }) {
+          if (payload.id !== curId || payload.seq !== loadSeq) return;
+          lines = payload.lines;
+          curIdx = -2;
+          lastWordKey = '';
+          renderMode = '';
+          renderOnce();
         }
 
         // ---- 进度 ----
         function now() {
           return playing ? base + (performance.now() - baseAt) / 1000 : base;
-        }
-        function currentIndex(t) {
-          var lo = 0;
-          var hi = lines.length - 1;
-          var ans = -1;
-          while (lo <= hi) {
-            var mid = (lo + hi) >> 1;
-            if (lines[mid].t <= t) {
-              ans = mid;
-              lo = mid + 1;
-            } else hi = mid - 1;
-          }
-          return ans;
         }
 
         // ---- 横向滚动：歌词跟随高亮光标，开头歌名/纯音乐平滑往返滚动（暂停时同步停滚）----
@@ -1538,7 +1305,7 @@
           if (sub.isNextPreview) setTlinePlain(sub.text, true);
           else setTlineWords(sub.text);
           renderMode = 'words';
-          lastWordKey = 'words:' + line.t + ':' + line.txt + ':' + sub.text;
+          lastWordKey = 'words:' + line.time + ':' + line.txt + ':' + sub.text;
           resetProgressAnim();
           requestAnimationFrame(layoutWords);
         }
@@ -1700,7 +1467,7 @@
 
         function setMaskLine(line, t, idx) {
           var sub = resolveSubLine(line, idx);
-          var key = 'mask:' + line.t + ':' + line.txt + ':' + sub.text;
+          var key = 'mask:' + line.time + ':' + line.txt + ':' + sub.text;
           if (lastWordKey !== key) {
             ensureTracks();
             clearTrack(elLineTrack);
@@ -1742,13 +1509,13 @@
               }
               updateMarquee(elLine, elLineTrack, marquee);
               updateMarquee(elTline, elTlineTrack, tMarquee);
-              var curDur = Math.max(0.05, (line.end || line.t + 3) - line.t);
-              var curRatio = Math.max(0, Math.min(1, (now() - line.t) / curDur));
+              var curDur = Math.max(0.05, (line.end || line.time + 3) - line.time);
+              var curRatio = Math.max(0, Math.min(1, (now() - line.time) / curDur));
               applyHighlightRatio(curRatio, true);
             });
           }
-          var dur = Math.max(0.05, (line.end || line.t + 3) - line.t);
-          var p = Math.max(0, Math.min(1, (t - line.t) / dur));
+          var dur = Math.max(0.05, (line.end || line.time + 3) - line.time);
+          var p = Math.max(0, Math.min(1, (t - line.time) / dur));
           // 用行宽像素驱动，与逐字模式一致
           if (wordLayout.lineW > 0) {
             applyHighlightWidth(wordLayout.lineW * p, !playing);
@@ -1759,7 +1526,7 @@
 
         function render() {
           var t = now();
-          var idx = lines.length ? currentIndex(t) : -1;
+          var idx = activeLyricIndex(lines, t);
 
           if (idx < 0) {
             if (lastWordKey !== 'title:' + trackTitle) {
@@ -1805,8 +1572,8 @@
               });
               curIdx = idx;
             }
-            var plainDur = Math.max(0.05, (line.end || line.t + 3) - line.t);
-            var plainRatio = Math.max(0, Math.min(1, (t - line.t) / plainDur));
+            var plainDur = Math.max(0.05, (line.end || line.time + 3) - line.time);
+            var plainRatio = Math.max(0, Math.min(1, (t - line.time) / plainDur));
             setPlainMarqueeProgress(marquee, elLineTrack, plainRatio, !playing);
             setPlainMarqueeProgress(tMarquee, elTlineTrack, plainRatio, !playing);
           }
@@ -1881,8 +1648,8 @@
             updateMarquee(elTline, elTlineTrack, tMarquee);
             if (curIdx >= 0 && curIdx < lines.length) {
               var l = lines[curIdx];
-              var d = Math.max(0.05, (l.end || l.t + 3) - l.t);
-              applyHighlightRatio((now() - l.t) / d, true);
+              var d = Math.max(0.05, (l.end || l.time + 3) - l.time);
+              applyHighlightRatio((now() - l.time) / d, true);
             }
             return;
           }
@@ -1970,14 +1737,7 @@
         }
 
         // ---- 事件 ----
-        T.event.listen('osd-state', function (e) {
-          var s = e.payload || {};
-          if (typeof s.progress === 'number') {
-            base = s.progress;
-            baseAt = performance.now();
-          }
-          if (typeof s.playing === 'boolean') playing = s.playing;
-          var track = s.currentTrack || {};
+        function updateTrack(track) {
           var name = track.name || '';
           var artists = (track.ar || track.artists || [])
             .map(function (a) {
@@ -1993,8 +1753,7 @@
             curId = id;
             loadLyric(id);
           }
-          // 独立检测封面变化：Player.js 切歌时会先乐观更新 id（仍带着旧封面），
-          // 若把取色放进 id !== curId 分支内，详情返回后封面更新会被跳过。
+          // 同一曲目的封面可能随详情补齐而更新。
           var pic =
             (track.al && track.al.picUrl) ||
             (track.album && track.album.picUrl) ||
@@ -2006,29 +1765,31 @@
               extractCoverColors(pic);
             }
           }
-          renderOnce();
-        });
-        T.event.listen('osd-seek', function (e) {
-          if (typeof e.payload === 'number') {
-            base = e.payload;
-            baseAt = performance.now();
+        }
+
+        function updatePlayback(e) {
+          var state = e.payload;
+          if (state.sessionId) {
+            if (playbackSessionId === state.sessionId && state.revision < playbackRevision) return;
+            playbackSessionId = state.sessionId;
+            playbackRevision = state.revision;
+          }
+          base = state.progress;
+          baseAt = performance.now();
+          playing = state.playing;
+          if ('currentTrack' in state) updateTrack(state.currentTrack || {});
+          if (state.seeked) {
             resetProgressAnim();
             lastAppliedMainW = -1;
             lastAppliedTW = -1;
-            renderOnce();
-            if (renderMode === 'mask' && curIdx >= 0 && curIdx < lines.length) {
-              var l = lines[curIdx];
-              var d = Math.max(0.05, (l.end || l.t + 3) - l.t);
-              applyHighlightRatio((base - l.t) / d, true);
-            }
           }
-        });
-        T.event.listen('osd-playing', function (e) {
-          base = now();
-          baseAt = performance.now();
-          playing = !!e.payload;
           renderOnce();
-        });
+          if (state.seeked && renderMode === 'mask' && curIdx >= 0 && curIdx < lines.length) {
+            var line = lines[curIdx];
+            var duration = Math.max(0.05, (line.end || line.time + 3) - line.time);
+            applyHighlightRatio((base - line.time) / duration, true);
+          }
+        }
         T.event.listen('osd-locked', function (e) {
           setLockedUI(!!e.payload);
         });
@@ -2148,6 +1909,18 @@
           })
           .catch(function () {
             applyFont();
+          })
+          .then(function () {
+            return T.event.listen('osd-lyrics-document', receiveLyrics, { target: 'lyrics' });
+          })
+          .then(function () {
+            return T.event.listen('osd-state', updatePlayback, { target: 'lyrics' });
+          })
+          .then(function () {
+            return invoke('osdSync');
+          })
+          .catch(function (error) {
+            console.warn('[桌面歌词] 同步播放状态失败', error);
           });
       })();
     </script>

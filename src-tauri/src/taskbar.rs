@@ -15,7 +15,7 @@
 //! - 悬停缩略图（DWM 要图）后短时间内点击缩略图（WA_CLICKACTIVE）→
 //!   show 主窗口并打开播放/歌词页。纯点任务栏图标不强制开播放页。
 
-use serde_json::Value;
+use crate::ipc::DesktopPlayback;
 use tauri::AppHandle;
 
 #[cfg(windows)]
@@ -86,7 +86,6 @@ mod win {
         /// 当前任务栏按钮生命周期内是否已挂上按钮（TaskbarButtonCreated 时复位重挂）
         added: bool,
         playing: bool,
-        last_track_id: Value,
         last_title: String,
         /// 当前生效的封面 URL（去重 + 异步下载竞态判定）
         cover_url: String,
@@ -104,7 +103,6 @@ mod win {
     static STATE: Mutex<State> = Mutex::new(State {
         added: false,
         playing: false,
-        last_track_id: Value::Null,
         last_title: String::new(),
         cover_url: String::new(),
         enable_progress: true,
@@ -799,33 +797,24 @@ mod win {
         refresh_progress_bar(app);
     }
 
-    pub fn update_track(app: &AppHandle, state: &Value, metadata_changed: bool) {
-        let playing = state
-            .get("playing")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let track = state.get("currentTrack").unwrap_or(&Value::Null);
-        let track_id = track.get("id").unwrap_or(&Value::Null);
-        let name = track
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|name| !name.is_empty());
-        let progress_sec = state
-            .get("progress")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-            .max(0.0);
-        let progress_ms = (progress_sec * 1000.0) as u64;
-        let duration_ms = track.get("dt").and_then(Value::as_u64).unwrap_or(0);
-        let has_track = name.is_some();
+    pub fn update_track(app: &AppHandle, state: &super::DesktopPlayback) {
+        let playing = state.playing;
+        let progress_ms = (state.progress * 1000.0) as u64;
 
         let (playing_changed, title_changed, cover_changed, progress_changed) = {
             let mut st = STATE.lock().unwrap();
             let playing_changed = st.playing != playing;
             let mut title_changed = None;
             let mut cover_changed = false;
-            if metadata_changed || &st.last_track_id != track_id || st.last_title.is_empty() {
-                st.last_track_id = track_id.clone();
+            let mut has_track = st.has_track;
+            let mut duration_ms = st.duration_ms;
+            if let Some(track) = &state.current_track {
+                let name = track
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|name| !name.is_empty());
+                has_track = name.is_some();
+                duration_ms = track.get("dt").and_then(Value::as_u64).unwrap_or(0);
                 let artists = track
                     .get("ar")
                     .or_else(|| track.get("artists"))
@@ -1105,11 +1094,11 @@ pub fn init(app: &AppHandle) {
     let _ = app;
 }
 
-pub fn update_track(app: &AppHandle, state: &Value, metadata_changed: bool) {
+pub fn update_track(app: &AppHandle, state: &DesktopPlayback) {
     #[cfg(windows)]
-    win::update_track(app, state, metadata_changed);
+    win::update_track(app, state);
     #[cfg(not(windows))]
-    let _ = (app, state, metadata_changed);
+    let _ = (app, state);
 }
 
 #[cfg(windows)]

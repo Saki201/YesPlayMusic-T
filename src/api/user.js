@@ -164,12 +164,7 @@ export function uploadSong(file) {
       timestamp: new Date().getTime(),
     },
     data: formData,
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
     timeout: 200000,
-  }).catch(error => {
-    alert(`上传失败，Error: ${error}`);
   });
 }
 

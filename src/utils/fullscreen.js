@@ -1,9 +1,11 @@
 import { reactive } from 'vue';
+import { getPlatformAdapter } from '@/utils/platformAdapter';
 
-const electron =
-  process.env.IS_ELECTRON === true ? window.require('electron') : null;
-const ipcRenderer =
-  process.env.IS_ELECTRON === true ? electron.ipcRenderer : null;
+const platformAdapter = getPlatformAdapter();
+const hasTauriIpc = () => {
+  const caps = platformAdapter.getCapabilities();
+  return caps.isTauri && caps.hasIpc;
+};
 
 export const fullscreenState = reactive({
   active:
@@ -16,20 +18,20 @@ let pendingToggle = false;
 let pendingExit = false;
 
 async function drainTauriFullscreen(initialChannel) {
-  if (!ipcRenderer?.invoke) return;
+  if (!hasTauriIpc()) return;
   fsInFlight = true;
   let channel = initialChannel;
   try {
     while (channel) {
       try {
-        const actual = await ipcRenderer.invoke(channel);
+        const actual = await platformAdapter.ipc.invoke(channel);
         if (typeof actual === 'boolean') {
           fullscreenState.active = actual;
         }
       } catch (err) {
         console.error(`[fullscreen] ${channel} failed:`, err);
         try {
-          const synced = await ipcRenderer.invoke('getFullscreen');
+          const synced = await platformAdapter.ipc.invoke('getFullscreen');
           if (typeof synced === 'boolean') {
             fullscreenState.active = synced;
           }
@@ -66,14 +68,14 @@ export function initFullscreenSync() {
     }
   });
 
-  if (process.env.IS_TAURI && ipcRenderer) {
-    ipcRenderer.on('isFullscreen', (_, value) => {
+  if (hasTauriIpc()) {
+    platformAdapter.ipc.on('isFullscreen', (_, value) => {
       // 在途切换期间忽略中途异步广播，防止旧事件回写把前端状态反转
       if (fsInFlight) return;
       fullscreenState.active = Boolean(value);
     });
-    ipcRenderer
-      .invoke?.('getFullscreen')
+    platformAdapter.ipc
+      .invoke('getFullscreen')
       .then(actual => {
         if (!fsInFlight && typeof actual === 'boolean') {
           fullscreenState.active = actual;
@@ -101,9 +103,8 @@ export function initFullscreenSync() {
 export function exitFullscreen() {
   initFullscreenSync();
   if (process.env.IS_TAURI) {
-    if (!ipcRenderer?.invoke) {
+    if (!hasTauriIpc()) {
       fullscreenState.active = false;
-      ipcRenderer?.send('exitFullscreen');
       return;
     }
     if (fsInFlight) {
@@ -129,10 +130,9 @@ export function toggleFullscreen() {
   // 后端直接读取真实 window.is_fullscreen() 取反并返回最终状态，
   // 连续点击期间通过奇偶合并排队顺序执行，杜绝状态反转、漏点与并发竞态。
   if (process.env.IS_TAURI) {
-    if (!ipcRenderer?.invoke) {
+    if (!hasTauriIpc()) {
       const next = !fullscreenState.active;
       fullscreenState.active = next;
-      ipcRenderer?.send(next ? 'enterFullscreen' : 'exitFullscreen');
       return;
     }
     if (fsInFlight) {

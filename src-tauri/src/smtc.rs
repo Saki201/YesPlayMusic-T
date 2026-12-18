@@ -3,7 +3,7 @@
 //! 基于 souvlaki 绑定主窗口 HWND，接管系统锁屏/Win11 控制中心媒体卡片、
 //! 键盘/蓝牙耳机多媒体按键及系统进度条拖动。
 
-use serde_json::Value;
+use crate::ipc::DesktopPlayback;
 use tauri::AppHandle;
 
 #[cfg(windows)]
@@ -17,7 +17,6 @@ mod win {
 
     struct SmtcState {
         controls: MediaControls,
-        last_track_id: Value,
         last_playing: Option<bool>,
         last_sync_at: Instant,
         last_sync_progress: f64,
@@ -86,13 +85,15 @@ mod win {
         }
 
         let _ = controls.set_playback(MediaPlayback::Stopped);
-        *SMTC.lock().unwrap_or_else(|e| e.into_inner()) = Some(SmtcState {
+        let mut guard = SMTC.lock().unwrap_or_else(|e| e.into_inner());
+        let state = guard.insert(SmtcState {
             controls,
-            last_track_id: Value::Null,
             last_playing: None,
             last_sync_at: Instant::now(),
             last_sync_progress: 0.0,
         });
+        // 主窗口可能在系统控件创建前就已恢复了暂停中的歌曲。
+        apply(state, &super::DesktopPlayback::current());
     }
 
     fn normalize_cover(pic: &str) -> String {
@@ -110,37 +111,26 @@ mod win {
         format!("{base}?param=512y512")
     }
 
-    pub fn update(state: &Value, metadata_changed: bool) {
-        let mut guard = SMTC.lock().unwrap();
-        let Some(st) = guard.as_mut() else { return };
+    pub fn update(state: &super::DesktopPlayback) {
+        if let Some(st) = SMTC.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            apply(st, state);
+        }
+    }
 
-        let playing = state
-            .get("playing")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let progress = state
-            .get("progress")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-            .max(0.0);
-        let track = state.get("currentTrack").unwrap_or(&Value::Null);
-
-        let Some(title) = track
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|title| !title.is_empty())
-        else {
-            if st.last_playing.take().is_some() {
-                let _ = st.controls.set_playback(MediaPlayback::Stopped);
-            }
-            st.last_track_id = Value::Null;
-            return;
-        };
-        let track_id = track.get("id").unwrap_or(&Value::Null);
-        let track_changed =
-            metadata_changed || &st.last_track_id != track_id || st.last_playing.is_none();
-        if track_changed {
-            st.last_track_id = track_id.clone();
+    fn apply(st: &mut SmtcState, state: &super::DesktopPlayback) {
+        let playing = state.playing;
+        let progress = state.progress;
+        if let Some(track) = &state.current_track {
+            let Some(title) = track
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|title| !title.is_empty())
+            else {
+                if st.last_playing.take().is_some() {
+                    let _ = st.controls.set_playback(MediaPlayback::Stopped);
+                }
+                return;
+            };
             let artist = track
                 .get("ar")
                 .or_else(|| track.get("artists"))
@@ -172,10 +162,11 @@ mod win {
                 duration: (dt_ms > 0).then(|| Duration::from_millis(dt_ms)),
             };
             let _ = st.controls.set_metadata(meta);
+        } else if st.last_playing.is_none() {
+            return;
         }
 
-        // WinRT SMTC 在播放中会自动推进进度，仅在切歌/启停/显著 seek/每 10s 漂移校准时推送，
-        // 避免每 500ms 做跨进程 WinRT RPC 拖慢界面
+        // WinRT 自动推进进度，仅在元数据、启停、定位或漂移校准时调用系统接口。
         let now = Instant::now();
         let elapsed = now.duration_since(st.last_sync_at).as_secs_f64();
         let playing_changed = st.last_playing != Some(playing);
@@ -184,10 +175,10 @@ mod win {
         } else {
             st.last_sync_progress
         };
-        let seeked = (progress - expected).abs() > 1.5;
+        let seeked = state.seeked || (progress - expected).abs() > 1.5;
         let periodic_sync = playing && elapsed >= 10.0;
 
-        if track_changed || playing_changed || seeked || periodic_sync {
+        if state.current_track.is_some() || playing_changed || seeked || periodic_sync {
             let pos = Some(MediaPosition(Duration::from_secs_f64(progress)));
             let pb = if playing {
                 MediaPlayback::Playing { progress: pos }
@@ -209,9 +200,9 @@ pub fn init(app: &AppHandle) {
     let _ = app;
 }
 
-pub fn update(state: &Value, metadata_changed: bool) {
+pub fn update(state: &DesktopPlayback) {
     #[cfg(windows)]
-    win::update(state, metadata_changed);
+    win::update(state);
     #[cfg(not(windows))]
-    let _ = (state, metadata_changed);
+    let _ = state;
 }

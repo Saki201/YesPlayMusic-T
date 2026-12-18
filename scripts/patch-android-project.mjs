@@ -1,6 +1,7 @@
 /**
- * 将 src-tauri/android-src 中的原生保活服务与配置幂等注入到 `tauri android init` 生成的
- * `src-tauri/gen/android` 工程中，保持零手动修改生成目录、CI 与本地完全可复现。
+ * 将 src-tauri/android-src 中的原生保活服务、A1 Media3 播放服务、无头 JNI 桥接与配置
+ * 幂等注入到 `tauri android init` 生成的 `src-tauri/gen/android` 工程中，
+ * 保持零手动修改生成目录、重复执行零重复项、CI 与本地完全可复现。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,12 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const androidSrcDir = path.join(rootDir, 'src-tauri', 'android-src');
-const genAndroidDir = path.join(rootDir, 'src-tauri', 'gen', 'android');
+
+const targetFlagIdx = process.argv.indexOf('--target-dir');
+const genAndroidDir =
+  targetFlagIdx >= 0 && process.argv[targetFlagIdx + 1]
+    ? path.resolve(process.argv[targetFlagIdx + 1])
+    : path.join(rootDir, 'src-tauri', 'gen', 'android');
 const appMainDir = path.join(genAndroidDir, 'app', 'src', 'main');
 
 if (!fs.existsSync(appMainDir)) {
@@ -50,14 +56,66 @@ const pkgName = pkgMatch[1];
 const ktTargetDir = path.dirname(mainActivityPath);
 console.log(`[android-patch] 检测到 Android 包名: ${pkgName}`);
 
-// 2. 写入 MainActivity.kt 与 MediaPlaybackService.kt
-for (const ktFile of ['MainActivity.kt', 'MediaPlaybackService.kt']) {
+// 2. 幂等写入应用包下的 Kotlin 源文件（HTML 兼容保活服务 + A1 Media3 服务/协调器/保险箱）
+const templatedKotlinFiles = [
+  'MainActivity.kt',
+  'MediaPlaybackService.kt',
+  'AndroidProfileVault.kt',
+  'AndroidPlaybackCoordinator.kt',
+  'NativePlaybackService.kt',
+];
+for (const ktFile of templatedKotlinFiles) {
   const src = fs
     .readFileSync(path.join(androidSrcDir, ktFile), 'utf8')
     .replaceAll('__YPM_PACKAGE__', pkgName);
   fs.writeFileSync(path.join(ktTargetDir, ktFile), src, 'utf8');
   console.log(`[android-patch] 已写入 ${path.join(ktTargetDir, ktFile)}`);
 }
+
+// 2.1 写入固定包名无头 JNI 桥接（com.qier222.ypm.bridge.NativeRustBridge）
+const bridgeDir = path.join(javaDir, 'com', 'qier222', 'ypm', 'bridge');
+fs.mkdirSync(bridgeDir, { recursive: true });
+fs.copyFileSync(
+  path.join(androidSrcDir, 'NativeRustBridge.kt'),
+  path.join(bridgeDir, 'NativeRustBridge.kt')
+);
+console.log(
+  `[android-patch] 已写入 ${path.join(bridgeDir, 'NativeRustBridge.kt')}`
+);
+
+// 2.2 写入纯 JVM 协调器单元测试（供 CI 运行 ./gradlew testDebugUnitTest）
+const testPkgDir = path.join(
+  genAndroidDir,
+  'app',
+  'src',
+  'test',
+  'java',
+  ...pkgName.split('.')
+);
+fs.mkdirSync(testPkgDir, { recursive: true });
+const testResources = path.join(
+  genAndroidDir,
+  'app',
+  'src',
+  'test',
+  'resources'
+);
+fs.mkdirSync(testResources, { recursive: true });
+fs.copyFileSync(
+  path.join(rootDir, 'contracts', 'playback', 'playback-queue.json'),
+  path.join(testResources, 'playback-queue.json')
+);
+const testSrc = fs
+  .readFileSync(path.join(androidSrcDir, 'AndroidCoordinatorTest.kt'), 'utf8')
+  .replaceAll('__YPM_PACKAGE__', pkgName);
+fs.writeFileSync(
+  path.join(testPkgDir, 'AndroidCoordinatorTest.kt'),
+  testSrc,
+  'utf8'
+);
+console.log(
+  `[android-patch] 已写入 ${path.join(testPkgDir, 'AndroidCoordinatorTest.kt')}`
+);
 
 // 3. 写入 res/xml/network_security_config.xml 与通知栏小图标 res/drawable/ic_stat_music.xml
 const xmlDir = path.join(appMainDir, 'res', 'xml');
@@ -76,21 +134,52 @@ fs.copyFileSync(
 );
 console.log('[android-patch] 已写入 res/drawable/ic_stat_music.xml');
 
-// 4. 补齐 app/build.gradle.kts 依赖（androidx.media:media:1.7.0）
+// 4. 幂等补齐 app/build.gradle.kts 依赖（HTML 兼容 androidx.media + A1 Media3 1.5.1 + JVM 单测）
 const gradlePath = path.join(genAndroidDir, 'app', 'build.gradle.kts');
 if (fs.existsSync(gradlePath)) {
   let gradle = fs.readFileSync(gradlePath, 'utf8');
-  if (!gradle.includes('androidx.media:media:')) {
-    gradle = gradle.replace(
-      /dependencies\s*\{/,
-      `dependencies {\n    implementation("androidx.media:media:1.7.0")`
-    );
+  const requiredDeps = [
+    {
+      needle: 'androidx.media:media:',
+      line: '    implementation("androidx.media:media:1.7.0")',
+    },
+    {
+      needle: 'androidx.media3:media3-exoplayer:',
+      line: '    implementation("androidx.media3:media3-exoplayer:1.5.1")',
+    },
+    {
+      needle: 'androidx.media3:media3-session:',
+      line: '    implementation("androidx.media3:media3-session:1.5.1")',
+    },
+    {
+      needle: 'androidx.media3:media3-common:',
+      line: '    implementation("androidx.media3:media3-common:1.5.1")',
+    },
+    {
+      needle: 'androidx.media3:media3-datasource:',
+      line: '    implementation("androidx.media3:media3-datasource:1.5.1")',
+    },
+    {
+      needle: 'junit:junit:',
+      line: '    testImplementation("junit:junit:4.13.2")',
+    },
+    {
+      needle: 'org.json:json:',
+      line: '    testImplementation("org.json:json:20240303")',
+    },
+  ];
+  const missingDeps = requiredDeps.filter(dep => !gradle.includes(dep.needle));
+  if (missingDeps.length > 0) {
+    const block = missingDeps.map(d => d.line).join('\n');
+    gradle = gradle.replace(/dependencies\s*\{/, `dependencies {\n${block}`);
     fs.writeFileSync(gradlePath, gradle, 'utf8');
-    console.log('[android-patch] 已向 app/build.gradle.kts 注入 androidx.media:media:1.7.0');
+    console.log(
+      `[android-patch] 已向 app/build.gradle.kts 注入 ${missingDeps.length} 项依赖`
+    );
   }
 }
 
-// 5. 修补 AndroidManifest.xml：权限、cleartextTraffic、networkSecurityConfig 与 MediaPlaybackService
+// 5. 幂等修补 AndroidManifest.xml：权限、cleartextTraffic、networkSecurityConfig、MediaPlaybackService 与 NativePlaybackService
 const manifestPath = path.join(appMainDir, 'AndroidManifest.xml');
 let manifest = fs.readFileSync(manifestPath, 'utf8');
 
@@ -182,6 +271,36 @@ manifest = manifest.replace(/<activity\b[\s\S]*?>/g, tag => {
 if (!manifest.includes('MediaPlaybackService')) {
   const serviceDecl = `        <service\n            android:name=".MediaPlaybackService"\n            android:exported="false"\n            android:foregroundServiceType="mediaPlayback" />\n    </application>`;
   manifest = manifest.replace('</application>', serviceDecl);
+}
+
+if (!manifest.includes('NativePlaybackService')) {
+  const media3ServiceDecl = [
+    `        <service`,
+    `            android:name=".NativePlaybackService"`,
+    `            android:exported="true"`,
+    `            android:foregroundServiceType="mediaPlayback">`,
+    `            <intent-filter>`,
+    `                <action android:name="androidx.media3.session.MediaSessionService" />`,
+    `                <action android:name="android.media.browse.MediaBrowserService" />`,
+    `            </intent-filter>`,
+    `        </service>`,
+    `    </application>`,
+  ].join('\n');
+  manifest = manifest.replace('</application>', media3ServiceDecl);
+}
+
+if (!manifest.includes('androidx.media3.session.MediaButtonReceiver')) {
+  const receiverDecl = [
+    `        <receiver`,
+    `            android:name="androidx.media3.session.MediaButtonReceiver"`,
+    `            android:exported="true">`,
+    `            <intent-filter>`,
+    `                <action android:name="android.intent.action.MEDIA_BUTTON" />`,
+    `            </intent-filter>`,
+    `        </receiver>`,
+    `    </application>`,
+  ].join('\n');
+  manifest = manifest.replace('</application>', receiverDecl);
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');

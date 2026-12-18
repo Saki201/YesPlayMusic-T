@@ -1,0 +1,8612 @@
+{
+  "started": "2026-12-17T16:54:17+08:00",
+  "gitHead": "c4984fe327e41cec23318430e2ff8a6dda337ab0",
+  "build": "audio-benchmark/release",
+  "exeSha256": "2c465cda72e939c4ea38ae7b16763b392142cdcdf2e9cdc77677430442faa9d2",
+  "format": "m4a",
+  "sampleRateHz": 44100,
+  "sourceDelayMs": 0,
+  "preopen": false,
+  "system": "Windows-10-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "logicalCores": 32,
+  "ramBytes": 16296714240,
+  "soakSeconds": 0,
+  "steadySeconds": 30,
+  "processColumns": [
+    "phase",
+    "elapsedMs",
+    "cpuPctOneCore",
+    "rssBytes",
+    "processes",
+    "mainCpuPctOneCore",
+    "mainThreads"
+  ],
+  "scriptSha256": "faeef617e09ac5e289a6668ae01a7050d483855aaa9e436c046950d9858942de",
+  "mediaSha256": "de43738488ed6e7eef2b8b90bb74e341b554a66e0ceb587d752f22375765cc6f",
+  "longMediaSha256": "4397a20f770f67c17794bb7845b8a97141ff0189602f2ffd1a14c5f461eb4e57",
+  "html": {
+    "phases": {
+      "first": [
+        {
+          "readyMs": 428.4000000022352,
+          "startMs": 428.6000000014901,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 428.6000000014901,
+          "clockMs": 660.1000000014901,
+          "firstPositionMs": 1.537,
+          "seekMs": 1.199999999254942,
+          "seekErrorMs": 0
+        }
+      ],
+      "warmup": [
+        {
+          "readyMs": 76.39999999850988,
+          "startMs": 76.59999999776483,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 76.59999999776483,
+          "clockMs": 135.09999999776483,
+          "firstPositionMs": 2.955,
+          "seekMs": 0.9000000022351742,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 73.10000000149012,
+          "startMs": 73.39999999850988,
+          "handoffMs": 0.29999999701976776,
+          "intentMs": 73.39999999850988,
+          "clockMs": 131,
+          "firstPositionMs": 1.84,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 77.90000000223517,
+          "startMs": 78.10000000149012,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 78.10000000149012,
+          "clockMs": 140.30000000074506,
+          "firstPositionMs": 6.464,
+          "seekMs": 0.9000000022351742,
+          "seekErrorMs": 0
+        }
+      ],
+      "measured": [
+        {
+          "readyMs": 47,
+          "startMs": 47.19999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 47.19999999925494,
+          "clockMs": 105.80000000074506,
+          "firstPositionMs": 1.3259999999999998,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 74.80000000074506,
+          "startMs": 75,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 75,
+          "clockMs": 134,
+          "firstPositionMs": 2.803,
+          "seekMs": 0.9000000022351742,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 73.09999999776483,
+          "startMs": 73.29999999701977,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 73.29999999701977,
+          "clockMs": 131.09999999776483,
+          "firstPositionMs": 3.664,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 70.80000000074506,
+          "startMs": 70.90000000223517,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 70.90000000223517,
+          "clockMs": 125.90000000223517,
+          "firstPositionMs": 1.859,
+          "seekMs": 0.5999999977648258,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 76.19999999925494,
+          "startMs": 76.30000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 76.30000000074506,
+          "clockMs": 135.69999999925494,
+          "firstPositionMs": 3.57,
+          "seekMs": 0.9000000022351742,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 70.5,
+          "startMs": 70.69999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 70.69999999925494,
+          "clockMs": 130.69999999925494,
+          "firstPositionMs": 3.153,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 82.5,
+          "startMs": 82.69999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 82.69999999925494,
+          "clockMs": 143,
+          "firstPositionMs": 0.778,
+          "seekMs": 1.1000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 83.89999999850988,
+          "startMs": 84.19999999925494,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 84.19999999925494,
+          "clockMs": 143.19999999925494,
+          "firstPositionMs": 4.411,
+          "seekMs": 0.9000000022351742,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 72.09999999776483,
+          "startMs": 72.29999999701977,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 72.29999999701977,
+          "clockMs": 132.69999999925494,
+          "firstPositionMs": 3.52,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 65.60000000149012,
+          "startMs": 65.80000000074506,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 65.80000000074506,
+          "clockMs": 124.5,
+          "firstPositionMs": 6.165,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 64.40000000223517,
+          "startMs": 64.5,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 64.5,
+          "clockMs": 121.40000000223517,
+          "firstPositionMs": 1.4300000000000002,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 66.79999999701977,
+          "startMs": 67,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 67,
+          "clockMs": 123.89999999850988,
+          "firstPositionMs": 5.627,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 72.80000000074506,
+          "startMs": 73,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 73,
+          "clockMs": 130.30000000074506,
+          "firstPositionMs": 4.531999999999999,
+          "seekMs": 0.7999999970197678,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 66.19999999925494,
+          "startMs": 66.40000000223517,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 66.40000000223517,
+          "clockMs": 124,
+          "firstPositionMs": 2.434,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 70.80000000074506,
+          "startMs": 71,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 71,
+          "clockMs": 130.69999999925494,
+          "firstPositionMs": 1.442,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 68.19999999925494,
+          "startMs": 68.30000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 68.30000000074506,
+          "clockMs": 121.80000000074506,
+          "firstPositionMs": 0.016,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 72,
+          "startMs": 72.09999999776483,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 72.09999999776483,
+          "clockMs": 131.59999999776483,
+          "firstPositionMs": 5.891,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 66.79999999701977,
+          "startMs": 67,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 67,
+          "clockMs": 124.5,
+          "firstPositionMs": 4.731,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 67.09999999776483,
+          "startMs": 67.29999999701977,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 67.29999999701977,
+          "clockMs": 119.09999999776483,
+          "firstPositionMs": 0.731,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 69.5,
+          "startMs": 69.89999999850988,
+          "handoffMs": 0.3999999985098839,
+          "intentMs": 69.89999999850988,
+          "clockMs": 126.5,
+          "firstPositionMs": 2.193,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 67.80000000074506,
+          "startMs": 68,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 68,
+          "clockMs": 121.89999999850988,
+          "firstPositionMs": 2.608,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 70.39999999850988,
+          "startMs": 70.69999999925494,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 70.69999999925494,
+          "clockMs": 131.59999999776483,
+          "firstPositionMs": 7.229,
+          "seekMs": 0.8000000007450581,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 64.39999999850988,
+          "startMs": 64.69999999925494,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 64.69999999925494,
+          "clockMs": 122.10000000149012,
+          "firstPositionMs": 0.886,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 68,
+          "startMs": 68.30000000074506,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 68.30000000074506,
+          "clockMs": 120.10000000149012,
+          "firstPositionMs": 1.119,
+          "seekMs": 0.3999999985098839,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 70,
+          "startMs": 70.19999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 70.19999999925494,
+          "clockMs": 128.5,
+          "firstPositionMs": 0.982,
+          "seekMs": 0.5,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 67.89999999850988,
+          "startMs": 68.30000000074506,
+          "handoffMs": 0.4000000022351742,
+          "intentMs": 68.30000000074506,
+          "clockMs": 121.5,
+          "firstPositionMs": 1.214,
+          "seekMs": 0.3999999985098839,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 68.30000000074506,
+          "startMs": 68.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 68.5,
+          "clockMs": 121.60000000149012,
+          "firstPositionMs": 2.852,
+          "seekMs": 0.6000000014901161,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 67.89999999850988,
+          "startMs": 68.09999999776483,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 68.09999999776483,
+          "clockMs": 123.69999999925494,
+          "firstPositionMs": 3.3249999999999997,
+          "seekMs": 0.6999999992549419,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 68.70000000298023,
+          "startMs": 68.90000000223517,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 68.90000000223517,
+          "clockMs": 133,
+          "firstPositionMs": 1.8920000000000001,
+          "seekMs": 0.7000000029802322,
+          "seekErrorMs": 0
+        },
+        {
+          "readyMs": 70.60000000149012,
+          "startMs": 70.80000000074506,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 70.80000000074506,
+          "clockMs": 125.20000000298023,
+          "firstPositionMs": 2.478,
+          "seekMs": 0.3999999985098839,
+          "seekErrorMs": 0.03900000000021464
+        }
+      ],
+      "switch": [
+        {
+          "readyMs": 53.900000002235174,
+          "startMs": 54,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 54,
+          "clockMs": 65.90000000223517,
+          "firstPositionMs": 5.368
+        },
+        {
+          "readyMs": 30.699999999254942,
+          "startMs": 30.899999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.899999998509884,
+          "clockMs": 36.599999997764826,
+          "firstPositionMs": 1.987
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.200000002980232,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 30.200000002980232,
+          "clockMs": 43.100000001490116,
+          "firstPositionMs": 4.9030000000000005
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 37.100000001490116,
+          "firstPositionMs": 2.232
+        },
+        {
+          "readyMs": 29.699999999254942,
+          "startMs": 29.799999997019768,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.799999997019768,
+          "clockMs": 42.5,
+          "firstPositionMs": 4.684
+        },
+        {
+          "readyMs": 29.199999999254942,
+          "startMs": 29.299999997019768,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.299999997019768,
+          "clockMs": 40.29999999701977,
+          "firstPositionMs": 4.659
+        },
+        {
+          "readyMs": 30.400000002235174,
+          "startMs": 30.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.600000001490116,
+          "clockMs": 35.900000002235174,
+          "firstPositionMs": 0.748
+        },
+        {
+          "readyMs": 42.19999999925494,
+          "startMs": 42.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 42.399999998509884,
+          "clockMs": 60.80000000074506,
+          "firstPositionMs": 1.597
+        },
+        {
+          "readyMs": 29.699999999254942,
+          "startMs": 29.899999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.899999998509884,
+          "clockMs": 41.5,
+          "firstPositionMs": 3.126
+        },
+        {
+          "readyMs": 30.399999998509884,
+          "startMs": 30.599999997764826,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.599999997764826,
+          "clockMs": 41.899999998509884,
+          "firstPositionMs": 4.8919999999999995
+        },
+        {
+          "readyMs": 29.5,
+          "startMs": 29.800000000745058,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 29.800000000745058,
+          "clockMs": 35.5,
+          "firstPositionMs": 0.598
+        },
+        {
+          "readyMs": 29.699999999254942,
+          "startMs": 29.800000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 29.800000000745058,
+          "clockMs": 43.30000000074506,
+          "firstPositionMs": 3.6679999999999997
+        },
+        {
+          "readyMs": 30.699999999254942,
+          "startMs": 30.699999999254942,
+          "handoffMs": 0,
+          "intentMs": 30.699999999254942,
+          "clockMs": 41.19999999925494,
+          "firstPositionMs": 4.97
+        },
+        {
+          "readyMs": 29.699999999254942,
+          "startMs": 29.800000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 29.800000000745058,
+          "clockMs": 37.100000001490116,
+          "firstPositionMs": 2.09
+        },
+        {
+          "readyMs": 29.399999998509884,
+          "startMs": 29.699999999254942,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 29.699999999254942,
+          "clockMs": 44.5,
+          "firstPositionMs": 6.603999999999999
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 35.69999999925494,
+          "firstPositionMs": 2.2520000000000002
+        },
+        {
+          "readyMs": 31.099999997764826,
+          "startMs": 31.199999999254942,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.199999999254942,
+          "clockMs": 42.5,
+          "firstPositionMs": 4.555
+        },
+        {
+          "readyMs": 39.399999998509884,
+          "startMs": 39.599999997764826,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 39.599999997764826,
+          "clockMs": 57.399999998509884,
+          "firstPositionMs": 1.987
+        },
+        {
+          "readyMs": 38.100000001490116,
+          "startMs": 38.30000000074506,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 38.30000000074506,
+          "clockMs": 63.69999999925494,
+          "firstPositionMs": 5.914
+        },
+        {
+          "readyMs": 32.30000000074506,
+          "startMs": 32.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.5,
+          "clockMs": 38.100000001490116,
+          "firstPositionMs": 3.928
+        },
+        {
+          "readyMs": 30.899999998509884,
+          "startMs": 31.100000001490116,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 31.100000001490116,
+          "clockMs": 42.100000001490116,
+          "firstPositionMs": 4.867
+        },
+        {
+          "readyMs": 32.5,
+          "startMs": 32.69999999925494,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.69999999925494,
+          "clockMs": 38.79999999701977,
+          "firstPositionMs": 4.821
+        },
+        {
+          "readyMs": 35.70000000298023,
+          "startMs": 35.80000000074506,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 35.80000000074506,
+          "clockMs": 58.30000000074506,
+          "firstPositionMs": 3.177
+        },
+        {
+          "readyMs": 36.69999999925494,
+          "startMs": 36.80000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 36.80000000074506,
+          "clockMs": 37.100000001490116,
+          "firstPositionMs": 0.217
+        },
+        {
+          "readyMs": 33.30000000074506,
+          "startMs": 33.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 33.5,
+          "clockMs": 44.399999998509884,
+          "firstPositionMs": 4.561
+        },
+        {
+          "readyMs": 31.600000001490116,
+          "startMs": 31.699999999254942,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 31.699999999254942,
+          "clockMs": 37.400000002235174,
+          "firstPositionMs": 2.083
+        },
+        {
+          "readyMs": 34.79999999701977,
+          "startMs": 35,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 35,
+          "clockMs": 40.79999999701977,
+          "firstPositionMs": 2.721
+        },
+        {
+          "readyMs": 34.400000002235174,
+          "startMs": 34.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 34.600000001490116,
+          "clockMs": 40.5,
+          "firstPositionMs": 3.276
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.5,
+          "clockMs": 37.20000000298023,
+          "firstPositionMs": 0.6970000000000001
+        },
+        {
+          "readyMs": 30.099999997764826,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.199999999254942,
+          "clockMs": 42.099999997764826,
+          "firstPositionMs": 2.7009999999999996
+        },
+        {
+          "readyMs": 32.80000000074506,
+          "startMs": 33,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 33,
+          "clockMs": 40.100000001490116,
+          "firstPositionMs": 2.71
+        },
+        {
+          "readyMs": 29.899999998509884,
+          "startMs": 30.099999997764826,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.099999997764826,
+          "clockMs": 40.599999997764826,
+          "firstPositionMs": 3.356
+        },
+        {
+          "readyMs": 29.700000002980232,
+          "startMs": 29.800000000745058,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.800000000745058,
+          "clockMs": 41.70000000298023,
+          "firstPositionMs": 5.045
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 35.79999999701977,
+          "firstPositionMs": 0.873
+        },
+        {
+          "readyMs": 34.5,
+          "startMs": 34.600000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 34.600000001490116,
+          "clockMs": 40.19999999925494,
+          "firstPositionMs": 1.119
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.300000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.300000000745058,
+          "clockMs": 42.600000001490116,
+          "firstPositionMs": 3.814
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.5,
+          "clockMs": 42,
+          "firstPositionMs": 5.792000000000001
+        },
+        {
+          "readyMs": 29.800000000745058,
+          "startMs": 29.899999998509884,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.899999998509884,
+          "clockMs": 37.099999997764826,
+          "firstPositionMs": 2.904
+        },
+        {
+          "readyMs": 29,
+          "startMs": 29.200000002980232,
+          "handoffMs": 0.20000000298023224,
+          "intentMs": 29.200000002980232,
+          "clockMs": 42.100000001490116,
+          "firstPositionMs": 5.002999999999999
+        },
+        {
+          "readyMs": 30.399999998509884,
+          "startMs": 30.5,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.5,
+          "clockMs": 36.19999999925494,
+          "firstPositionMs": 1.091
+        },
+        {
+          "readyMs": 40.899999998509884,
+          "startMs": 41,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 41,
+          "clockMs": 63.599999997764826,
+          "firstPositionMs": 4.843
+        },
+        {
+          "readyMs": 30.600000001490116,
+          "startMs": 30.700000002980232,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.700000002980232,
+          "clockMs": 36,
+          "firstPositionMs": 0.905
+        },
+        {
+          "readyMs": 30.199999999254942,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0,
+          "intentMs": 30.199999999254942,
+          "clockMs": 41.30000000074506,
+          "firstPositionMs": 2.2439999999999998
+        },
+        {
+          "readyMs": 31.699999999254942,
+          "startMs": 31.800000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31.800000000745058,
+          "clockMs": 37.899999998509884,
+          "firstPositionMs": 0.02
+        },
+        {
+          "readyMs": 34.400000002235174,
+          "startMs": 34.5,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 34.5,
+          "clockMs": 40.30000000074506,
+          "firstPositionMs": 0.447
+        },
+        {
+          "readyMs": 33,
+          "startMs": 33.100000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 33.100000001490116,
+          "clockMs": 40,
+          "firstPositionMs": 0.4
+        },
+        {
+          "readyMs": 39.30000000074506,
+          "startMs": 39.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 39.5,
+          "clockMs": 39.80000000074506,
+          "firstPositionMs": 0.294
+        },
+        {
+          "readyMs": 46.80000000074506,
+          "startMs": 47.20000000298023,
+          "handoffMs": 0.4000000022351742,
+          "intentMs": 47.20000000298023,
+          "clockMs": 65.30000000074506,
+          "firstPositionMs": 5.361000000000001
+        },
+        {
+          "readyMs": 37.30000000074506,
+          "startMs": 37.30000000074506,
+          "handoffMs": 0,
+          "intentMs": 37.30000000074506,
+          "clockMs": 61.400000002235174,
+          "firstPositionMs": 6.854
+        },
+        {
+          "readyMs": 31,
+          "startMs": 31.099999997764826,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 31.099999997764826,
+          "clockMs": 38.29999999701977,
+          "firstPositionMs": 5.428
+        },
+        {
+          "readyMs": 30.100000001490116,
+          "startMs": 30.200000002980232,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.200000002980232,
+          "clockMs": 35.600000001490116,
+          "firstPositionMs": 1.0230000000000001
+        },
+        {
+          "readyMs": 30.5,
+          "startMs": 30.699999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.699999999254942,
+          "clockMs": 42.19999999925494,
+          "firstPositionMs": 3.0869999999999997
+        },
+        {
+          "readyMs": 30.199999999254942,
+          "startMs": 30.300000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.300000000745058,
+          "clockMs": 41.69999999925494,
+          "firstPositionMs": 4.914
+        },
+        {
+          "readyMs": 29.900000002235174,
+          "startMs": 30,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 30,
+          "clockMs": 37.100000001490116,
+          "firstPositionMs": 1.9919999999999998
+        },
+        {
+          "readyMs": 32.69999999925494,
+          "startMs": 32.80000000074506,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 32.80000000074506,
+          "clockMs": 38.399999998509884,
+          "firstPositionMs": 0.399
+        },
+        {
+          "readyMs": 30.800000000745058,
+          "startMs": 31,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31,
+          "clockMs": 41.600000001490116,
+          "firstPositionMs": 2.134
+        },
+        {
+          "readyMs": 30.799999997019768,
+          "startMs": 30.899999998509884,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.899999998509884,
+          "clockMs": 42.19999999925494,
+          "firstPositionMs": 4.263
+        },
+        {
+          "readyMs": 29.899999998509884,
+          "startMs": 30,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30,
+          "clockMs": 41.099999997764826,
+          "firstPositionMs": 5.303999999999999
+        },
+        {
+          "readyMs": 31.900000002235174,
+          "startMs": 32.100000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 32.100000001490116,
+          "clockMs": 37.600000001490116,
+          "firstPositionMs": 2.9619999999999997
+        },
+        {
+          "readyMs": 30.399999998509884,
+          "startMs": 30.5,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.5,
+          "clockMs": 42.5,
+          "firstPositionMs": 5.4879999999999995
+        },
+        {
+          "readyMs": 30.800000000745058,
+          "startMs": 30.899999998509884,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 30.899999998509884,
+          "clockMs": 36.19999999925494,
+          "firstPositionMs": 1.6789999999999998
+        },
+        {
+          "readyMs": 29.800000000745058,
+          "startMs": 29.899999998509884,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.899999998509884,
+          "clockMs": 41.899999998509884,
+          "firstPositionMs": 3.822
+        },
+        {
+          "readyMs": 30.199999999254942,
+          "startMs": 30.300000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.300000000745058,
+          "clockMs": 41.100000001490116,
+          "firstPositionMs": 4.760999999999999
+        },
+        {
+          "readyMs": 30.899999998509884,
+          "startMs": 31,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 31,
+          "clockMs": 36.30000000074506,
+          "firstPositionMs": 0.995
+        },
+        {
+          "readyMs": 30.400000002235174,
+          "startMs": 30.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.600000001490116,
+          "clockMs": 41.900000002235174,
+          "firstPositionMs": 3.085
+        },
+        {
+          "readyMs": 30.699999999254942,
+          "startMs": 30.899999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.899999998509884,
+          "clockMs": 42.099999997764826,
+          "firstPositionMs": 5.084
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 37.69999999925494,
+          "firstPositionMs": 2.675
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.400000002235174,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.400000002235174,
+          "clockMs": 41.5,
+          "firstPositionMs": 4.312
+        },
+        {
+          "readyMs": 30.600000001490116,
+          "startMs": 30.800000000745058,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.800000000745058,
+          "clockMs": 36.70000000298023,
+          "firstPositionMs": 1.006
+        },
+        {
+          "readyMs": 30.399999998509884,
+          "startMs": 30.5,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.5,
+          "clockMs": 41.19999999925494,
+          "firstPositionMs": 2.099
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 41.899999998509884,
+          "firstPositionMs": 4.169
+        },
+        {
+          "readyMs": 31.5,
+          "startMs": 31.699999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.699999999254942,
+          "clockMs": 37.5,
+          "firstPositionMs": 1.349
+        },
+        {
+          "readyMs": 33.900000002235174,
+          "startMs": 34.100000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 34.100000001490116,
+          "clockMs": 39.5,
+          "firstPositionMs": 1.066
+        },
+        {
+          "readyMs": 30.400000002235174,
+          "startMs": 30.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.600000001490116,
+          "clockMs": 42.100000001490116,
+          "firstPositionMs": 3.153
+        },
+        {
+          "readyMs": 29.399999998509884,
+          "startMs": 29.599999997764826,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.599999997764826,
+          "clockMs": 41.099999997764826,
+          "firstPositionMs": 4.348999999999999
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.199999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.199999999254942,
+          "clockMs": 35.899999998509884,
+          "firstPositionMs": 0.30200000000000005
+        },
+        {
+          "readyMs": 29.800000000745058,
+          "startMs": 30,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30,
+          "clockMs": 41.5,
+          "firstPositionMs": 1.883
+        },
+        {
+          "readyMs": 30.100000001490116,
+          "startMs": 30.200000002980232,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.200000002980232,
+          "clockMs": 42.100000001490116,
+          "firstPositionMs": 3.985
+        },
+        {
+          "readyMs": 29.800000000745058,
+          "startMs": 29.899999998509884,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 29.899999998509884,
+          "clockMs": 41.80000000074506,
+          "firstPositionMs": 5.7010000000000005
+        },
+        {
+          "readyMs": 31.300000000745058,
+          "startMs": 31.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.5,
+          "clockMs": 37.19999999925494,
+          "firstPositionMs": 2.984
+        },
+        {
+          "readyMs": 30.199999999254942,
+          "startMs": 30.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.399999998509884,
+          "clockMs": 41.69999999925494,
+          "firstPositionMs": 4.648000000000001
+        },
+        {
+          "readyMs": 30,
+          "startMs": 30.100000001490116,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.100000001490116,
+          "clockMs": 37.19999999925494,
+          "firstPositionMs": 1.787
+        },
+        {
+          "readyMs": 30.200000002980232,
+          "startMs": 30.200000002980232,
+          "handoffMs": 0,
+          "intentMs": 30.200000002980232,
+          "clockMs": 40.70000000298023,
+          "firstPositionMs": 2.568
+        },
+        {
+          "readyMs": 30.599999997764826,
+          "startMs": 30.799999997019768,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.799999997019768,
+          "clockMs": 43.29999999701977,
+          "firstPositionMs": 5.755
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.400000002235174,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.400000002235174,
+          "clockMs": 35.900000002235174,
+          "firstPositionMs": 1.8159999999999998
+        },
+        {
+          "readyMs": 29.400000002235174,
+          "startMs": 29.600000001490116,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 29.600000001490116,
+          "clockMs": 40.400000002235174,
+          "firstPositionMs": 2.248
+        },
+        {
+          "readyMs": 29.699999999254942,
+          "startMs": 29.800000000745058,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 29.800000000745058,
+          "clockMs": 42.69999999925494,
+          "firstPositionMs": 4.947
+        },
+        {
+          "readyMs": 30.5,
+          "startMs": 30.5,
+          "handoffMs": 0,
+          "intentMs": 30.5,
+          "clockMs": 37.80000000074506,
+          "firstPositionMs": 2.634
+        },
+        {
+          "readyMs": 31.199999999254942,
+          "startMs": 31.399999998509884,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.399999998509884,
+          "clockMs": 37.399999998509884,
+          "firstPositionMs": 0.194
+        },
+        {
+          "readyMs": 35.30000000074506,
+          "startMs": 35.5,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 35.5,
+          "clockMs": 41.80000000074506,
+          "firstPositionMs": 1.9120000000000001
+        },
+        {
+          "readyMs": 32.69999999925494,
+          "startMs": 33,
+          "handoffMs": 0.30000000074505806,
+          "intentMs": 33,
+          "clockMs": 39.19999999925494,
+          "firstPositionMs": 0.865
+        },
+        {
+          "readyMs": 31.100000001490116,
+          "startMs": 31.300000000745058,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 31.300000000745058,
+          "clockMs": 42.80000000074506,
+          "firstPositionMs": 3.9830000000000005
+        },
+        {
+          "readyMs": 30.100000001490116,
+          "startMs": 30.300000000745058,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.300000000745058,
+          "clockMs": 41,
+          "firstPositionMs": 5.072
+        },
+        {
+          "readyMs": 30.5,
+          "startMs": 30.699999999254942,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.699999999254942,
+          "clockMs": 36.099999997764826,
+          "firstPositionMs": 0.916
+        },
+        {
+          "readyMs": 34.80000000074506,
+          "startMs": 35,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 35,
+          "clockMs": 42.100000001490116,
+          "firstPositionMs": 3.216
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.399999998509884,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 30.399999998509884,
+          "clockMs": 42.399999998509884,
+          "firstPositionMs": 5.62
+        },
+        {
+          "readyMs": 30.100000001490116,
+          "startMs": 30.300000000745058,
+          "handoffMs": 0.19999999925494194,
+          "intentMs": 30.300000000745058,
+          "clockMs": 36.400000002235174,
+          "firstPositionMs": 1.038
+        },
+        {
+          "readyMs": 33.899999998509884,
+          "startMs": 34,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 34,
+          "clockMs": 40,
+          "firstPositionMs": 2.007
+        },
+        {
+          "readyMs": 31.5,
+          "startMs": 31.599999997764826,
+          "handoffMs": 0.09999999776482582,
+          "intentMs": 31.599999997764826,
+          "clockMs": 43.599999997764826,
+          "firstPositionMs": 5.378
+        },
+        {
+          "readyMs": 30.300000000745058,
+          "startMs": 30.400000002235174,
+          "handoffMs": 0.10000000149011612,
+          "intentMs": 30.400000002235174,
+          "clockMs": 37.400000002235174,
+          "firstPositionMs": 2.9619999999999997
+        }
+      ]
+    },
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36 Edg/160.0.0.0",
+    "steady": [
+      {
+        "elapsedMs": 1015.1999999992549,
+        "positionMs": 4037.1249999999995
+      },
+      {
+        "elapsedMs": 2024.9000000022352,
+        "positionMs": 5045.057
+      },
+      {
+        "elapsedMs": 3035.800000000745,
+        "positionMs": 6057.892
+      },
+      {
+        "elapsedMs": 4045.199999999255,
+        "positionMs": 7065.674
+      },
+      {
+        "elapsedMs": 5062,
+        "positionMs": 8084.018999999999
+      },
+      {
+        "elapsedMs": 6068.900000002235,
+        "positionMs": 9089.391000000001
+      },
+      {
+        "elapsedMs": 7070,
+        "positionMs": 10089.159
+      },
+      {
+        "elapsedMs": 8072.900000002235,
+        "positionMs": 11090.158000000001
+      },
+      {
+        "elapsedMs": 9085.699999999255,
+        "positionMs": 12104.071
+      },
+      {
+        "elapsedMs": 10099,
+        "positionMs": 13119.578000000001
+      },
+      {
+        "elapsedMs": 11111.300000000745,
+        "positionMs": 14130.245
+      },
+      {
+        "elapsedMs": 12112.5,
+        "positionMs": 15130.252
+      },
+      {
+        "elapsedMs": 13114.699999999255,
+        "positionMs": 16133.713
+      },
+      {
+        "elapsedMs": 14123.400000002235,
+        "positionMs": 17140.792
+      },
+      {
+        "elapsedMs": 15132.5,
+        "positionMs": 18148.627999999997
+      },
+      {
+        "elapsedMs": 16145.60000000149,
+        "positionMs": 19163.167999999998
+      },
+      {
+        "elapsedMs": 17147.800000000745,
+        "positionMs": 20163.956
+      },
+      {
+        "elapsedMs": 18159.60000000149,
+        "positionMs": 21176.693
+      },
+      {
+        "elapsedMs": 19162.5,
+        "positionMs": 22178.333
+      },
+      {
+        "elapsedMs": 20173.400000002235,
+        "positionMs": 23199.628
+      },
+      {
+        "elapsedMs": 21186.900000002235,
+        "positionMs": 24203.405
+      },
+      {
+        "elapsedMs": 22200.400000002235,
+        "positionMs": 25218.586
+      },
+      {
+        "elapsedMs": 23212.300000000745,
+        "positionMs": 26228.947
+      },
+      {
+        "elapsedMs": 24225.900000002235,
+        "positionMs": 27244.273
+      },
+      {
+        "elapsedMs": 25239.699999999255,
+        "positionMs": 28259.248
+      },
+      {
+        "elapsedMs": 26254.800000000745,
+        "positionMs": 29276.164999999997
+      },
+      {
+        "elapsedMs": 27258.10000000149,
+        "positionMs": 30277.846
+      },
+      {
+        "elapsedMs": 28260.10000000149,
+        "positionMs": 31277.712
+      },
+      {
+        "elapsedMs": 29274.400000002235,
+        "positionMs": 32293.829999999998
+      },
+      {
+        "elapsedMs": 30284.699999999255,
+        "positionMs": 33302.914000000004
+      }
+    ],
+    "webviewVersion": "160.0.4443.21",
+    "localHttp": {
+      "requests": 3,
+      "bodyBytes": 31969
+    },
+    "processSamples": [
+      [
+        "boot",
+        245,
+        99.02,
+        44351488,
+        1,
+        99.02,
+        7
+      ],
+      [
+        "boot",
+        465,
+        99.07,
+        75452416,
+        1,
+        99.07,
+        7
+      ],
+      [
+        "boot",
+        688,
+        105.18,
+        106618880,
+        1,
+        105.18,
+        7
+      ],
+      [
+        "boot",
+        913,
+        83.55,
+        135843840,
+        2,
+        83.55,
+        12
+      ],
+      [
+        "boot",
+        1131,
+        7.14,
+        136048640,
+        2,
+        7.14,
+        13
+      ],
+      [
+        "boot",
+        1352,
+        35.41,
+        158142464,
+        3,
+        0.0,
+        13
+      ],
+      [
+        "boot",
+        1584,
+        60.7,
+        158969856,
+        3,
+        0.0,
+        13
+      ],
+      [
+        "boot",
+        1811,
+        34.34,
+        158969856,
+        3,
+        0.0,
+        13
+      ],
+      [
+        "boot",
+        2032,
+        28.32,
+        158969856,
+        3,
+        0.0,
+        13
+      ],
+      [
+        "boot",
+        2252,
+        21.34,
+        158969856,
+        3,
+        0.0,
+        13
+      ],
+      [
+        "boot",
+        2471,
+        28.44,
+        158916608,
+        3,
+        0.0,
+        13
+      ],
+      [
+        "boot",
+        2754,
+        171.46,
+        283443200,
+        5,
+        0.0,
+        13
+      ],
+      [
+        "boot",
+        2981,
+        371.49,
+        438456320,
+        7,
+        48.16,
+        15
+      ],
+      [
+        "first",
+        3254,
+        131.4,
+        549085184,
+        8,
+        5.71,
+        18
+      ],
+      [
+        "first",
+        3486,
+        87.74,
+        560828416,
+        8,
+        0.0,
+        18
+      ],
+      [
+        "warmup",
+        3716,
+        61.02,
+        565731328,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "warmup",
+        3953,
+        26.38,
+        563765248,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        4182,
+        34.19,
+        564772864,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        4411,
+        20.44,
+        565145600,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        4638,
+        34.44,
+        565014528,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        4875,
+        52.81,
+        568598528,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        5104,
+        95.49,
+        576155648,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        5327,
+        42.0,
+        575819776,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        5553,
+        20.74,
+        576049152,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        5774,
+        42.32,
+        576651264,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        6010,
+        19.92,
+        576745472,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        6236,
+        48.34,
+        578453504,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        6461,
+        20.82,
+        578490368,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        6687,
+        41.51,
+        578596864,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        6911,
+        20.97,
+        579219456,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        7136,
+        48.47,
+        579317760,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        7356,
+        63.86,
+        579604480,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        7582,
+        13.88,
+        579776512,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "measured",
+        7817,
+        46.48,
+        580038656,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        8041,
+        20.89,
+        581148672,
+        8,
+        6.96,
+        19
+      ],
+      [
+        "switch",
+        8270,
+        20.52,
+        581677056,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        8493,
+        27.94,
+        581832704,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        8739,
+        31.79,
+        582074368,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        8963,
+        20.94,
+        582144000,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        9189,
+        13.86,
+        582426624,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        9412,
+        14.01,
+        582447104,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        9635,
+        34.94,
+        582541312,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        9861,
+        20.73,
+        572743680,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        10089,
+        61.73,
+        572235776,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        10316,
+        34.51,
+        572399616,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        10539,
+        34.95,
+        572542976,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        10765,
+        27.7,
+        572665856,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        10990,
+        13.87,
+        572821504,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        11213,
+        7.0,
+        573423616,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        11436,
+        21.04,
+        573493248,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        11660,
+        13.96,
+        573759488,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        11887,
+        13.79,
+        573939712,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        12110,
+        20.99,
+        574042112,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        12333,
+        14.03,
+        580247552,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        12555,
+        0.0,
+        580247552,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        12778,
+        0.0,
+        580448256,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        13000,
+        7.06,
+        580534272,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        13221,
+        0.0,
+        573923328,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        13447,
+        0.0,
+        573927424,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        13678,
+        0.0,
+        573927424,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        13903,
+        0.0,
+        573927424,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        14125,
+        0.0,
+        573911040,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        14351,
+        0.0,
+        573911040,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        14577,
+        0.0,
+        573911040,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        14799,
+        0.0,
+        573911040,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "switch",
+        15024,
+        0.0,
+        573915136,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        15248,
+        0.0,
+        573865984,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        15471,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        15695,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        15918,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        16142,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        16376,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        16609,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        16878,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        17106,
+        0.0,
+        573870080,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        17329,
+        0.0,
+        573874176,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        17551,
+        0.0,
+        573874176,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        17786,
+        0.0,
+        573915136,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        18016,
+        0.0,
+        573952000,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        18238,
+        0.0,
+        573952000,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        18461,
+        0.0,
+        573952000,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        18686,
+        0.0,
+        573952000,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        18907,
+        0.0,
+        573952000,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        19131,
+        0.0,
+        573952000,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        19353,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        19576,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        19798,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        20026,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        20247,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        20469,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        20691,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        20913,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        21136,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        21359,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        21582,
+        0.0,
+        573960192,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        21808,
+        0.0,
+        574144512,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        22032,
+        0.0,
+        574169088,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        22254,
+        0.0,
+        574238720,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        22477,
+        0.0,
+        574238720,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        22699,
+        0.0,
+        574185472,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        22921,
+        0.0,
+        574193664,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        23143,
+        0.0,
+        574210048,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        23366,
+        0.0,
+        574210048,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        23593,
+        0.0,
+        574210048,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        23818,
+        0.0,
+        574201856,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        24040,
+        0.0,
+        574201856,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        24269,
+        0.0,
+        574201856,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        24493,
+        0.0,
+        574201856,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        24715,
+        0.0,
+        574201856,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        24937,
+        0.0,
+        574201856,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        25158,
+        0.0,
+        574566400,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        25380,
+        0.0,
+        574566400,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        25603,
+        7.01,
+        574566400,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        25827,
+        0.0,
+        574566400,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        26048,
+        0.0,
+        574566400,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        26271,
+        0.0,
+        574554112,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        26492,
+        0.0,
+        574554112,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        26712,
+        0.0,
+        574554112,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        26934,
+        0.0,
+        574554112,
+        8,
+        0.0,
+        19
+      ],
+      [
+        "steady",
+        27156,
+        14.11,
+        574509056,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        27379,
+        0.0,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        27601,
+        0.0,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        27833,
+        0.0,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        28055,
+        0.0,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        28282,
+        0.0,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        28506,
+        0.0,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        28728,
+        7.03,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        28950,
+        0.0,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        29173,
+        13.99,
+        574529536,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        29395,
+        0.0,
+        574533632,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        29617,
+        7.02,
+        574550016,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        29838,
+        0.0,
+        574550016,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        30060,
+        0.0,
+        574550016,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        30282,
+        0.0,
+        574550016,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        30504,
+        0.0,
+        574550016,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        30725,
+        14.1,
+        574533632,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        30947,
+        0.0,
+        574484480,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        31169,
+        7.03,
+        574484480,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        31391,
+        0.0,
+        574951424,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        31612,
+        14.13,
+        583114752,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        31833,
+        0.0,
+        583114752,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        32055,
+        0.0,
+        583114752,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        32279,
+        6.98,
+        583118848,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        32500,
+        0.0,
+        582766592,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        32721,
+        14.13,
+        583139328,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        32943,
+        0.0,
+        584613888,
+        8,
+        0.0,
+        17
+      ],
+      [
+        "steady",
+        33171,
+        0.0,
+        585187328,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        33397,
+        0.0,
+        585211904,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        33622,
+        6.95,
+        585302016,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        33847,
+        0.0,
+        585125888,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        34070,
+        7.01,
+        584835072,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        34292,
+        0.0,
+        584609792,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        34514,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        34736,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        34962,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        35184,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        35405,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        35626,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        35846,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        36069,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        36294,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        36516,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        36738,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        36963,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        37185,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        37407,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        37628,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        37856,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        38080,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        38302,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        38532,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        38754,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        38978,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        39202,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        39424,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        39643,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        39867,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        40090,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        40311,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        40534,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        40756,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        40978,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        41200,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        41423,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        41650,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        41873,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        42094,
+        0.0,
+        584740864,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        42317,
+        0.0,
+        584814592,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        42539,
+        0.0,
+        584814592,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        42764,
+        0.0,
+        584835072,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        42984,
+        0.0,
+        584847360,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        43205,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        43429,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        43651,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        43872,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        44094,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        44316,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        44540,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        44761,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        44981,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        45202,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ],
+      [
+        "steady",
+        45424,
+        0.0,
+        584851456,
+        8,
+        0.0,
+        16
+      ]
+    ],
+    "steadyCpuPctOneCore": {
+      "main": 0.0,
+      "tree": 0.876,
+      "elapsedSeconds": 30.323
+    },
+    "summary": {
+      "measured": {
+        "readyMs": {
+          "median": 69.1,
+          "p95": 82.5
+        },
+        "startMs": {
+          "median": 69.4,
+          "p95": 82.7
+        },
+        "handoffMs": {
+          "median": 0.2,
+          "p95": 0.4
+        },
+        "intentMs": {
+          "median": 69.4,
+          "p95": 82.7
+        },
+        "clockMs": {
+          "median": 125.55,
+          "p95": 143
+        },
+        "firstPositionMs": {
+          "median": 2.543,
+          "p95": 6.165
+        },
+        "seekMs": {
+          "median": 0.7,
+          "p95": 0.9
+        },
+        "seekErrorMs": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "switch": {
+        "readyMs": {
+          "median": 30.45,
+          "p95": 39.3
+        },
+        "startMs": {
+          "median": 30.6,
+          "p95": 39.5
+        },
+        "handoffMs": {
+          "median": 0.2,
+          "p95": 0.2
+        },
+        "intentMs": {
+          "median": 30.6,
+          "p95": 39.5
+        },
+        "clockMs": {
+          "median": 41.05,
+          "p95": 60.8
+        },
+        "firstPositionMs": {
+          "median": 2.973,
+          "p95": 5.701
+        }
+      }
+    },
+    "cpuMsPerOperation": {
+      "measured": {
+        "main": 0.0,
+        "tree": 51.042
+      },
+      "switch": {
+        "main": 0.156,
+        "tree": 10.625
+      }
+    }
+  },
+  "native": {
+    "phases": {
+      "first": [
+        {
+          "readyMs": 154.69999999925494,
+          "startMs": 160.10000000149012,
+          "handoffMs": 5.400000002235174,
+          "intentMs": 160.10000000149012,
+          "clockMs": 170.39999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 4.200000002980232,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 72,
+          "probeUs": 734,
+          "outputWaitUs": 148462,
+          "prefillUs": 184,
+          "workerUs": 30,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 425,
+          "seekResetUs": 18,
+          "seekFillUs": 63
+        }
+      ],
+      "warmup": [
+        {
+          "readyMs": 14.5,
+          "startMs": 16.400000002235174,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 16.400000002235174,
+          "clockMs": 17.600000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 280,
+          "probeUs": 338,
+          "outputWaitUs": 8877,
+          "prefillUs": 82,
+          "workerUs": 42,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 291,
+          "seekResetUs": 3,
+          "seekFillUs": 34
+        },
+        {
+          "readyMs": 13.599999997764826,
+          "startMs": 15.199999999254942,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 15.199999999254942,
+          "clockMs": 16.399999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 150,
+          "probeUs": 302,
+          "outputWaitUs": 10339,
+          "prefillUs": 60,
+          "workerUs": 44,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 399,
+          "seekResetUs": 5,
+          "seekFillUs": 47
+        },
+        {
+          "readyMs": 15,
+          "startMs": 17.199999999254942,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 17.199999999254942,
+          "clockMs": 18.400000002235174,
+          "firstPositionMs": 25,
+          "seekMs": 2.099999997764826,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 132,
+          "probeUs": 214,
+          "outputWaitUs": 12235,
+          "prefillUs": 61,
+          "workerUs": 46,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 376,
+          "seekResetUs": 7,
+          "seekFillUs": 43
+        }
+      ],
+      "reopen": [
+        {
+          "readyMs": 265.80000000074506,
+          "startMs": 267.5999999977648,
+          "handoffMs": 1.7999999970197678,
+          "intentMs": 267.5999999977648,
+          "clockMs": 276.19999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 119,
+          "probeUs": 206,
+          "outputWaitUs": 262609,
+          "prefillUs": 78,
+          "workerUs": 16,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 366,
+          "seekResetUs": 5,
+          "seekFillUs": 63
+        },
+        {
+          "readyMs": 155.5,
+          "startMs": 156.60000000149012,
+          "handoffMs": 1.1000000014901161,
+          "intentMs": 156.60000000149012,
+          "clockMs": 164.80000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.399999998509884,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 87,
+          "probeUs": 284,
+          "outputWaitUs": 152428,
+          "prefillUs": 73,
+          "workerUs": 17,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 388,
+          "seekResetUs": 8,
+          "seekFillUs": 75
+        },
+        {
+          "readyMs": 164.70000000298023,
+          "startMs": 166,
+          "handoffMs": 1.2999999970197678,
+          "intentMs": 166,
+          "clockMs": 174.70000000298023,
+          "firstPositionMs": 25,
+          "seekMs": 2.2999999970197678,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 194,
+          "probeUs": 303,
+          "outputWaitUs": 161185,
+          "prefillUs": 98,
+          "workerUs": 19,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 420,
+          "seekResetUs": 7,
+          "seekFillUs": 69
+        },
+        {
+          "readyMs": 157.69999999925494,
+          "startMs": 159.10000000149012,
+          "handoffMs": 1.4000000022351742,
+          "intentMs": 159.10000000149012,
+          "clockMs": 167.19999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2.199999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 144,
+          "probeUs": 239,
+          "outputWaitUs": 154784,
+          "prefillUs": 78,
+          "workerUs": 17,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 327,
+          "seekResetUs": 5,
+          "seekFillUs": 47
+        },
+        {
+          "readyMs": 155.20000000298023,
+          "startMs": 156.5,
+          "handoffMs": 1.2999999970197678,
+          "intentMs": 156.5,
+          "clockMs": 165,
+          "firstPositionMs": 25,
+          "seekMs": 2.2000000029802322,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 122,
+          "probeUs": 339,
+          "outputWaitUs": 151817,
+          "prefillUs": 76,
+          "workerUs": 20,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 393,
+          "seekResetUs": 5,
+          "seekFillUs": 47
+        },
+        {
+          "readyMs": 160.89999999850988,
+          "startMs": 162.5,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 162.5,
+          "clockMs": 171.80000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.399999998509884,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 150,
+          "probeUs": 232,
+          "outputWaitUs": 158016,
+          "prefillUs": 75,
+          "workerUs": 19,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 435,
+          "seekResetUs": 5,
+          "seekFillUs": 58
+        },
+        {
+          "readyMs": 157.09999999776483,
+          "startMs": 158.59999999776483,
+          "handoffMs": 1.5,
+          "intentMs": 158.59999999776483,
+          "clockMs": 167.5,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 107,
+          "probeUs": 204,
+          "outputWaitUs": 154224,
+          "prefillUs": 77,
+          "workerUs": 18,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 398,
+          "seekResetUs": 5,
+          "seekFillUs": 49
+        },
+        {
+          "readyMs": 162.60000000149012,
+          "startMs": 163.80000000074506,
+          "handoffMs": 1.199999999254942,
+          "intentMs": 163.80000000074506,
+          "clockMs": 172.5,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 133,
+          "probeUs": 241,
+          "outputWaitUs": 159438,
+          "prefillUs": 84,
+          "workerUs": 25,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 374,
+          "seekResetUs": 5,
+          "seekFillUs": 56
+        },
+        {
+          "readyMs": 163.5,
+          "startMs": 165.40000000223517,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 165.40000000223517,
+          "clockMs": 174.5,
+          "firstPositionMs": 25,
+          "seekMs": 2.400000002235174,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 162,
+          "probeUs": 255,
+          "outputWaitUs": 160253,
+          "prefillUs": 72,
+          "workerUs": 17,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 404,
+          "seekResetUs": 6,
+          "seekFillUs": 48
+        },
+        {
+          "readyMs": 152.69999999925494,
+          "startMs": 154.30000000074506,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 154.30000000074506,
+          "clockMs": 163.80000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 94,
+          "probeUs": 215,
+          "outputWaitUs": 149689,
+          "prefillUs": 71,
+          "workerUs": 16,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 375,
+          "seekResetUs": 5,
+          "seekFillUs": 44
+        },
+        {
+          "readyMs": 158.5,
+          "startMs": 160.09999999776483,
+          "handoffMs": 1.5999999977648258,
+          "intentMs": 160.09999999776483,
+          "clockMs": 168.39999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 211,
+          "probeUs": 262,
+          "outputWaitUs": 154619,
+          "prefillUs": 91,
+          "workerUs": 22,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 358,
+          "seekResetUs": 5,
+          "seekFillUs": 47
+        },
+        {
+          "readyMs": 159,
+          "startMs": 160.79999999701977,
+          "handoffMs": 1.7999999970197678,
+          "intentMs": 160.79999999701977,
+          "clockMs": 170.09999999776483,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 213,
+          "outputWaitUs": 156227,
+          "prefillUs": 71,
+          "workerUs": 16,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 367,
+          "seekResetUs": 5,
+          "seekFillUs": 45
+        },
+        {
+          "readyMs": 164.5,
+          "startMs": 166.20000000298023,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 166.20000000298023,
+          "clockMs": 174.80000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 139,
+          "probeUs": 239,
+          "outputWaitUs": 161392,
+          "prefillUs": 74,
+          "workerUs": 17,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 355,
+          "seekResetUs": 6,
+          "seekFillUs": 37
+        },
+        {
+          "readyMs": 160.5,
+          "startMs": 161.80000000074506,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 161.80000000074506,
+          "clockMs": 169.89999999850988,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 123,
+          "probeUs": 223,
+          "outputWaitUs": 157368,
+          "prefillUs": 71,
+          "workerUs": 18,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 357,
+          "seekResetUs": 8,
+          "seekFillUs": 51
+        },
+        {
+          "readyMs": 160.60000000149012,
+          "startMs": 161.90000000223517,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 161.90000000223517,
+          "clockMs": 170.80000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 138,
+          "probeUs": 218,
+          "outputWaitUs": 157350,
+          "prefillUs": 73,
+          "workerUs": 17,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 352,
+          "seekResetUs": 5,
+          "seekFillUs": 51
+        },
+        {
+          "readyMs": 158.20000000298023,
+          "startMs": 159.5,
+          "handoffMs": 1.2999999970197678,
+          "intentMs": 159.5,
+          "clockMs": 168.20000000298023,
+          "firstPositionMs": 25,
+          "seekMs": 2.099999997764826,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 139,
+          "probeUs": 257,
+          "outputWaitUs": 155049,
+          "prefillUs": 85,
+          "workerUs": 19,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 405,
+          "seekResetUs": 6,
+          "seekFillUs": 53
+        },
+        {
+          "readyMs": 155.5,
+          "startMs": 157,
+          "handoffMs": 1.5,
+          "intentMs": 157,
+          "clockMs": 166.5,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 163,
+          "probeUs": 277,
+          "outputWaitUs": 151639,
+          "prefillUs": 77,
+          "workerUs": 16,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 375,
+          "seekResetUs": 6,
+          "seekFillUs": 52
+        },
+        {
+          "readyMs": 157.40000000223517,
+          "startMs": 158.80000000074506,
+          "handoffMs": 1.3999999985098839,
+          "intentMs": 158.80000000074506,
+          "clockMs": 167.60000000149012,
+          "firstPositionMs": 25,
+          "seekMs": 2.5,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 149,
+          "probeUs": 248,
+          "outputWaitUs": 154161,
+          "prefillUs": 72,
+          "workerUs": 19,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 406,
+          "seekResetUs": 5,
+          "seekFillUs": 51
+        },
+        {
+          "readyMs": 159.80000000074506,
+          "startMs": 160.90000000223517,
+          "handoffMs": 1.1000000014901161,
+          "intentMs": 160.90000000223517,
+          "clockMs": 169.20000000298023,
+          "firstPositionMs": 25,
+          "seekMs": 2.899999998509884,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 147,
+          "probeUs": 238,
+          "outputWaitUs": 156797,
+          "prefillUs": 74,
+          "workerUs": 18,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 460,
+          "seekResetUs": 5,
+          "seekFillUs": 56
+        },
+        {
+          "readyMs": 160.69999999925494,
+          "startMs": 162.19999999925494,
+          "handoffMs": 1.5,
+          "intentMs": 162.19999999925494,
+          "clockMs": 170.80000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.099999997764826,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 134,
+          "probeUs": 238,
+          "outputWaitUs": 157719,
+          "prefillUs": 72,
+          "workerUs": 16,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 375,
+          "seekResetUs": 4,
+          "seekFillUs": 53
+        },
+        {
+          "readyMs": 156.19999999925494,
+          "startMs": 157.5,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 157.5,
+          "clockMs": 166.30000000074506,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 153,
+          "probeUs": 238,
+          "outputWaitUs": 152750,
+          "prefillUs": 92,
+          "workerUs": 24,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 404,
+          "seekResetUs": 5,
+          "seekFillUs": 55
+        },
+        {
+          "readyMs": 149.39999999850988,
+          "startMs": 150.89999999850988,
+          "handoffMs": 1.5,
+          "intentMs": 150.89999999850988,
+          "clockMs": 159.10000000149012,
+          "firstPositionMs": 25,
+          "seekMs": 1.8999999985098839,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 140,
+          "probeUs": 233,
+          "outputWaitUs": 145987,
+          "prefillUs": 70,
+          "workerUs": 19,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 339,
+          "seekResetUs": 5,
+          "seekFillUs": 45
+        },
+        {
+          "readyMs": 164.59999999776483,
+          "startMs": 165.89999999850988,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 165.89999999850988,
+          "clockMs": 174.29999999701977,
+          "firstPositionMs": 25,
+          "seekMs": 1.9000000022351742,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 127,
+          "probeUs": 229,
+          "outputWaitUs": 161536,
+          "prefillUs": 74,
+          "workerUs": 17,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 373,
+          "seekResetUs": 5,
+          "seekFillUs": 43
+        },
+        {
+          "readyMs": 170.5,
+          "startMs": 172,
+          "handoffMs": 1.5,
+          "intentMs": 172,
+          "clockMs": 180.19999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2.699999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 113,
+          "probeUs": 230,
+          "outputWaitUs": 166808,
+          "prefillUs": 77,
+          "workerUs": 18,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 441,
+          "seekResetUs": 5,
+          "seekFillUs": 49
+        },
+        {
+          "readyMs": 161.69999999925494,
+          "startMs": 163,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 163,
+          "clockMs": 172.19999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 152,
+          "probeUs": 252,
+          "outputWaitUs": 158701,
+          "prefillUs": 70,
+          "workerUs": 16,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 422,
+          "seekResetUs": 5,
+          "seekFillUs": 67
+        },
+        {
+          "readyMs": 153.60000000149012,
+          "startMs": 155,
+          "handoffMs": 1.3999999985098839,
+          "intentMs": 155,
+          "clockMs": 163.60000000149012,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 134,
+          "probeUs": 236,
+          "outputWaitUs": 150623,
+          "prefillUs": 72,
+          "workerUs": 16,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 382,
+          "seekResetUs": 5,
+          "seekFillUs": 35
+        },
+        {
+          "readyMs": 159.5,
+          "startMs": 161.10000000149012,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 161.10000000149012,
+          "clockMs": 169,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 286,
+          "outputWaitUs": 156763,
+          "prefillUs": 75,
+          "workerUs": 20,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 315,
+          "seekResetUs": 5,
+          "seekFillUs": 36
+        },
+        {
+          "readyMs": 163.39999999850988,
+          "startMs": 164.80000000074506,
+          "handoffMs": 1.4000000022351742,
+          "intentMs": 164.80000000074506,
+          "clockMs": 173.19999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 127,
+          "probeUs": 228,
+          "outputWaitUs": 160380,
+          "prefillUs": 82,
+          "workerUs": 20,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 407,
+          "seekResetUs": 6,
+          "seekFillUs": 56
+        },
+        {
+          "readyMs": 163.89999999850988,
+          "startMs": 165.29999999701977,
+          "handoffMs": 1.3999999985098839,
+          "intentMs": 165.29999999701977,
+          "clockMs": 174.59999999776483,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 170,
+          "probeUs": 278,
+          "outputWaitUs": 160747,
+          "prefillUs": 72,
+          "workerUs": 22,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 357,
+          "seekResetUs": 5,
+          "seekFillUs": 45
+        },
+        {
+          "readyMs": 159.79999999701977,
+          "startMs": 161.09999999776483,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 161.09999999776483,
+          "clockMs": 170.29999999701977,
+          "firstPositionMs": 25,
+          "seekMs": 2.800000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 179,
+          "probeUs": 286,
+          "outputWaitUs": 156550,
+          "prefillUs": 84,
+          "workerUs": 20,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 416,
+          "seekResetUs": 7,
+          "seekFillUs": 55
+        }
+      ],
+      "measured": [
+        {
+          "readyMs": 20.5,
+          "startMs": 22.199999999254942,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 22.199999999254942,
+          "clockMs": 23.400000002235174,
+          "firstPositionMs": 25,
+          "seekMs": 2.099999997764826,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 169,
+          "probeUs": 234,
+          "outputWaitUs": 17375,
+          "prefillUs": 76,
+          "workerUs": 46,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 412,
+          "seekResetUs": 7,
+          "seekFillUs": 57
+        },
+        {
+          "readyMs": 21.399999998509884,
+          "startMs": 23.199999999254942,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 23.199999999254942,
+          "clockMs": 24.399999998509884,
+          "firstPositionMs": 35,
+          "seekMs": 1.8999999985098839,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 115,
+          "probeUs": 228,
+          "outputWaitUs": 18396,
+          "prefillUs": 66,
+          "workerUs": 52,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 325,
+          "seekResetUs": 6,
+          "seekFillUs": 66
+        },
+        {
+          "readyMs": 15.800000000745058,
+          "startMs": 17.5,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 17.5,
+          "clockMs": 19,
+          "firstPositionMs": 25,
+          "seekMs": 1.7000000029802322,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 134,
+          "probeUs": 244,
+          "outputWaitUs": 13124,
+          "prefillUs": 83,
+          "workerUs": 51,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 277,
+          "seekResetUs": 4,
+          "seekFillUs": 41
+        },
+        {
+          "readyMs": 15.700000002980232,
+          "startMs": 17.400000002235174,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 17.400000002235174,
+          "clockMs": 18.600000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 1.699999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 125,
+          "probeUs": 196,
+          "outputWaitUs": 13193,
+          "prefillUs": 70,
+          "workerUs": 43,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 249,
+          "seekResetUs": 3,
+          "seekFillUs": 43
+        },
+        {
+          "readyMs": 17.100000001490116,
+          "startMs": 18.900000002235174,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 18.900000002235174,
+          "clockMs": 20.100000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 1.8999999985098839,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 142,
+          "probeUs": 237,
+          "outputWaitUs": 14336,
+          "prefillUs": 99,
+          "workerUs": 43,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 359,
+          "seekResetUs": 6,
+          "seekFillUs": 39
+        },
+        {
+          "readyMs": 17.899999998509884,
+          "startMs": 19.5,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 19.5,
+          "clockMs": 20.699999999254942,
+          "firstPositionMs": 25,
+          "seekMs": 1.699999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 149,
+          "probeUs": 240,
+          "outputWaitUs": 15142,
+          "prefillUs": 65,
+          "workerUs": 48,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 248,
+          "seekResetUs": 3,
+          "seekFillUs": 35
+        },
+        {
+          "readyMs": 17.199999999254942,
+          "startMs": 18.900000002235174,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 18.900000002235174,
+          "clockMs": 20.199999999254942,
+          "firstPositionMs": 25,
+          "seekMs": 1.7000000029802322,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 139,
+          "probeUs": 204,
+          "outputWaitUs": 14451,
+          "prefillUs": 65,
+          "workerUs": 45,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 270,
+          "seekResetUs": 4,
+          "seekFillUs": 37
+        },
+        {
+          "readyMs": 17.700000002980232,
+          "startMs": 19.400000002235174,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 19.400000002235174,
+          "clockMs": 20.800000000745058,
+          "firstPositionMs": 25,
+          "seekMs": 1.5,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 174,
+          "probeUs": 228,
+          "outputWaitUs": 14669,
+          "prefillUs": 66,
+          "workerUs": 54,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 262,
+          "seekResetUs": 4,
+          "seekFillUs": 35
+        },
+        {
+          "readyMs": 17.199999999254942,
+          "startMs": 18.800000000745058,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 18.800000000745058,
+          "clockMs": 20,
+          "firstPositionMs": 25,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 140,
+          "probeUs": 229,
+          "outputWaitUs": 14570,
+          "prefillUs": 67,
+          "workerUs": 44,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 359,
+          "seekResetUs": 5,
+          "seekFillUs": 38
+        },
+        {
+          "readyMs": 17,
+          "startMs": 18.800000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 18.800000000745058,
+          "clockMs": 19.899999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 1.9000000022351742,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 217,
+          "outputWaitUs": 14262,
+          "prefillUs": 64,
+          "workerUs": 54,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 296,
+          "seekResetUs": 3,
+          "seekFillUs": 36
+        },
+        {
+          "readyMs": 16.199999999254942,
+          "startMs": 17.899999998509884,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 17.899999998509884,
+          "clockMs": 19.399999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 1.9000000022351742,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 195,
+          "outputWaitUs": 13608,
+          "prefillUs": 65,
+          "workerUs": 45,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 291,
+          "seekResetUs": 4,
+          "seekFillUs": 36
+        },
+        {
+          "readyMs": 16.399999998509884,
+          "startMs": 17.699999999254942,
+          "handoffMs": 1.300000000745058,
+          "intentMs": 17.699999999254942,
+          "clockMs": 19,
+          "firstPositionMs": 25,
+          "seekMs": 1.800000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 138,
+          "probeUs": 201,
+          "outputWaitUs": 13714,
+          "prefillUs": 61,
+          "workerUs": 48,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 260,
+          "seekResetUs": 5,
+          "seekFillUs": 37
+        },
+        {
+          "readyMs": 16.100000001490116,
+          "startMs": 17.900000002235174,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 17.900000002235174,
+          "clockMs": 18.900000002235174,
+          "firstPositionMs": 25,
+          "seekMs": 1.5999999977648258,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 133,
+          "probeUs": 202,
+          "outputWaitUs": 13618,
+          "prefillUs": 90,
+          "workerUs": 50,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 239,
+          "seekResetUs": 3,
+          "seekFillUs": 34
+        },
+        {
+          "readyMs": 18.100000001490116,
+          "startMs": 19.800000000745058,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 19.800000000745058,
+          "clockMs": 21.300000000745058,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 120,
+          "probeUs": 208,
+          "outputWaitUs": 15267,
+          "prefillUs": 60,
+          "workerUs": 43,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 339,
+          "seekResetUs": 6,
+          "seekFillUs": 50
+        },
+        {
+          "readyMs": 15.699999999254942,
+          "startMs": 17.5,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 17.5,
+          "clockMs": 18.899999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 1.6000000014901161,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 130,
+          "probeUs": 204,
+          "outputWaitUs": 13145,
+          "prefillUs": 67,
+          "workerUs": 46,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 261,
+          "seekResetUs": 4,
+          "seekFillUs": 47
+        },
+        {
+          "readyMs": 17.199999999254942,
+          "startMs": 18.699999999254942,
+          "handoffMs": 1.5,
+          "intentMs": 18.699999999254942,
+          "clockMs": 20.100000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 1.8999999985098839,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 124,
+          "probeUs": 330,
+          "outputWaitUs": 14380,
+          "prefillUs": 91,
+          "workerUs": 67,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 234,
+          "seekResetUs": 6,
+          "seekFillUs": 74
+        },
+        {
+          "readyMs": 16.5,
+          "startMs": 18.099999997764826,
+          "handoffMs": 1.5999999977648258,
+          "intentMs": 18.099999997764826,
+          "clockMs": 19.5,
+          "firstPositionMs": 35,
+          "seekMs": 1.699999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 142,
+          "probeUs": 200,
+          "outputWaitUs": 13611,
+          "prefillUs": 69,
+          "workerUs": 45,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 271,
+          "seekResetUs": 3,
+          "seekFillUs": 33
+        },
+        {
+          "readyMs": 18.199999999254942,
+          "startMs": 19.699999999254942,
+          "handoffMs": 1.5,
+          "intentMs": 19.699999999254942,
+          "clockMs": 20.899999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 1.6000000014901161,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 92,
+          "probeUs": 227,
+          "outputWaitUs": 15573,
+          "prefillUs": 59,
+          "workerUs": 45,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 268,
+          "seekResetUs": 5,
+          "seekFillUs": 48
+        },
+        {
+          "readyMs": 17.199999999254942,
+          "startMs": 19.5,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 19.5,
+          "clockMs": 20.899999998509884,
+          "firstPositionMs": 25,
+          "seekMs": 2.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 144,
+          "probeUs": 245,
+          "outputWaitUs": 14459,
+          "prefillUs": 63,
+          "workerUs": 48,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 386,
+          "seekResetUs": 6,
+          "seekFillUs": 57
+        },
+        {
+          "readyMs": 21.5,
+          "startMs": 23.5,
+          "handoffMs": 2,
+          "intentMs": 23.5,
+          "clockMs": 24.900000002235174,
+          "firstPositionMs": 25,
+          "seekMs": 2.099999997764826,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 162,
+          "probeUs": 217,
+          "outputWaitUs": 17459,
+          "prefillUs": 92,
+          "workerUs": 75,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 396,
+          "seekResetUs": 6,
+          "seekFillUs": 51
+        },
+        {
+          "readyMs": 18.600000001490116,
+          "startMs": 20.600000001490116,
+          "handoffMs": 2,
+          "intentMs": 20.600000001490116,
+          "clockMs": 22.5,
+          "firstPositionMs": 25,
+          "seekMs": 1.7000000029802322,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 214,
+          "probeUs": 317,
+          "outputWaitUs": 15514,
+          "prefillUs": 65,
+          "workerUs": 48,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 298,
+          "seekResetUs": 4,
+          "seekFillUs": 38
+        },
+        {
+          "readyMs": 17,
+          "startMs": 18.800000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 18.800000000745058,
+          "clockMs": 20,
+          "firstPositionMs": 25,
+          "seekMs": 1.699999999254942,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 158,
+          "probeUs": 235,
+          "outputWaitUs": 14405,
+          "prefillUs": 62,
+          "workerUs": 76,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 274,
+          "seekResetUs": 6,
+          "seekFillUs": 39
+        },
+        {
+          "readyMs": 18.199999999254942,
+          "startMs": 20.399999998509884,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 20.399999998509884,
+          "clockMs": 21.799999997019768,
+          "firstPositionMs": 25,
+          "seekMs": 2.800000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 136,
+          "probeUs": 232,
+          "outputWaitUs": 15205,
+          "prefillUs": 64,
+          "workerUs": 46,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 369,
+          "seekResetUs": 15,
+          "seekFillUs": 98
+        },
+        {
+          "readyMs": 16.399999998509884,
+          "startMs": 18.399999998509884,
+          "handoffMs": 2,
+          "intentMs": 18.399999998509884,
+          "clockMs": 20.199999999254942,
+          "firstPositionMs": 35,
+          "seekMs": 3.099999997764826,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 165,
+          "probeUs": 251,
+          "outputWaitUs": 12989,
+          "prefillUs": 64,
+          "workerUs": 50,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 464,
+          "seekResetUs": 6,
+          "seekFillUs": 59
+        },
+        {
+          "readyMs": 15.800000000745058,
+          "startMs": 18,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 18,
+          "clockMs": 19.5,
+          "firstPositionMs": 25,
+          "seekMs": 2.199999999254942,
+          "seekErrorMs": 25,
+          "underruns": 0,
+          "resolveUs": 172,
+          "probeUs": 266,
+          "outputWaitUs": 12852,
+          "prefillUs": 61,
+          "workerUs": 46,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 373,
+          "seekResetUs": 6,
+          "seekFillUs": 57
+        },
+        {
+          "readyMs": 21.599999997764826,
+          "startMs": 23.5,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 23.5,
+          "clockMs": 24.899999998509884,
+          "firstPositionMs": 35,
+          "seekMs": 2,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 322,
+          "probeUs": 294,
+          "outputWaitUs": 16979,
+          "prefillUs": 81,
+          "workerUs": 59,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 419,
+          "seekResetUs": 5,
+          "seekFillUs": 48
+        },
+        {
+          "readyMs": 29.5,
+          "startMs": 32.600000001490116,
+          "handoffMs": 3.100000001490116,
+          "intentMs": 32.600000001490116,
+          "clockMs": 34.69999999925494,
+          "firstPositionMs": 25,
+          "seekMs": 3.300000000745058,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 184,
+          "probeUs": 309,
+          "outputWaitUs": 24342,
+          "prefillUs": 191,
+          "workerUs": 101,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 629,
+          "seekResetUs": 18,
+          "seekFillUs": 97
+        },
+        {
+          "readyMs": 23.300000000745058,
+          "startMs": 25.400000002235174,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 25.400000002235174,
+          "clockMs": 26.699999999254942,
+          "firstPositionMs": 25,
+          "seekMs": 2.100000001490116,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 226,
+          "probeUs": 309,
+          "outputWaitUs": 18776,
+          "prefillUs": 104,
+          "workerUs": 91,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 273,
+          "seekResetUs": 3,
+          "seekFillUs": 40
+        },
+        {
+          "readyMs": 19.5,
+          "startMs": 21.599999997764826,
+          "handoffMs": 2.099999997764826,
+          "intentMs": 21.599999997764826,
+          "clockMs": 23.099999997764826,
+          "firstPositionMs": 25,
+          "seekMs": 1.6000000014901161,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 129,
+          "probeUs": 231,
+          "outputWaitUs": 16971,
+          "prefillUs": 67,
+          "workerUs": 54,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 249,
+          "seekResetUs": 3,
+          "seekFillUs": 36
+        },
+        {
+          "readyMs": 22.300000000745058,
+          "startMs": 23.900000002235174,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 23.900000002235174,
+          "clockMs": 25.100000001490116,
+          "firstPositionMs": 25,
+          "seekMs": 1.6000000014901161,
+          "seekErrorMs": 0,
+          "underruns": 0,
+          "resolveUs": 153,
+          "probeUs": 269,
+          "outputWaitUs": 19169,
+          "prefillUs": 59,
+          "workerUs": 46,
+          "stopOutputUs": 0,
+          "joinWorkerUs": 0,
+          "seekFlushUs": 223,
+          "seekResetUs": 5,
+          "seekFillUs": 38
+        }
+      ],
+      "switch": [
+        {
+          "readyMs": 2.800000000745058,
+          "startMs": 4.800000000745058,
+          "handoffMs": 2,
+          "intentMs": 4.800000000745058,
+          "clockMs": 16.400000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 127,
+          "probeUs": 265,
+          "outputWaitUs": 2,
+          "prefillUs": 76,
+          "workerUs": 41,
+          "stopOutputUs": 406,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4,
+          "handoffMs": 2,
+          "intentMs": 4,
+          "clockMs": 6.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 138,
+          "probeUs": 210,
+          "outputWaitUs": 2,
+          "prefillUs": 55,
+          "workerUs": 50,
+          "stopOutputUs": 397,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.7000000029802322,
+          "startMs": 3.300000000745058,
+          "handoffMs": 1.5999999977648258,
+          "intentMs": 3.300000000745058,
+          "clockMs": 12.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 96,
+          "probeUs": 188,
+          "outputWaitUs": 2,
+          "prefillUs": 60,
+          "workerUs": 36,
+          "stopOutputUs": 339,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 3.900000002235174,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.900000002235174,
+          "clockMs": 6.700000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 116,
+          "probeUs": 239,
+          "outputWaitUs": 2,
+          "prefillUs": 57,
+          "workerUs": 46,
+          "stopOutputUs": 311,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.9000000022351742,
+          "startMs": 3.900000002235174,
+          "handoffMs": 2,
+          "intentMs": 3.900000002235174,
+          "clockMs": 15,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 112,
+          "probeUs": 195,
+          "outputWaitUs": 2,
+          "prefillUs": 82,
+          "workerUs": 46,
+          "stopOutputUs": 352,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4,
+          "handoffMs": 2,
+          "intentMs": 4,
+          "clockMs": 6.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 145,
+          "probeUs": 237,
+          "outputWaitUs": 1,
+          "prefillUs": 67,
+          "workerUs": 52,
+          "stopOutputUs": 409,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 3.800000000745058,
+          "clockMs": 13,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 236,
+          "outputWaitUs": 2,
+          "prefillUs": 83,
+          "workerUs": 47,
+          "stopOutputUs": 282,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.2000000029802322,
+          "startMs": 4.100000001490116,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 4.100000001490116,
+          "clockMs": 7.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 145,
+          "probeUs": 209,
+          "outputWaitUs": 3,
+          "prefillUs": 54,
+          "workerUs": 48,
+          "stopOutputUs": 503,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.299999997019768,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 4.299999997019768,
+          "clockMs": 14.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 142,
+          "probeUs": 256,
+          "outputWaitUs": 2,
+          "prefillUs": 88,
+          "workerUs": 49,
+          "stopOutputUs": 389,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4.199999999254942,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.199999999254942,
+          "clockMs": 14.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 136,
+          "probeUs": 203,
+          "outputWaitUs": 2,
+          "prefillUs": 59,
+          "workerUs": 53,
+          "stopOutputUs": 404,
+          "joinWorkerUs": 12,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 3.900000002235174,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.900000002235174,
+          "clockMs": 13.900000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 135,
+          "probeUs": 232,
+          "outputWaitUs": 2,
+          "prefillUs": 73,
+          "workerUs": 75,
+          "stopOutputUs": 350,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 4.5,
+          "handoffMs": 2,
+          "intentMs": 4.5,
+          "clockMs": 15.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 135,
+          "probeUs": 232,
+          "outputWaitUs": 2,
+          "prefillUs": 75,
+          "workerUs": 60,
+          "stopOutputUs": 363,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 4,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4,
+          "clockMs": 13.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 118,
+          "probeUs": 209,
+          "outputWaitUs": 1,
+          "prefillUs": 54,
+          "workerUs": 52,
+          "stopOutputUs": 415,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 4.399999998509884,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 4.399999998509884,
+          "clockMs": 7.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 238,
+          "probeUs": 259,
+          "outputWaitUs": 2,
+          "prefillUs": 73,
+          "workerUs": 54,
+          "stopOutputUs": 385,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4,
+          "handoffMs": 2,
+          "intentMs": 4,
+          "clockMs": 15.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 131,
+          "probeUs": 209,
+          "outputWaitUs": 2,
+          "prefillUs": 57,
+          "workerUs": 53,
+          "stopOutputUs": 388,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.800000000745058,
+          "handoffMs": 2.400000002235174,
+          "intentMs": 4.800000000745058,
+          "clockMs": 15.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 147,
+          "probeUs": 240,
+          "outputWaitUs": 2,
+          "prefillUs": 80,
+          "workerUs": 52,
+          "stopOutputUs": 440,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 3.800000000745058,
+          "clockMs": 6.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 123,
+          "probeUs": 203,
+          "outputWaitUs": 2,
+          "prefillUs": 54,
+          "workerUs": 50,
+          "stopOutputUs": 318,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.600000001490116,
+          "handoffMs": 2.2000000029802322,
+          "intentMs": 4.600000001490116,
+          "clockMs": 14.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 116,
+          "probeUs": 257,
+          "outputWaitUs": 2,
+          "prefillUs": 88,
+          "workerUs": 52,
+          "stopOutputUs": 347,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 4,
+          "clockMs": 6.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 136,
+          "probeUs": 228,
+          "outputWaitUs": 2,
+          "prefillUs": 70,
+          "workerUs": 41,
+          "stopOutputUs": 507,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 3.699999999254942,
+          "handoffMs": 1.5,
+          "intentMs": 3.699999999254942,
+          "clockMs": 13.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 360,
+          "probeUs": 232,
+          "outputWaitUs": 2,
+          "prefillUs": 74,
+          "workerUs": 56,
+          "stopOutputUs": 296,
+          "joinWorkerUs": 3,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4.099999997764826,
+          "handoffMs": 2.099999997764826,
+          "intentMs": 4.099999997764826,
+          "clockMs": 6.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 130,
+          "probeUs": 216,
+          "outputWaitUs": 1,
+          "prefillUs": 60,
+          "workerUs": 44,
+          "stopOutputUs": 329,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.5,
+          "startMs": 3.300000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.300000000745058,
+          "clockMs": 13,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 84,
+          "probeUs": 188,
+          "outputWaitUs": 2,
+          "prefillUs": 49,
+          "workerUs": 40,
+          "stopOutputUs": 381,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 4,
+          "clockMs": 6.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 134,
+          "probeUs": 237,
+          "outputWaitUs": 2,
+          "prefillUs": 85,
+          "workerUs": 49,
+          "stopOutputUs": 383,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.699999999254942,
+          "startMs": 3.899999998509884,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 3.899999998509884,
+          "clockMs": 13.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 139,
+          "probeUs": 226,
+          "outputWaitUs": 2,
+          "prefillUs": 65,
+          "workerUs": 47,
+          "stopOutputUs": 359,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.300000000745058,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 4.300000000745058,
+          "clockMs": 15.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 137,
+          "probeUs": 237,
+          "outputWaitUs": 2,
+          "prefillUs": 89,
+          "workerUs": 48,
+          "stopOutputUs": 372,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.2000000029802322,
+          "startMs": 4.200000002980232,
+          "handoffMs": 2,
+          "intentMs": 4.200000002980232,
+          "clockMs": 13.700000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 143,
+          "probeUs": 234,
+          "outputWaitUs": 1,
+          "prefillUs": 68,
+          "workerUs": 51,
+          "stopOutputUs": 340,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.899999998509884,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 3.899999998509884,
+          "clockMs": 6.299999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 112,
+          "probeUs": 199,
+          "outputWaitUs": 1,
+          "prefillUs": 58,
+          "workerUs": 51,
+          "stopOutputUs": 403,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.7000000029802322,
+          "startMs": 3.100000001490116,
+          "handoffMs": 1.3999999985098839,
+          "intentMs": 3.100000001490116,
+          "clockMs": 13.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 115,
+          "probeUs": 199,
+          "outputWaitUs": 2,
+          "prefillUs": 52,
+          "workerUs": 43,
+          "stopOutputUs": 327,
+          "joinWorkerUs": 3,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4,
+          "handoffMs": 2,
+          "intentMs": 4,
+          "clockMs": 7.400000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 120,
+          "probeUs": 219,
+          "outputWaitUs": 2,
+          "prefillUs": 61,
+          "workerUs": 44,
+          "stopOutputUs": 391,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.599999997764826,
+          "handoffMs": 1.5999999977648258,
+          "intentMs": 3.599999997764826,
+          "clockMs": 14.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 110,
+          "probeUs": 202,
+          "outputWaitUs": 1,
+          "prefillUs": 52,
+          "workerUs": 42,
+          "stopOutputUs": 298,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4.300000000745058,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.300000000745058,
+          "clockMs": 7.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 79,
+          "probeUs": 190,
+          "outputWaitUs": 2,
+          "prefillUs": 50,
+          "workerUs": 41,
+          "stopOutputUs": 429,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.200000002980232,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.200000002980232,
+          "clockMs": 15,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 129,
+          "probeUs": 197,
+          "outputWaitUs": 2,
+          "prefillUs": 63,
+          "workerUs": 46,
+          "stopOutputUs": 438,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.300000000745058,
+          "startMs": 4.100000001490116,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 4.100000001490116,
+          "clockMs": 14,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 190,
+          "probeUs": 259,
+          "outputWaitUs": 2,
+          "prefillUs": 58,
+          "workerUs": 68,
+          "stopOutputUs": 359,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.5,
+          "startMs": 4.900000002235174,
+          "handoffMs": 2.400000002235174,
+          "intentMs": 4.900000002235174,
+          "clockMs": 15.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 258,
+          "outputWaitUs": 2,
+          "prefillUs": 70,
+          "workerUs": 57,
+          "stopOutputUs": 523,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.800000000745058,
+          "handoffMs": 2.400000002235174,
+          "intentMs": 4.800000000745058,
+          "clockMs": 7.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 150,
+          "probeUs": 219,
+          "outputWaitUs": 2,
+          "prefillUs": 54,
+          "workerUs": 56,
+          "stopOutputUs": 407,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 4,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4,
+          "clockMs": 6.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 126,
+          "probeUs": 200,
+          "outputWaitUs": 2,
+          "prefillUs": 54,
+          "workerUs": 46,
+          "stopOutputUs": 355,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.7000000029802322,
+          "startMs": 3.600000001490116,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 3.600000001490116,
+          "clockMs": 13.200000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 124,
+          "probeUs": 209,
+          "outputWaitUs": 1,
+          "prefillUs": 50,
+          "workerUs": 41,
+          "stopOutputUs": 369,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4.199999999254942,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.199999999254942,
+          "clockMs": 6.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 137,
+          "probeUs": 232,
+          "outputWaitUs": 2,
+          "prefillUs": 70,
+          "workerUs": 51,
+          "stopOutputUs": 454,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.300000000745058,
+          "startMs": 4,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 4,
+          "clockMs": 13.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 178,
+          "probeUs": 227,
+          "outputWaitUs": 2,
+          "prefillUs": 52,
+          "workerUs": 49,
+          "stopOutputUs": 363,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.599999997764826,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.699999999254942,
+          "clockMs": 7.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 354,
+          "probeUs": 353,
+          "outputWaitUs": 5,
+          "prefillUs": 100,
+          "workerUs": 112,
+          "stopOutputUs": 495,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.5,
+          "intentMs": 4.699999999254942,
+          "clockMs": 15.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 175,
+          "probeUs": 255,
+          "outputWaitUs": 2,
+          "prefillUs": 71,
+          "workerUs": 51,
+          "stopOutputUs": 261,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4.400000002235174,
+          "handoffMs": 2.400000002235174,
+          "intentMs": 4.400000002235174,
+          "clockMs": 7.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 122,
+          "probeUs": 202,
+          "outputWaitUs": 2,
+          "prefillUs": 53,
+          "workerUs": 47,
+          "stopOutputUs": 397,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.699999999254942,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 3.699999999254942,
+          "clockMs": 13.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 137,
+          "probeUs": 232,
+          "outputWaitUs": 2,
+          "prefillUs": 77,
+          "workerUs": 44,
+          "stopOutputUs": 381,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 4.100000001490116,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.100000001490116,
+          "clockMs": 15.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 97,
+          "probeUs": 234,
+          "outputWaitUs": 3,
+          "prefillUs": 75,
+          "workerUs": 53,
+          "stopOutputUs": 464,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.199999999254942,
+          "handoffMs": 2.099999997764826,
+          "intentMs": 4.199999999254942,
+          "clockMs": 13.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 131,
+          "probeUs": 231,
+          "outputWaitUs": 2,
+          "prefillUs": 66,
+          "workerUs": 49,
+          "stopOutputUs": 381,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.200000002980232,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.200000002980232,
+          "clockMs": 7,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 118,
+          "probeUs": 209,
+          "outputWaitUs": 2,
+          "prefillUs": 52,
+          "workerUs": 46,
+          "stopOutputUs": 388,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.5,
+          "handoffMs": 1.699999999254942,
+          "intentMs": 3.5,
+          "clockMs": 13.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 137,
+          "probeUs": 223,
+          "outputWaitUs": 2,
+          "prefillUs": 67,
+          "workerUs": 52,
+          "stopOutputUs": 339,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.899999998509884,
+          "handoffMs": 2,
+          "intentMs": 3.899999998509884,
+          "clockMs": 13.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 119,
+          "probeUs": 200,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 41,
+          "stopOutputUs": 380,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.2999999970197678,
+          "startMs": 4,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 4,
+          "clockMs": 13.299999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 104,
+          "probeUs": 198,
+          "outputWaitUs": 2,
+          "prefillUs": 66,
+          "workerUs": 72,
+          "stopOutputUs": 364,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.2000000029802322,
+          "startMs": 4.200000002980232,
+          "handoffMs": 2,
+          "intentMs": 4.200000002980232,
+          "clockMs": 7.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 238,
+          "outputWaitUs": 2,
+          "prefillUs": 70,
+          "workerUs": 56,
+          "stopOutputUs": 422,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.600000001490116,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 3.600000001490116,
+          "clockMs": 15.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 111,
+          "probeUs": 206,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 47,
+          "stopOutputUs": 312,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.399999998509884,
+          "clockMs": 15.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 121,
+          "probeUs": 221,
+          "outputWaitUs": 3,
+          "prefillUs": 72,
+          "workerUs": 52,
+          "stopOutputUs": 482,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2,
+          "intentMs": 4.399999998509884,
+          "clockMs": 15.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 184,
+          "probeUs": 246,
+          "outputWaitUs": 2,
+          "prefillUs": 53,
+          "workerUs": 49,
+          "stopOutputUs": 403,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 3.900000002235174,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 3.900000002235174,
+          "clockMs": 14.400000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 183,
+          "probeUs": 263,
+          "outputWaitUs": 3,
+          "prefillUs": 79,
+          "workerUs": 58,
+          "stopOutputUs": 375,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.699999999254942,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.699999999254942,
+          "clockMs": 14.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 105,
+          "probeUs": 222,
+          "outputWaitUs": 2,
+          "prefillUs": 58,
+          "workerUs": 47,
+          "stopOutputUs": 438,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.100000001490116,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 4.100000001490116,
+          "clockMs": 25.100000001490116,
+          "firstPositionMs": 35,
+          "underruns": 0,
+          "resolveUs": 144,
+          "probeUs": 229,
+          "outputWaitUs": 2,
+          "prefillUs": 54,
+          "workerUs": 59,
+          "stopOutputUs": 330,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.699999999254942,
+          "startMs": 4.899999998509884,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.899999998509884,
+          "clockMs": 15.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 174,
+          "probeUs": 255,
+          "outputWaitUs": 10,
+          "prefillUs": 57,
+          "workerUs": 54,
+          "stopOutputUs": 406,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.400000002235174,
+          "startMs": 4.600000001490116,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.600000001490116,
+          "clockMs": 15.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 115,
+          "probeUs": 212,
+          "outputWaitUs": 2,
+          "prefillUs": 55,
+          "workerUs": 47,
+          "stopOutputUs": 381,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.9000000022351742,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 3.800000000745058,
+          "clockMs": 14.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 164,
+          "probeUs": 240,
+          "outputWaitUs": 2,
+          "prefillUs": 66,
+          "workerUs": 51,
+          "stopOutputUs": 439,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.699999999254942,
+          "handoffMs": 2.300000000745058,
+          "intentMs": 4.699999999254942,
+          "clockMs": 16.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 183,
+          "probeUs": 238,
+          "outputWaitUs": 3,
+          "prefillUs": 75,
+          "workerUs": 62,
+          "stopOutputUs": 382,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.800000000745058,
+          "clockMs": 6.5,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 104,
+          "probeUs": 207,
+          "outputWaitUs": 2,
+          "prefillUs": 54,
+          "workerUs": 60,
+          "stopOutputUs": 357,
+          "joinWorkerUs": 3,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 3.900000002235174,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.900000002235174,
+          "clockMs": 12.700000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 114,
+          "probeUs": 203,
+          "outputWaitUs": 2,
+          "prefillUs": 66,
+          "workerUs": 44,
+          "stopOutputUs": 299,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.9000000022351742,
+          "startMs": 3.5,
+          "handoffMs": 1.5999999977648258,
+          "intentMs": 3.5,
+          "clockMs": 13.900000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 214,
+          "outputWaitUs": 1,
+          "prefillUs": 50,
+          "workerUs": 44,
+          "stopOutputUs": 328,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.800000000745058,
+          "clockMs": 12.900000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 135,
+          "probeUs": 221,
+          "outputWaitUs": 2,
+          "prefillUs": 54,
+          "workerUs": 50,
+          "stopOutputUs": 325,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.899999998509884,
+          "handoffMs": 2,
+          "intentMs": 3.899999998509884,
+          "clockMs": 14.799999997019768,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 106,
+          "probeUs": 203,
+          "outputWaitUs": 1,
+          "prefillUs": 53,
+          "workerUs": 46,
+          "stopOutputUs": 385,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.100000001490116,
+          "handoffMs": 2,
+          "intentMs": 4.100000001490116,
+          "clockMs": 6.900000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 234,
+          "probeUs": 293,
+          "outputWaitUs": 2,
+          "prefillUs": 68,
+          "workerUs": 58,
+          "stopOutputUs": 432,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 4.099999997764826,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.099999997764826,
+          "clockMs": 14,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 117,
+          "probeUs": 194,
+          "outputWaitUs": 1,
+          "prefillUs": 49,
+          "workerUs": 44,
+          "stopOutputUs": 428,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 4.199999999254942,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.199999999254942,
+          "clockMs": 14.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 144,
+          "probeUs": 233,
+          "outputWaitUs": 2,
+          "prefillUs": 70,
+          "workerUs": 54,
+          "stopOutputUs": 396,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.7000000029802322,
+          "startMs": 3.5,
+          "handoffMs": 1.7999999970197678,
+          "intentMs": 3.5,
+          "clockMs": 13.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 89,
+          "probeUs": 208,
+          "outputWaitUs": 2,
+          "prefillUs": 56,
+          "workerUs": 59,
+          "stopOutputUs": 400,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.800000000745058,
+          "clockMs": 6.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 142,
+          "probeUs": 216,
+          "outputWaitUs": 2,
+          "prefillUs": 64,
+          "workerUs": 53,
+          "stopOutputUs": 361,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.9000000022351742,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 3.800000000745058,
+          "clockMs": 14.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 142,
+          "probeUs": 227,
+          "outputWaitUs": 2,
+          "prefillUs": 77,
+          "workerUs": 46,
+          "stopOutputUs": 345,
+          "joinWorkerUs": 3,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.600000001490116,
+          "startMs": 4.600000001490116,
+          "handoffMs": 2,
+          "intentMs": 4.600000001490116,
+          "clockMs": 8.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 174,
+          "probeUs": 257,
+          "outputWaitUs": 2,
+          "prefillUs": 75,
+          "workerUs": 64,
+          "stopOutputUs": 358,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.099999997764826,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 4.099999997764826,
+          "clockMs": 14.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 135,
+          "probeUs": 222,
+          "outputWaitUs": 2,
+          "prefillUs": 69,
+          "workerUs": 53,
+          "stopOutputUs": 441,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 3.5,
+          "startMs": 6.5,
+          "handoffMs": 3,
+          "intentMs": 6.5,
+          "clockMs": 18.200000002980232,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 321,
+          "probeUs": 334,
+          "outputWaitUs": 3,
+          "prefillUs": 63,
+          "workerUs": 70,
+          "stopOutputUs": 604,
+          "joinWorkerUs": 6,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.7999999970197678,
+          "startMs": 3.5,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 3.5,
+          "clockMs": 6.199999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 129,
+          "probeUs": 216,
+          "outputWaitUs": 3,
+          "prefillUs": 53,
+          "workerUs": 47,
+          "stopOutputUs": 361,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.699999999254942,
+          "startMs": 3.300000000745058,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 3.300000000745058,
+          "clockMs": 12.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 116,
+          "probeUs": 196,
+          "outputWaitUs": 2,
+          "prefillUs": 53,
+          "workerUs": 44,
+          "stopOutputUs": 371,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.2999999970197678,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 4.399999998509884,
+          "clockMs": 7.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 188,
+          "probeUs": 270,
+          "outputWaitUs": 3,
+          "prefillUs": 75,
+          "workerUs": 62,
+          "stopOutputUs": 337,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.5,
+          "startMs": 3.600000001490116,
+          "handoffMs": 2.100000001490116,
+          "intentMs": 3.600000001490116,
+          "clockMs": 14.400000002235174,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 95,
+          "probeUs": 199,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 42,
+          "stopOutputUs": 314,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.7999999970197678,
+          "startMs": 3.7999999970197678,
+          "handoffMs": 2,
+          "intentMs": 3.7999999970197678,
+          "clockMs": 7,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 133,
+          "probeUs": 206,
+          "outputWaitUs": 2,
+          "prefillUs": 55,
+          "workerUs": 58,
+          "stopOutputUs": 456,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 4,
+          "clockMs": 6.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 129,
+          "probeUs": 204,
+          "outputWaitUs": 1,
+          "prefillUs": 54,
+          "workerUs": 46,
+          "stopOutputUs": 359,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.7999999970197678,
+          "startMs": 3.2999999970197678,
+          "handoffMs": 1.5,
+          "intentMs": 3.2999999970197678,
+          "clockMs": 12.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 113,
+          "probeUs": 195,
+          "outputWaitUs": 1,
+          "prefillUs": 52,
+          "workerUs": 43,
+          "stopOutputUs": 306,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.899999998509884,
+          "handoffMs": 2,
+          "intentMs": 3.899999998509884,
+          "clockMs": 15.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 131,
+          "probeUs": 193,
+          "outputWaitUs": 2,
+          "prefillUs": 53,
+          "workerUs": 44,
+          "stopOutputUs": 359,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 3.099999997764826,
+          "startMs": 5.099999997764826,
+          "handoffMs": 2,
+          "intentMs": 5.099999997764826,
+          "clockMs": 14.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 211,
+          "probeUs": 301,
+          "outputWaitUs": 3,
+          "prefillUs": 74,
+          "workerUs": 56,
+          "stopOutputUs": 370,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.699999999254942,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 3.699999999254942,
+          "clockMs": 13.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 137,
+          "probeUs": 205,
+          "outputWaitUs": 1,
+          "prefillUs": 52,
+          "workerUs": 45,
+          "stopOutputUs": 327,
+          "joinWorkerUs": 9,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4.100000001490116,
+          "handoffMs": 2,
+          "intentMs": 4.100000001490116,
+          "clockMs": 6.600000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 128,
+          "probeUs": 207,
+          "outputWaitUs": 2,
+          "prefillUs": 67,
+          "workerUs": 46,
+          "stopOutputUs": 387,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.699999999254942,
+          "startMs": 3.5,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.5,
+          "clockMs": 13.399999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 143,
+          "probeUs": 203,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 44,
+          "stopOutputUs": 305,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.300000000745058,
+          "startMs": 4.700000002980232,
+          "handoffMs": 2.400000002235174,
+          "intentMs": 4.700000002980232,
+          "clockMs": 15.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 122,
+          "probeUs": 217,
+          "outputWaitUs": 2,
+          "prefillUs": 53,
+          "workerUs": 48,
+          "stopOutputUs": 413,
+          "joinWorkerUs": 7,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 3.800000000745058,
+          "handoffMs": 1.6000000014901161,
+          "intentMs": 3.800000000745058,
+          "clockMs": 14.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 105,
+          "probeUs": 242,
+          "outputWaitUs": 2,
+          "prefillUs": 73,
+          "workerUs": 53,
+          "stopOutputUs": 341,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.199999999254942,
+          "handoffMs": 2,
+          "intentMs": 4.199999999254942,
+          "clockMs": 7.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 135,
+          "probeUs": 201,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 44,
+          "stopOutputUs": 369,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4.300000000745058,
+          "handoffMs": 2.2000000029802322,
+          "intentMs": 4.300000000745058,
+          "clockMs": 6.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 118,
+          "probeUs": 208,
+          "outputWaitUs": 2,
+          "prefillUs": 74,
+          "workerUs": 46,
+          "stopOutputUs": 329,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.699999999254942,
+          "startMs": 3.5,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.5,
+          "clockMs": 13.599999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 90,
+          "probeUs": 202,
+          "outputWaitUs": 1,
+          "prefillUs": 50,
+          "workerUs": 49,
+          "stopOutputUs": 313,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 4,
+          "handoffMs": 1.8999999985098839,
+          "intentMs": 4,
+          "clockMs": 6.800000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 135,
+          "probeUs": 225,
+          "outputWaitUs": 3,
+          "prefillUs": 72,
+          "workerUs": 51,
+          "stopOutputUs": 382,
+          "joinWorkerUs": 8,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.100000001490116,
+          "startMs": 3.899999998509884,
+          "handoffMs": 1.7999999970197678,
+          "intentMs": 3.899999998509884,
+          "clockMs": 15,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 134,
+          "probeUs": 232,
+          "outputWaitUs": 2,
+          "prefillUs": 57,
+          "workerUs": 43,
+          "stopOutputUs": 362,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.8999999985098839,
+          "startMs": 3.600000001490116,
+          "handoffMs": 1.7000000029802322,
+          "intentMs": 3.600000001490116,
+          "clockMs": 6.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 118,
+          "probeUs": 202,
+          "outputWaitUs": 2,
+          "prefillUs": 61,
+          "workerUs": 55,
+          "stopOutputUs": 356,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 4,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 4,
+          "clockMs": 14.899999998509884,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 123,
+          "probeUs": 193,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 41,
+          "stopOutputUs": 360,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.399999998509884,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2,
+          "intentMs": 4.399999998509884,
+          "clockMs": 14.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 130,
+          "probeUs": 221,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 48,
+          "stopOutputUs": 335,
+          "joinWorkerUs": 5,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.099999997764826,
+          "startMs": 3.899999998509884,
+          "handoffMs": 1.800000000745058,
+          "intentMs": 3.899999998509884,
+          "clockMs": 14.099999997764826,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 156,
+          "probeUs": 210,
+          "outputWaitUs": 3,
+          "prefillUs": 59,
+          "workerUs": 48,
+          "stopOutputUs": 325,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2,
+          "startMs": 3.900000002235174,
+          "handoffMs": 1.9000000022351742,
+          "intentMs": 3.900000002235174,
+          "clockMs": 6.699999999254942,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 133,
+          "probeUs": 250,
+          "outputWaitUs": 2,
+          "prefillUs": 71,
+          "workerUs": 53,
+          "stopOutputUs": 351,
+          "joinWorkerUs": 4,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 1.800000000745058,
+          "startMs": 3.2000000029802322,
+          "handoffMs": 1.4000000022351742,
+          "intentMs": 3.2000000029802322,
+          "clockMs": 14.100000001490116,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 109,
+          "probeUs": 209,
+          "outputWaitUs": 2,
+          "prefillUs": 53,
+          "workerUs": 44,
+          "stopOutputUs": 292,
+          "joinWorkerUs": 3,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        },
+        {
+          "readyMs": 2.199999999254942,
+          "startMs": 4.399999998509884,
+          "handoffMs": 2.199999999254942,
+          "intentMs": 4.399999998509884,
+          "clockMs": 7.300000000745058,
+          "firstPositionMs": 25,
+          "underruns": 0,
+          "resolveUs": 146,
+          "probeUs": 223,
+          "outputWaitUs": 1,
+          "prefillUs": 51,
+          "workerUs": 46,
+          "stopOutputUs": 393,
+          "joinWorkerUs": 10,
+          "seekFlushUs": 0,
+          "seekResetUs": 0,
+          "seekFillUs": 0
+        }
+      ]
+    },
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36 Edg/160.0.0.0",
+    "source": {
+      "input": {
+        "sourceKind": "local",
+        "container": "M4A",
+        "codec": "AAC",
+        "quality": null
+      },
+      "decode": {
+        "sampleRateHz": 44100,
+        "bitDepth": null,
+        "channels": 2,
+        "trimStartFrames": 1024,
+        "trimEndFrames": 752
+      }
+    },
+    "output": {
+      "actualDeviceName": "耳机 (Realtek(R) Audio)",
+      "sampleRateHz": 48000,
+      "bitDepth": 32,
+      "channels": 2,
+      "backend": "wasapi-shared",
+      "mode": "shared"
+    },
+    "steady": [
+      {
+        "elapsedMs": 1012.2999999970198,
+        "positionMs": 4095,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 2025.699999999255,
+        "positionMs": 5115,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 3043.099999997765,
+        "positionMs": 6125,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 4060.199999999255,
+        "positionMs": 7145,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 5076.099999997765,
+        "positionMs": 8165,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 6085.5,
+        "positionMs": 9175,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 7100,
+        "positionMs": 10185,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 8106.5,
+        "positionMs": 11195,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 9118.89999999851,
+        "positionMs": 12205,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 10128.89999999851,
+        "positionMs": 13215,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 11137.199999999255,
+        "positionMs": 14225,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 12146.199999999255,
+        "positionMs": 15235,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 13158,
+        "positionMs": 16245,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 14166.89999999851,
+        "positionMs": 17255,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 15181.199999999255,
+        "positionMs": 18265,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 16198.199999999255,
+        "positionMs": 19285,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 17212,
+        "positionMs": 20295,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 18219.39999999851,
+        "positionMs": 21305,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 19231,
+        "positionMs": 22315,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 20242.29999999702,
+        "positionMs": 23325,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 21250.39999999851,
+        "positionMs": 24335,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 22262.89999999851,
+        "positionMs": 25345,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 23278,
+        "positionMs": 26365,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 24286.39999999851,
+        "positionMs": 27375,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 25301.39999999851,
+        "positionMs": 28385,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 26317.39999999851,
+        "positionMs": 29405,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 27327.699999999255,
+        "positionMs": 30415,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 28332.39999999851,
+        "positionMs": 31415,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 29346,
+        "positionMs": 32435,
+        "underruns": 0
+      },
+      {
+        "elapsedMs": 30365.199999999255,
+        "positionMs": 33455,
+        "underruns": 0
+      }
+    ],
+    "webviewVersion": "160.0.4443.21",
+    "localHttp": {
+      "requests": 0,
+      "bodyBytes": 0
+    },
+    "processSamples": [
+      [
+        "boot",
+        249,
+        96.17,
+        45768704,
+        1,
+        96.17,
+        7
+      ],
+      [
+        "boot",
+        471,
+        98.59,
+        76775424,
+        1,
+        98.59,
+        7
+      ],
+      [
+        "boot",
+        692,
+        98.92,
+        107896832,
+        1,
+        98.92,
+        7
+      ],
+      [
+        "boot",
+        943,
+        118.22,
+        166723584,
+        3,
+        62.22,
+        13
+      ],
+      [
+        "boot",
+        1182,
+        372.69,
+        340557824,
+        7,
+        0.0,
+        13
+      ],
+      [
+        "first",
+        1538,
+        268.33,
+        485003264,
+        7,
+        43.99,
+        21
+      ],
+      [
+        "reopen",
+        1764,
+        27.62,
+        485974016,
+        7,
+        13.81,
+        22
+      ],
+      [
+        "reopen",
+        1992,
+        34.19,
+        485933056,
+        7,
+        20.52,
+        22
+      ],
+      [
+        "reopen",
+        2216,
+        27.9,
+        483454976,
+        7,
+        13.95,
+        22
+      ],
+      [
+        "reopen",
+        2447,
+        47.5,
+        483770368,
+        7,
+        20.36,
+        22
+      ],
+      [
+        "reopen",
+        2671,
+        6.95,
+        484241408,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        2928,
+        0.0,
+        484614144,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        3158,
+        47.53,
+        486592512,
+        7,
+        27.16,
+        23
+      ],
+      [
+        "reopen",
+        3386,
+        61.54,
+        495394816,
+        7,
+        13.68,
+        22
+      ],
+      [
+        "reopen",
+        3613,
+        6.91,
+        495296512,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        3837,
+        20.88,
+        496492544,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        4061,
+        27.88,
+        496787456,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        4288,
+        0.0,
+        496881664,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        4529,
+        0.0,
+        497184768,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        4770,
+        64.66,
+        498466816,
+        7,
+        25.86,
+        23
+      ],
+      [
+        "reopen",
+        4998,
+        0.0,
+        498384896,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        5222,
+        27.79,
+        498720768,
+        7,
+        20.84,
+        22
+      ],
+      [
+        "reopen",
+        5450,
+        6.85,
+        499081216,
+        7,
+        6.85,
+        22
+      ],
+      [
+        "reopen",
+        5770,
+        24.44,
+        499785728,
+        7,
+        0.0,
+        23
+      ],
+      [
+        "reopen",
+        5996,
+        34.61,
+        500379648,
+        7,
+        13.84,
+        22
+      ],
+      [
+        "reopen",
+        6221,
+        0.0,
+        500707328,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        6449,
+        20.55,
+        501002240,
+        7,
+        13.7,
+        22
+      ],
+      [
+        "reopen",
+        6681,
+        0.0,
+        501215232,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        6917,
+        0.0,
+        501448704,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        7159,
+        19.33,
+        501624832,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "reopen",
+        7395,
+        46.36,
+        502345728,
+        7,
+        33.11,
+        23
+      ],
+      [
+        "reopen",
+        7623,
+        20.59,
+        502370304,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "measured",
+        7850,
+        34.33,
+        503533568,
+        7,
+        27.47,
+        23
+      ],
+      [
+        "measured",
+        8077,
+        68.8,
+        507555840,
+        7,
+        34.4,
+        23
+      ],
+      [
+        "measured",
+        8319,
+        97.24,
+        510271488,
+        7,
+        25.93,
+        23
+      ],
+      [
+        "measured",
+        8563,
+        83.25,
+        512327680,
+        7,
+        25.61,
+        23
+      ],
+      [
+        "switch",
+        8789,
+        165.76,
+        515371008,
+        7,
+        48.35,
+        24
+      ],
+      [
+        "switch",
+        9017,
+        95.89,
+        518696960,
+        7,
+        47.95,
+        24
+      ],
+      [
+        "switch",
+        9253,
+        152.03,
+        521625600,
+        7,
+        72.71,
+        24
+      ],
+      [
+        "switch",
+        9481,
+        102.97,
+        523997184,
+        7,
+        13.73,
+        24
+      ],
+      [
+        "switch",
+        9717,
+        132.45,
+        527806464,
+        7,
+        52.98,
+        24
+      ],
+      [
+        "switch",
+        9943,
+        41.36,
+        529190912,
+        7,
+        6.89,
+        24
+      ],
+      [
+        "switch",
+        10169,
+        0.0,
+        529190912,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        10394,
+        0.0,
+        529190912,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        10618,
+        0.0,
+        529190912,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        10845,
+        0.0,
+        529195008,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        11070,
+        6.95,
+        529195008,
+        7,
+        6.95,
+        24
+      ],
+      [
+        "switch",
+        11295,
+        0.0,
+        529412096,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        11521,
+        6.92,
+        529473536,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        11748,
+        0.0,
+        529473536,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        11978,
+        0.0,
+        529473536,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        12205,
+        0.0,
+        529440768,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        12431,
+        0.0,
+        529461248,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        12662,
+        0.0,
+        529465344,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "switch",
+        12889,
+        0.0,
+        529539072,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        13117,
+        0.0,
+        529543168,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        13347,
+        6.81,
+        529559552,
+        7,
+        6.81,
+        24
+      ],
+      [
+        "steady",
+        13577,
+        6.79,
+        529559552,
+        7,
+        6.79,
+        24
+      ],
+      [
+        "steady",
+        13808,
+        0.0,
+        529559552,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        14033,
+        0.0,
+        529580032,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        14258,
+        0.0,
+        529580032,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        14484,
+        0.0,
+        529661952,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        14709,
+        0.0,
+        529666048,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        14936,
+        0.0,
+        529756160,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        15162,
+        6.91,
+        529764352,
+        7,
+        6.91,
+        24
+      ],
+      [
+        "steady",
+        15387,
+        0.0,
+        529768448,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        15613,
+        0.0,
+        529768448,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        15835,
+        0.0,
+        529768448,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        16059,
+        0.0,
+        529858560,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        16283,
+        0.0,
+        529944576,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        16510,
+        6.89,
+        530604032,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        16734,
+        27.85,
+        531079168,
+        7,
+        13.92,
+        24
+      ],
+      [
+        "steady",
+        16962,
+        13.72,
+        531079168,
+        7,
+        13.72,
+        24
+      ],
+      [
+        "steady",
+        17224,
+        0.0,
+        531165184,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        17455,
+        6.76,
+        531312640,
+        7,
+        6.76,
+        24
+      ],
+      [
+        "steady",
+        17675,
+        0.0,
+        531329024,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        17892,
+        0.0,
+        531329024,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        18110,
+        0.0,
+        531783680,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        18330,
+        0.0,
+        531783680,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        18545,
+        0.0,
+        531767296,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        18760,
+        14.54,
+        531767296,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        18975,
+        0.0,
+        531791872,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        19194,
+        7.14,
+        531800064,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        19411,
+        7.2,
+        531800064,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        19635,
+        13.93,
+        531800064,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        19853,
+        7.19,
+        531800064,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        20071,
+        28.62,
+        532025344,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        20321,
+        25.01,
+        532058112,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        20543,
+        140.98,
+        545923072,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        20764,
+        0.0,
+        545992704,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        20985,
+        7.05,
+        546570240,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        21207,
+        0.0,
+        547442688,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        21427,
+        0.0,
+        547516416,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        21652,
+        0.0,
+        547618816,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        21873,
+        0.0,
+        548245504,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        22091,
+        0.0,
+        548249600,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        22318,
+        0.0,
+        547475456,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        22537,
+        7.14,
+        548003840,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        22755,
+        0.0,
+        548003840,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        22974,
+        0.0,
+        548003840,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        23192,
+        21.43,
+        547758080,
+        7,
+        7.14,
+        24
+      ],
+      [
+        "steady",
+        23414,
+        0.0,
+        548126720,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        23633,
+        0.0,
+        548126720,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        23855,
+        0.0,
+        548126720,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        24074,
+        0.0,
+        548126720,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        24292,
+        0.0,
+        548134912,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        24510,
+        0.0,
+        548122624,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        24733,
+        0.0,
+        548122624,
+        7,
+        0.0,
+        24
+      ],
+      [
+        "steady",
+        24957,
+        0.0,
+        547897344,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        25180,
+        20.98,
+        547905536,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        25404,
+        0.0,
+        547905536,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        25627,
+        0.0,
+        547905536,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        25849,
+        0.0,
+        547913728,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        26069,
+        0.0,
+        547983360,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        26291,
+        0.0,
+        547983360,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        26511,
+        0.0,
+        547991552,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        26731,
+        0.0,
+        547991552,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        26952,
+        0.0,
+        547991552,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        27170,
+        0.0,
+        548012032,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        27392,
+        0.0,
+        548016128,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        27608,
+        0.0,
+        548016128,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        27827,
+        0.0,
+        548016128,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        28048,
+        0.0,
+        548024320,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        28265,
+        0.0,
+        548036608,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        28485,
+        0.0,
+        548036608,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        28704,
+        0.0,
+        548061184,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        28926,
+        0.0,
+        548065280,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        29150,
+        0.0,
+        548139008,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        29375,
+        0.0,
+        548143104,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        29594,
+        0.0,
+        548143104,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        29817,
+        0.0,
+        548143104,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        30067,
+        0.0,
+        548143104,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        30289,
+        0.0,
+        548163584,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        30508,
+        7.13,
+        548188160,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        30730,
+        0.0,
+        548192256,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        30959,
+        6.81,
+        548278272,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        31184,
+        6.96,
+        558579712,
+        7,
+        0.0,
+        22
+      ],
+      [
+        "steady",
+        31404,
+        0.0,
+        558178304,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        31626,
+        21.14,
+        543313920,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        31850,
+        0.0,
+        543313920,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        32071,
+        0.0,
+        539799552,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        32290,
+        0.0,
+        539525120,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        32510,
+        0.0,
+        539533312,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        32730,
+        0.0,
+        539533312,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        32954,
+        0.0,
+        539533312,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        33174,
+        0.0,
+        539537408,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        33406,
+        0.0,
+        539537408,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        33626,
+        0.0,
+        539537408,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        33849,
+        0.0,
+        539537408,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        34071,
+        0.0,
+        539545600,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        34291,
+        0.0,
+        539553792,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        34511,
+        0.0,
+        539553792,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        34730,
+        0.0,
+        539553792,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        34949,
+        0.0,
+        539553792,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        35168,
+        0.0,
+        539557888,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        35388,
+        0.0,
+        539574272,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        35627,
+        0.0,
+        539574272,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        35847,
+        0.0,
+        539574272,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        36068,
+        0.0,
+        539574272,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        36287,
+        0.0,
+        539574272,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        36505,
+        0.0,
+        539578368,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        36723,
+        7.18,
+        539578368,
+        7,
+        7.18,
+        21
+      ],
+      [
+        "steady",
+        36944,
+        0.0,
+        539590656,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        37162,
+        14.35,
+        539590656,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        37382,
+        7.1,
+        539594752,
+        7,
+        7.1,
+        21
+      ],
+      [
+        "steady",
+        37603,
+        0.0,
+        539594752,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        37823,
+        0.0,
+        539594752,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        38044,
+        0.0,
+        539594752,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        38285,
+        19.45,
+        539598848,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        38505,
+        0.0,
+        539602944,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        38723,
+        0.0,
+        539602944,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        38942,
+        0.0,
+        539602944,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        39161,
+        0.0,
+        539602944,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        39381,
+        7.11,
+        539607040,
+        7,
+        7.11,
+        21
+      ],
+      [
+        "steady",
+        39600,
+        0.0,
+        539615232,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        39827,
+        0.0,
+        539615232,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        40049,
+        0.0,
+        539619328,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        40267,
+        0.0,
+        539623424,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        40489,
+        0.0,
+        539623424,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        40718,
+        0.0,
+        539623424,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        40939,
+        0.0,
+        539623424,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        41161,
+        14.06,
+        539672576,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        41380,
+        28.62,
+        539705344,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        41604,
+        0.0,
+        539705344,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        41824,
+        0.0,
+        539705344,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        42044,
+        0.0,
+        539705344,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        42263,
+        0.0,
+        539672576,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        42483,
+        0.0,
+        539672576,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        42705,
+        0.0,
+        539672576,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        42929,
+        6.96,
+        539738112,
+        7,
+        0.0,
+        21
+      ],
+      [
+        "steady",
+        43153,
+        0.0,
+        539738112,
+        7,
+        0.0,
+        21
+      ]
+    ],
+    "steadyCpuPctOneCore": {
+      "main": 0.617,
+      "tree": 4.012,
+      "elapsedSeconds": 30.381
+    },
+    "summary": {
+      "reopen": {
+        "readyMs": {
+          "median": 159.8,
+          "p95": 170.5
+        },
+        "startMs": {
+          "median": 161.1,
+          "p95": 172
+        },
+        "handoffMs": {
+          "median": 1.4,
+          "p95": 1.8
+        },
+        "intentMs": {
+          "median": 161.1,
+          "p95": 172
+        },
+        "clockMs": {
+          "median": 170.0,
+          "p95": 180.2
+        },
+        "firstPositionMs": {
+          "median": 25.0,
+          "p95": 25
+        },
+        "seekMs": {
+          "median": 2.3,
+          "p95": 2.8
+        },
+        "seekErrorMs": {
+          "median": 0.0,
+          "p95": 25
+        },
+        "underruns": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "resolveUs": {
+          "median": 138.5,
+          "p95": 194
+        },
+        "probeUs": {
+          "median": 238.5,
+          "p95": 303
+        },
+        "outputWaitUs": {
+          "median": 156780.0,
+          "p95": 166808
+        },
+        "prefillUs": {
+          "median": 74.5,
+          "p95": 92
+        },
+        "workerUs": {
+          "median": 18.0,
+          "p95": 24
+        },
+        "stopOutputUs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "joinWorkerUs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "seekFlushUs": {
+          "median": 378.5,
+          "p95": 441
+        },
+        "seekResetUs": {
+          "median": 5.0,
+          "p95": 8
+        },
+        "seekFillUs": {
+          "median": 51.0,
+          "p95": 69
+        }
+      },
+      "measured": {
+        "readyMs": {
+          "median": 17.2,
+          "p95": 23.3
+        },
+        "startMs": {
+          "median": 19.15,
+          "p95": 25.4
+        },
+        "handoffMs": {
+          "median": 1.8,
+          "p95": 2.3
+        },
+        "intentMs": {
+          "median": 19.15,
+          "p95": 25.4
+        },
+        "clockMs": {
+          "median": 20.45,
+          "p95": 26.7
+        },
+        "firstPositionMs": {
+          "median": 25.0,
+          "p95": 35
+        },
+        "seekMs": {
+          "median": 1.9,
+          "p95": 3.1
+        },
+        "seekErrorMs": {
+          "median": 0.0,
+          "p95": 25
+        },
+        "underruns": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "resolveUs": {
+          "median": 141.0,
+          "p95": 226
+        },
+        "probeUs": {
+          "median": 231.5,
+          "p95": 317
+        },
+        "outputWaitUs": {
+          "median": 14514.5,
+          "p95": 19169
+        },
+        "prefillUs": {
+          "median": 66.0,
+          "p95": 104
+        },
+        "workerUs": {
+          "median": 48.0,
+          "p95": 91
+        },
+        "stopOutputUs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "joinWorkerUs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "seekFlushUs": {
+          "median": 284.0,
+          "p95": 464
+        },
+        "seekResetUs": {
+          "median": 5.0,
+          "p95": 15
+        },
+        "seekFillUs": {
+          "median": 40.5,
+          "p95": 97
+        }
+      },
+      "switch": {
+        "readyMs": {
+          "median": 2.1,
+          "p95": 2.6
+        },
+        "startMs": {
+          "median": 4.0,
+          "p95": 4.8
+        },
+        "handoffMs": {
+          "median": 1.95,
+          "p95": 2.4
+        },
+        "intentMs": {
+          "median": 4.0,
+          "p95": 4.8
+        },
+        "clockMs": {
+          "median": 13.6,
+          "p95": 15.7
+        },
+        "firstPositionMs": {
+          "median": 25.0,
+          "p95": 25
+        },
+        "underruns": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "resolveUs": {
+          "median": 131.0,
+          "p95": 211
+        },
+        "probeUs": {
+          "median": 220.0,
+          "p95": 265
+        },
+        "outputWaitUs": {
+          "median": 2.0,
+          "p95": 3
+        },
+        "prefillUs": {
+          "median": 59.5,
+          "p95": 83
+        },
+        "workerUs": {
+          "median": 49.0,
+          "p95": 64
+        },
+        "stopOutputUs": {
+          "median": 370.5,
+          "p95": 482
+        },
+        "joinWorkerUs": {
+          "median": 5.0,
+          "p95": 8
+        },
+        "seekFlushUs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "seekResetUs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "seekFillUs": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    },
+    "cpuMsPerOperation": {
+      "reopen": {
+        "main": 18.75,
+        "tree": 45.312
+      },
+      "measured": {
+        "main": 8.854,
+        "tree": 23.958
+      },
+      "switch": {
+        "main": 5.156,
+        "tree": 15.156
+      }
+    }
+  }
+}

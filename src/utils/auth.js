@@ -1,8 +1,11 @@
 import { logout } from '@/api/auth';
 import store from '@/store';
+import { ref } from 'vue';
+
+export const authRevision = ref(0);
 
 function readBrowserCookie(key) {
-  if (typeof document === 'undefined' || !document.cookie) return undefined;
+  if (typeof document === 'undefined') return undefined;
   const target = `${encodeURIComponent(key)}=`;
   const parts = document.cookie.split('; ');
   for (const part of parts) {
@@ -23,18 +26,6 @@ function deleteBrowserCookie(key) {
   document.cookie = `${encodeURIComponent(key)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
 }
 
-function syncRustDownloadCookie(cookie) {
-  if (
-    process.env.IS_TAURI === true &&
-    typeof window !== 'undefined' &&
-    typeof window.__TAURI__?.core?.invoke === 'function'
-  ) {
-    window.__TAURI__.core
-      .invoke('download_set_session_cookie', { cookie: String(cookie || '') })
-      .catch(() => {});
-  }
-}
-
 export function setCookies(string) {
   if (typeof string !== 'string' || !string) return;
   const cookies = string.split(';;');
@@ -51,12 +42,16 @@ export function setCookies(string) {
       localStorage.setItem(`cookie-${key}`, val);
     }
   });
+  authRevision.value++;
+}
+
+export function buildSessionCookie() {
   const pairs = [];
   for (const key of ['MUSIC_U', '__csrf', 'NMTID', 'JSESSIONID-WYYY']) {
     const val = getCookie(key);
     if (val) pairs.push(`${key}=${val}`);
   }
-  syncRustDownloadCookie(pairs.join('; '));
+  return pairs.join('; ');
 }
 
 export function getCookie(key) {
@@ -93,16 +88,14 @@ export function isLooseLoggedIn() {
 }
 
 export function doLogout() {
-  logout();
+  logout().catch(() => {});
   removeCookie('MUSIC_U');
   removeCookie('__csrf');
   removeCookie('NMTID');
   removeCookie('JSESSIONID-WYYY');
-  syncRustDownloadCookie('');
+  authRevision.value++;
   // 更新状态仓库中的用户信息
   store.commit('updateData', { key: 'user', value: {} });
   // 更新状态仓库中的登录状态
   store.commit('updateData', { key: 'loginMode', value: null });
-  // 更新状态仓库中的喜欢列表
-  store.commit('updateData', { key: 'likedSongPlaylistID', value: undefined });
 }

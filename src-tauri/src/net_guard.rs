@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub const MAX_REDIRECTS: usize = 5;
-const AUDIO_TOKEN_TTL: Duration = Duration::from_secs(20 * 60);
+pub(crate) const AUDIO_TOKEN_TTL: Duration = Duration::from_secs(20 * 60);
 const AUDIO_TOKEN_MAX_ENTRIES: usize = 128;
 
 /// 校验并规范化代理 URL（白名单协议 + 合法 host:port，拒绝空白/控制字符，
@@ -253,6 +253,8 @@ impl ProxyClientCache {
 
 static DIRECT_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
 static PROXY_CLIENT: LazyLock<ProxyClientCache> = LazyLock::new(ProxyClientCache::default);
+static STREAM_DIRECT_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+static STREAM_PROXY_CLIENT: LazyLock<ProxyClientCache> = LazyLock::new(ProxyClientCache::default);
 
 const INTERNAL_SERVICE_PORT: u16 = 27232;
 const INTERNAL_PROXY_ERROR: &str = "安全拦截：禁止将代理指向应用内建本地服务端口";
@@ -275,9 +277,12 @@ fn validate_proxy_answers(addrs: &[SocketAddr]) -> Result<(), String> {
 async fn safe_http_client(
     proxy_uri: Option<&str>,
     dns_timeout: Duration,
+    raw_body: bool,
 ) -> Result<reqwest::Client, String> {
     let builder = || {
         reqwest::Client::builder()
+            .gzip(!raw_body)
+            .deflate(!raw_body)
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .user_agent(DEFAULT_UA)
@@ -320,7 +325,8 @@ async fn safe_http_client(
             Some((_, addrs)) => format!("{safe_proxy}\n{addrs:?}"),
             None => safe_proxy.clone(),
         };
-        PROXY_CLIENT.get(&cache_key, || {
+        let cache = if raw_body { &STREAM_PROXY_CLIENT } else { &PROXY_CLIENT };
+        cache.get(&cache_key, || {
             let proxy =
                 reqwest::Proxy::all(&safe_proxy).map_err(|e| format!("代理初始化失败: {e}"))?;
             let mut client = builder().proxy(proxy);
@@ -331,7 +337,8 @@ async fn safe_http_client(
                 .map_err(|e| format!("创建安全 HTTP 客户端失败: {e}"))
         })
     } else {
-        DIRECT_CLIENT
+        let cache = if raw_body { &STREAM_DIRECT_CLIENT } else { &DIRECT_CLIENT };
+        cache
             .get_or_init(|| {
                 builder()
                     .dns_resolver(Arc::new(SafeDnsResolver))
@@ -458,6 +465,8 @@ pub async fn execute_safe_request(
     let mut current_method = spec.method;
     let mut current_body = spec.body.map(axum::body::Bytes::from);
     let mut current_headers = spec.headers;
+    // 流式媒体的 Range、长度和摘要均以原始字节计数。
+    let raw_body = spec.timeout.is_none();
     let overall_deadline = spec.timeout.map(|t| Instant::now() + t);
     let proxy = spec
         .proxy_uri
@@ -477,7 +486,7 @@ pub async fn execute_safe_request(
             .transpose()
     };
     let cap = Duration::from_secs(10);
-    let client = safe_http_client(proxy, remaining()?.unwrap_or(cap).min(cap)).await?;
+    let client = safe_http_client(proxy, remaining()?.unwrap_or(cap).min(cap), raw_body).await?;
 
     for hop in 0..=MAX_REDIRECTS {
         // 代理模式下跳过本地 DNS 解析（防 DNS 泄露至代理外与本地污染域名误杀），
@@ -498,6 +507,9 @@ pub async fn execute_safe_request(
                 }
                 hdr_map.insert(name, val);
             }
+        }
+        if raw_body {
+            hdr_map.insert(reqwest::header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
         }
         req_builder = req_builder.headers(hdr_map);
         if let Some(body) = &current_body {
@@ -552,6 +564,11 @@ pub async fn execute_safe_request(
             continue;
         }
 
+        if raw_body && resp.headers().get_all(reqwest::header::CONTENT_ENCODING).iter().any(|value| {
+            !value.to_str().is_ok_and(|encoding| encoding.eq_ignore_ascii_case("identity"))
+        }) {
+            return Err("音频流响应必须使用原始字节，服务端返回了压缩传输".to_string());
+        }
         return Ok((resp, current_url));
     }
 
@@ -572,6 +589,7 @@ pub struct AudioProxyGrant {
 pub enum AudioProxyRoute {
     Configured,
     Explicit(Option<String>),
+    Playback(crate::playback::cache::Media),
 }
 
 static AUDIO_GRANTS: LazyLock<Mutex<HashMap<String, AudioProxyGrant>>> =
@@ -686,9 +704,40 @@ mod tests {
         let timeout = Duration::from_secs(1);
         for host in ["localhost.", "127.0.0.1", "0.0.0.0", "[::]", "[::1]"] {
             let proxy = format!("http://{host}:27232");
-            assert_eq!(safe_http_client(Some(&proxy), timeout).await.unwrap_err(), INTERNAL_PROXY_ERROR);
+            assert_eq!(safe_http_client(Some(&proxy), timeout, false).await.unwrap_err(), INTERNAL_PROXY_ERROR);
         }
-        assert!(safe_http_client(Some("http://127.0.0.1:8080"), timeout).await.is_ok());
+        assert!(safe_http_client(Some("http://127.0.0.1:8080"), timeout, false).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn streaming_client_keeps_raw_bytes_and_short_requests_decode_gzip() {
+        use std::{io::{BufRead, BufReader, Write}, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for raw in [false, true] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let headers: Vec<_> = BufReader::new(&socket).lines().map(Result::unwrap)
+                    .take_while(|line| !line.is_empty()).collect();
+                if raw {
+                    assert!(headers.iter().any(|line| line.eq_ignore_ascii_case("accept-encoding: identity")));
+                }
+                let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+                gzip.write_all(b"payload").unwrap();
+                let body = gzip.finish().unwrap();
+                let mut response = format!("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
+                response.extend_from_slice(&body);
+                socket.write_all(&response).unwrap();
+            }
+        });
+        let url = "http://cdn.example.com/audio".to_owned();
+        let short = SafeRequestSpec::short(url.clone(), Duration::from_secs(5), Some(proxy.clone()));
+        let (response, _) = execute_safe_request(short).await.unwrap();
+        assert_eq!(response.bytes().await.unwrap().as_ref(), b"payload");
+        let stream = SafeRequestSpec::streaming(url, Vec::new(), Some(proxy));
+        assert!(execute_safe_request(stream).await.unwrap_err().contains("原始字节"));
+        server.join().unwrap();
     }
 
     #[test]

@@ -62,7 +62,7 @@ export default {
       return this.track?.artists || this.track?.ar || [];
     },
     nextTrackCover() {
-      const picUrl = this.player._personalFMNextTrack?.album?.picUrl;
+      const picUrl = this.player.personalFMNextTrack?.album?.picUrl;
       if (!picUrl) return '';
       return `${picUrl.replace('http://', 'https://')}?param=512y512`;
     },

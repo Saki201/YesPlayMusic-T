@@ -16,6 +16,7 @@ let localStorage = {
     preferredAudioSource: 'netease',
     lyricFontSize: 28,
     outputDevice: 'default',
+    audioBackend: 'html',
     showPlaylistsByAppleMusic: true,
     enableUnblockNeteaseMusic: true,
     automaticallyCacheSongs: true,

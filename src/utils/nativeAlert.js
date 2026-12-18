@@ -3,23 +3,10 @@
  *
  * @returns { (message:string) => void }
  */
-const nativeAlert = (() => {
-  if (process.env.IS_ELECTRON === true && window.require) {
-    try {
-      const { dialog } = window.require('electron');
-      if (dialog && typeof dialog.showMessageBoxSync === 'function') {
-        return message => {
-          dialog.showMessageBoxSync(null, {
-            type: 'warning',
-            message,
-          });
-        };
-      }
-    } catch (_) {
-      /* fallback to browser alert */
-    }
+const nativeAlert = message => {
+  if (typeof alert === 'function') {
+    alert(message);
   }
-  return alert;
-})();
+};
 
 export default nativeAlert;

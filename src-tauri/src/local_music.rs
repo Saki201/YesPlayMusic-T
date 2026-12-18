@@ -3,11 +3,11 @@
 //! 扫描到的本地曲目缓存在白名单哈希表内，由 server.rs 通过 `/local/audio?id=...`
 //! 与 `/local/cover?id=...` 同源提供（支持 HTTP Range 拖动），杜绝任意路径穿越。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 use lofty::config::ParseOptions;
@@ -21,15 +21,21 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 use walkdir::WalkDir;
 
+use crate::lyrics::{self, MAX_LRC_BYTES};
 use crate::settings::{self, Settings};
 
+mod index_store;
+
+use index_store::{
+    load_persisted_index as load_persisted_index_store, persist_batch_delta, persist_single_upsert,
+    repair_journal_tail, save_full_snapshot, LocalIndex, DEFAULT_COMPACTION_POLICY,
+};
+
 const AUDIO_EXTS: &[&str] = &["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus"];
-const MAX_LOCAL_LRC_BYTES: u64 = 2 * 1024 * 1024;
-const INDEX_VERSION: u32 = 2;
 const MAX_COVER_BYTES: u64 = 10 * 1024 * 1024;
 const COVER_SIDE: u32 = 512;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct LocalTrackEntry {
     pub id: String,
     pub path: PathBuf,
@@ -50,26 +56,75 @@ pub struct LocalTrackEntry {
     pub replay_gain_album_db: Option<f32>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct PersistedLocalIndex {
-    version: u32,
-    dirs: Vec<String>,
-    tracks: Vec<LocalTrackEntry>,
+static LOCAL_INDEX: Mutex<Option<Arc<LocalIndex>>> = Mutex::new(None);
+static INDEX_WRITER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn current_index() -> Option<Arc<LocalIndex>> {
+    LOCAL_INDEX
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
-static LOCAL_TRACKS: LazyLock<Mutex<HashMap<String, LocalTrackEntry>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+fn publish_index(index: LocalIndex) -> Arc<LocalIndex> {
+    let index = Arc::new(index);
+    let previous = LOCAL_INDEX
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .replace(Arc::clone(&index));
+    drop(previous);
+    index
+}
 
 const COVER_CACHE_MAX: usize = 32;
 static COVER_CACHE: LazyLock<Mutex<Vec<(String, Vec<u8>, String)>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
 
-pub fn get_entry(id: &str) -> Option<LocalTrackEntry> {
-    LOCAL_TRACKS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(id)
-        .cloned()
+pub fn get_entry(id: &str) -> Option<Arc<LocalTrackEntry>> {
+    current_index()?.get(id).cloned()
+}
+
+pub fn resolve_local_track_path(
+    app: &AppHandle,
+    rt: &tokio::runtime::Handle,
+    id: &str,
+) -> Option<PathBuf> {
+    if let Some(entry) = get_entry(id) {
+        return Some(entry.path.clone());
+    }
+    let index = rt.block_on(ensure_index(app)).ok()?;
+    index.get(id).map(|e| e.path.clone())
+}
+
+/// 无需 Tauri AppHandle，从内存索引或磁盘增量索引（快照 + `.journal`）一次读取本地音轨条目（供 Android 无头媒体服务使用）。
+#[cfg(any(target_os = "android", test))]
+pub fn resolve_local_entry_from_dir(app_data_dir: &Path, id: &str) -> Option<Arc<LocalTrackEntry>> {
+    if let Some(entry) = get_entry(id) {
+        return Some(entry);
+    }
+    let loaded = load_persisted_index_store(&app_data_dir.join("local-music-index.json"), None)?;
+    loaded.index.get(id).cloned()
+}
+
+/// 无需 Tauri AppHandle，直接从内存索引或磁盘增量索引定位本地音轨路径（供 Android 无头媒体服务使用）。
+#[cfg(any(target_os = "android", test))]
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn resolve_local_path_from_dir(app_data_dir: &Path, id: &str) -> Option<PathBuf> {
+    resolve_local_entry_from_dir(app_data_dir, id).map(|entry| entry.path.clone())
+}
+
+#[cfg(test)]
+pub(crate) fn append_test_entry(dir: &Path, entry: LocalTrackEntry) {
+    let path = dir.join("local-music-index.json");
+    let saved = load_persisted_index_store(&path, None).unwrap();
+    let (_, stats) = persist_single_upsert(
+        &saved.index,
+        Arc::new(entry),
+        &path,
+        DEFAULT_COMPACTION_POLICY,
+    )
+    .unwrap();
+    assert!(stats.appended_journal);
 }
 
 /// 按需从本地音频文件读取内嵌封面，并带 32 条有界 LRU 内存缓存避免列表滚动重复解码
@@ -83,15 +138,12 @@ pub fn read_cover(id: &str) -> Option<(Vec<u8>, String)> {
             return Some(res);
         }
     }
-    let path = {
-        let guard = LOCAL_TRACKS.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = guard.get(id)?;
-        if !entry.has_cover {
-            return None;
-        }
-        entry.path.clone()
-    };
-    let tagged = Probe::open(&path)
+    let entry = get_entry(id)?;
+    if !entry.has_cover {
+        return None;
+    }
+    let path = &entry.path;
+    let tagged = Probe::open(path)
         .ok()?
         .options(ParseOptions::new().read_properties(false))
         .read()
@@ -167,9 +219,8 @@ pub(crate) fn decode_lrc_bytes(bytes: &[u8]) -> Option<String> {
     {
         use windows::Win32::Globalization::{MultiByteToWideChar, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
         // 优先 GBK(936)，失败再按 UTF-8 lossy 兜底
-        let needed = unsafe {
-            MultiByteToWideChar(936, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None)
-        };
+        let needed =
+            unsafe { MultiByteToWideChar(936, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None) };
         if needed > 0 {
             let mut wide = vec![0u16; needed as usize];
             let written = unsafe {
@@ -221,46 +272,55 @@ fn find_sidecar_lrc(audio_path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// 按需读取本地歌曲歌词：优先同目录同名 .lrc（兼容 .LRC / UTF-8 / UTF-16 / GBK），
-/// 无外挂歌词时回退读取音频文件内嵌歌词标签（USLT / LYRICS / ©lyr）。
-pub fn read_lyric(id: &str) -> Option<String> {
-    let path = {
-        let guard = LOCAL_TRACKS.lock().unwrap();
-        guard.get(id)?.path.clone()
-    };
-
-    if let Some(lrc_path) = find_sidecar_lrc(&path) {
-        if let Ok(meta) = fs::metadata(&lrc_path) {
-            if meta.len() > 0 && meta.len() <= MAX_LOCAL_LRC_BYTES {
-                if let Ok(bytes) = fs::read(&lrc_path) {
-                    if let Some(text) = decode_lrc_bytes(&bytes) {
-                        if !text.trim().is_empty() {
-                            return Some(text);
-                        }
-                    }
-                }
-            }
-        }
+fn read_lrc_file(path: &Path) -> Option<String> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(MAX_LRC_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_LRC_BYTES {
+        return None;
     }
+    decode_lrc_bytes(&bytes).filter(|s| !s.trim().is_empty())
+}
 
-    if let Ok(tagged) = Probe::open(&path).and_then(|p| {
-        p.options(
+fn embedded_lyric(path: &Path) -> Option<String> {
+    let tagged = Probe::open(path)
+        .ok()?
+        .options(
             ParseOptions::new()
                 .read_properties(false)
                 .read_cover_art(false),
         )
         .read()
-    }) {
-        for tag in tagged.tags() {
-            if let Some(lrc) = tag.get_string(&ItemKey::Lyrics) {
-                let trimmed = lrc.trim();
-                if !trimmed.is_empty() {
-                    return Some(trimmed.to_string());
-                }
-            }
+        .ok()?;
+    tagged.tags().iter().find_map(|tag| {
+        let text = tag.get_string(&ItemKey::Lyrics)?.trim();
+        (!text.is_empty() && text.len() as u64 <= MAX_LRC_BYTES).then(|| text.to_owned())
+    })
+}
+
+pub async fn read_lyric(app: &AppHandle, id: &str) -> Option<Value> {
+    let entry = ensure_index(app).await.ok()?.get(id)?.clone();
+    tokio::task::spawn_blocking(move || lyric_for_file(&entry.path))
+        .await
+        .ok()?
+}
+
+/// 同名外挂文本优先于内嵌标签，独立译文和罗马音优先于下载时的通道。
+fn lyric_for_file(path: &Path) -> Option<Value> {
+    let text = find_sidecar_lrc(path)
+        .and_then(|file| read_lrc_file(&file))
+        .or_else(|| embedded_lyric(path))?;
+    let mut result = lyrics::read(&text);
+    for (name, timed) in [("tlyric", "ytlrc"), ("romalrc", "yromalrc")] {
+        if let Some(text) = read_lrc_file(&path.with_extension(format!("{name}.lrc"))) {
+            result[name] = json!({"lyric": text});
+            result[timed] = Value::Null;
         }
     }
-    None
+    Some(result)
 }
 
 pub(crate) fn parse_replay_gain_db(raw: &str) -> Option<f32> {
@@ -346,10 +406,7 @@ fn entry_to_json(e: &LocalTrackEntry) -> Value {
     })
 }
 
-fn file_fingerprint(path: &Path) -> (u64, u64) {
-    let Ok(meta) = fs::metadata(path) else {
-        return (0, 0);
-    };
+fn file_fingerprint(meta: fs::Metadata) -> (u64, u64) {
     let size = meta.len();
     let mtime = meta
         .modified()
@@ -361,8 +418,7 @@ fn file_fingerprint(path: &Path) -> (u64, u64) {
 }
 
 /// 只读封面容器头。非标准标签或无法判定的容器由 Lofty 按原有规则读取。
-fn probe_cover(path: &Path, size: u64, kind: FileType) -> Option<bool> {
-    let mut file = BufReader::new(fs::File::open(path).ok()?);
+fn probe_cover(file: &mut (impl Read + Seek), size: u64, kind: FileType) -> Option<bool> {
     match kind {
         FileType::Flac => {
             let mut signature = [0; 4];
@@ -370,11 +426,11 @@ fn probe_cover(path: &Path, size: u64, kind: FileType) -> Option<bool> {
             if &signature != b"fLaC" {
                 return None;
             }
-            probe_flac_cover(&mut file, size)
+            probe_flac_cover(file, size)
         }
-        FileType::Mpeg | FileType::Aac => probe_id3_cover(&mut file, size),
-        FileType::Mp4 => probe_mp4_cover(&mut file, size),
-        FileType::Wav => probe_wav_cover(&mut file, size),
+        FileType::Mpeg | FileType::Aac => probe_id3_cover(file, size),
+        FileType::Mp4 => probe_mp4_cover(file, size),
+        FileType::Wav => probe_wav_cover(file, size),
         _ => None,
     }
 }
@@ -643,15 +699,18 @@ fn probe_wav_cover(file: &mut (impl Read + Seek), end: u64) -> Option<bool> {
     (file.stream_position().ok()? == end).then_some(false)
 }
 
-fn parse_audio_file(path: &Path, size: u64, mtime_secs: u64) -> Option<LocalTrackEntry> {
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| s.to_ascii_lowercase())?;
-    if !AUDIO_EXTS.contains(&ext.as_str()) {
-        return None;
-    }
+fn audio_extension(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    AUDIO_EXTS.contains(&ext.as_str()).then_some(ext)
+}
 
+fn parse_audio_file(
+    path: &Path,
+    id: String,
+    ext: String,
+    size: u64,
+    mtime_secs: u64,
+) -> LocalTrackEntry {
     let fallback_title = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -667,15 +726,18 @@ fn parse_audio_file(path: &Path, size: u64, mtime_secs: u64) -> Option<LocalTrac
     let mut replay_gain_track_db = None;
     let mut replay_gain_album_db = None;
 
-    let mut cover_hint = None;
-    if let Ok(tagged) = Probe::open(path).and_then(|probe| {
-        cover_hint = probe
-            .file_type()
-            .and_then(|kind| probe_cover(path, size, kind));
-        probe
+    // 封面探测和标签解析共用一次打开的文件，即使探测中途失败也要回到文件头。
+    let tagged = FileType::from_path(path).and_then(|kind| {
+        let mut file = BufReader::new(fs::File::open(path).ok()?);
+        let cover_hint = probe_cover(&mut file, size, kind);
+        file.rewind().ok()?;
+        let tagged = Probe::with_file_type(file, kind)
             .options(ParseOptions::new().read_cover_art(cover_hint.is_none()))
             .read()
-    }) {
+            .ok()?;
+        Some((tagged, cover_hint))
+    });
+    if let Some((tagged, cover_hint)) = tagged {
         let props = tagged.properties();
         duration_ms = props.duration().as_millis() as u64;
         bitrate = props.audio_bitrate().unwrap_or(0);
@@ -710,8 +772,8 @@ fn parse_audio_file(path: &Path, size: u64, mtime_secs: u64) -> Option<LocalTrac
         }
     }
 
-    Some(LocalTrackEntry {
-        id: path_id(path),
+    LocalTrackEntry {
+        id,
         path: path.to_path_buf(),
         title,
         artist,
@@ -724,109 +786,151 @@ fn parse_audio_file(path: &Path, size: u64, mtime_secs: u64) -> Option<LocalTrac
         mtime_secs,
         replay_gain_track_db,
         replay_gain_album_db,
-    })
+    }
 }
 
 fn index_file_path(app: &AppHandle) -> PathBuf {
     settings::app_data_dir(app).join("local-music-index.json")
 }
 
-fn load_persisted_index(index_path: &Path) -> Option<PersistedLocalIndex> {
-    let raw = fs::read_to_string(index_path).ok()?;
-    let idx: PersistedLocalIndex = serde_json::from_str(&raw).ok()?;
-    if idx.version != INDEX_VERSION {
-        return None;
+fn load_persisted_index(index_path: &Path, dirs: &[String]) -> Option<LocalIndex> {
+    let loaded = load_persisted_index_store(index_path, Some(dirs))?;
+    if loaded.recovered_corrupt_tail {
+        eprintln!("[local_music] 索引日志尾部损坏，已恢复完整记录");
+    } else if loaded.ignored_stale_journal {
+        eprintln!("[local_music] 已跳过旧快照的增量日志");
     }
-    Some(idx)
+    Some(repair_journal_tail(&loaded.index, index_path).unwrap_or(loaded.index))
 }
 
-fn save_persisted_index(index_path: &Path, dirs: &[String], tracks: &[LocalTrackEntry]) {
-    let payload = PersistedLocalIndex {
-        version: INDEX_VERSION,
-        dirs: dirs.to_vec(),
-        tracks: tracks.to_vec(),
-    };
-    if let Ok(text) = serde_json::to_string(&payload) {
-        let _ = crate::settings::atomic_write_bytes(index_path, text.as_bytes());
-    }
+fn library_json(index: &LocalIndex) -> Value {
+    let mut entries: Vec<_> = index.iter_tracks().collect();
+    entries.sort_by_cached_key(|entry| entry.title.to_lowercase());
+    let tracks = entries.into_iter().map(|e| entry_to_json(e)).collect();
+    let mut result = json!({ "dirs": index.dirs() });
+    result["tracks"] = Value::Array(tracks);
+    result
 }
 
-/// 供下载完成后增量入库单个新音频文件（无需全盘重扫，并真正生效）
+fn lookup_json(index: &LocalIndex, ids: &[String]) -> Vec<Value> {
+    ids.iter()
+        .filter_map(|id| index.get(id))
+        .map(|entry| entry_to_json(entry))
+        .collect()
+}
+
+/// 下载入库前先读原索引，避免未打开曲库时只保存新下载的一首歌。
 pub async fn upsert_single_file(app: &AppHandle, path: PathBuf) {
-    let dirs = saved_dirs(app);
-    if dirs.is_empty() || !path.is_file() {
+    if !saved_dirs(app).iter().any(|d| path.starts_with(d)) || ensure_index(app).await.is_err() {
         return;
     }
-    let in_configured_dir = dirs.iter().any(|d| path.starts_with(Path::new(d)));
-    if !in_configured_dir {
-        return;
-    }
+    let writer = INDEX_WRITER.lock().await;
     let idx_path = index_file_path(app);
     let _ = tokio::task::spawn_blocking(move || {
-        let (size, mtime_secs) = file_fingerprint(&path);
-        let Some(track) = parse_audio_file(&path, size, mtime_secs) else {
+        let _writer = writer;
+        let Some(index) = current_index() else { return };
+        if !index.dirs().iter().any(|d| path.starts_with(d)) {
+            return;
+        }
+        let Some(ext) = audio_extension(&path) else {
             return;
         };
-        let list = {
-            let mut guard = LOCAL_TRACKS.lock().unwrap_or_else(|e| e.into_inner());
-            guard.insert(track.id.clone(), track);
-            let mut items: Vec<LocalTrackEntry> = guard.values().cloned().collect();
-            items.sort_by_cached_key(|entry| entry.title.to_lowercase());
-            items
-        };
-        save_persisted_index(&idx_path, &dirs, &list);
+        let Ok(meta) = path.metadata() else { return };
+        if !meta.is_file() {
+            return;
+        }
+        let (size, mtime_secs) = file_fingerprint(meta);
+        let track = parse_audio_file(&path, path_id(&path), ext, size, mtime_secs);
+        match persist_single_upsert(
+            &index,
+            Arc::new(track),
+            &idx_path,
+            DEFAULT_COMPACTION_POLICY,
+        ) {
+            Ok((next, _)) => {
+                publish_index(next);
+            }
+            Err(err) => eprintln!("[local_music] 单曲索引写入失败: {err}"),
+        }
     })
     .await;
 }
 
-fn scan_dirs_incremental(
-    dirs: &[String],
-    cached_by_path: &HashMap<PathBuf, LocalTrackEntry>,
-) -> Vec<LocalTrackEntry> {
-    let mut map = HashMap::new();
-    let mut list = Vec::new();
-    for dir in dirs {
-        let root = Path::new(dir);
-        if !root.is_dir() {
-            continue;
-        }
-        for entry in WalkDir::new(root)
-            .follow_links(false)
-            .max_depth(8)
-            .into_iter()
-            .filter_map(Result::ok)
-        {
+fn scan_and_persist_dirs(
+    dirs: Vec<String>,
+    previous: Option<&LocalIndex>,
+    index_path: &Path,
+) -> Result<LocalIndex, String> {
+    let incremental = previous.filter(|index| index.dirs() == dirs);
+    let mut tracks = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut upserts = Vec::new();
+    for dir in &dirs {
+        for entry in WalkDir::new(dir).follow_links(false).max_depth(8) {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(err)
+                    if err
+                        .io_error()
+                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+                {
+                    continue
+                }
+                Err(err) => return Err(format!("扫描本地音乐目录失败: {err}")),
+            };
             if !entry.file_type().is_file() {
                 continue;
             }
             let path = entry.path();
-            let is_audio = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .map(|s| AUDIO_EXTS.contains(&s.to_ascii_lowercase().as_str()))
-                .unwrap_or(false);
-            if !is_audio {
+            let Some(ext) = audio_extension(path) else {
+                continue;
+            };
+            let id = path_id(path);
+            if incremental.is_some() {
+                if !seen.insert(id.clone()) {
+                    continue;
+                }
+            } else if tracks.contains_key(&id) {
                 continue;
             }
-            let (size, mtime_secs) = file_fingerprint(path);
-            let track = match cached_by_path.get(path) {
-                Some(prev) if prev.size == size && prev.mtime_secs == mtime_secs && size > 0 => {
-                    prev.clone()
+            let meta = entry
+                .metadata()
+                .map_err(|err| format!("读取音频文件信息失败: {err}"))?;
+            let (size, mtime_secs) = file_fingerprint(meta);
+            let cached = previous
+                .and_then(|index| index.get(&id))
+                .filter(|track| size > 0 && track.size == size && track.mtime_secs == mtime_secs);
+            if let Some(track) = cached {
+                if incremental.is_none() {
+                    tracks.insert(id, Arc::clone(track));
                 }
-                _ => match parse_audio_file(path, size, mtime_secs) {
-                    Some(t) => t,
-                    None => continue,
-                },
-            };
-            if !map.contains_key(&track.id) {
-                map.insert(track.id.clone(), track.clone());
-                list.push(track);
+                continue;
+            }
+            let track = Arc::new(parse_audio_file(path, id, ext, size, mtime_secs));
+            if incremental.is_some() {
+                upserts.push(track);
+            } else {
+                tracks.insert(track.id.clone(), track);
             }
         }
     }
-    list.sort_by_cached_key(|entry| entry.title.to_lowercase());
-    *LOCAL_TRACKS.lock().unwrap() = map;
-    list
+    let (next, _) = if let Some(index) = incremental {
+        let deletes = index
+            .iter_tracks()
+            .filter(|track| !seen.contains(&track.id))
+            .map(|track| track.id.clone())
+            .collect();
+        persist_batch_delta(
+            index,
+            upserts,
+            deletes,
+            index_path,
+            DEFAULT_COMPACTION_POLICY,
+        )?
+    } else {
+        save_full_snapshot(&LocalIndex::from_full_tracks(dirs, tracks), index_path)?
+    };
+    Ok(next)
 }
 
 fn saved_dirs(app: &AppHandle) -> Vec<String> {
@@ -875,99 +979,168 @@ pub async fn pick_local_music_dir(app: AppHandle) -> Option<String> {
     }
 }
 
+// 首次命中磁盘快照即可播放。后台校对只在该快照仍有效时启动。
+async fn ensure_index(app: &AppHandle) -> Result<Arc<LocalIndex>, String> {
+    if let Some(index) = current_index() {
+        return Ok(index);
+    }
+    let writer = INDEX_WRITER.lock().await;
+    if let Some(index) = current_index() {
+        return Ok(index);
+    }
+    let dirs = saved_dirs(app);
+    let path = index_file_path(app);
+    let (index, refresh) = tokio::task::spawn_blocking(move || {
+        let _writer = writer;
+        if dirs.is_empty() {
+            let empty = LocalIndex::from_full_tracks(dirs, HashMap::new());
+            return Ok::<_, String>((publish_index(empty), None));
+        }
+        if let Some(saved) = load_persisted_index(&path, &dirs) {
+            return Ok((publish_index(saved), Some(path)));
+        }
+        let index = scan_and_persist_dirs(dirs, None, &path)?;
+        Ok((publish_index(index), None))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if let Some(path) = refresh {
+        tokio::spawn(refresh_index(Arc::clone(&index), path));
+    }
+    Ok(index)
+}
+
+async fn refresh_index(previous: Arc<LocalIndex>, path: PathBuf) {
+    let writer = INDEX_WRITER.lock().await;
+    if !current_index().is_some_and(|idx| Arc::ptr_eq(&idx, &previous)) {
+        return;
+    }
+    let _ = tokio::task::spawn_blocking(move || {
+        let _writer = writer;
+        match scan_and_persist_dirs(previous.dirs().to_vec(), Some(&previous), &path) {
+            Ok(next) => {
+                publish_index(next);
+            }
+            Err(err) => eprintln!("[local_music] 后台刷新失败: {err}"),
+        }
+    })
+    .await;
+}
+
 #[tauri::command]
 pub async fn scan_local_music(app: AppHandle, dirs: Vec<String>) -> Result<Value, String> {
-    let clean_dirs: Vec<String> = dirs
+    let dirs: Vec<_> = dirs
         .into_iter()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    app.state::<Settings>()
-        .set_root("localMusicDirs", json!(clean_dirs));
-
-    let dirs_clone = clean_dirs.clone();
-    let idx_path = index_file_path(&app);
-    let entries = tauri::async_runtime::spawn_blocking(move || {
-        let mut cached_by_path: HashMap<PathBuf, LocalTrackEntry> = LOCAL_TRACKS
-            .lock()
-            .unwrap()
-            .values()
-            .map(|e| (e.path.clone(), e.clone()))
-            .collect();
-        if cached_by_path.is_empty() {
-            if let Some(persisted) = load_persisted_index(&idx_path) {
-                for t in persisted.tracks {
-                    cached_by_path.insert(t.path.clone(), t);
-                }
+    let writer = INDEX_WRITER.lock().await;
+    tokio::task::spawn_blocking(move || {
+        let path = index_file_path(&app);
+        let previous = current_index().or_else(|| load_persisted_index(&path, &dirs).map(Arc::new));
+        let index = scan_and_persist_dirs(dirs, previous.as_deref(), &path)?;
+        app.state::<Settings>()
+            .set_root("localMusicDirs", json!(index.dirs()));
+        let index = publish_index(index);
+        drop(writer);
+        let library = library_json(&index);
+        #[cfg(all(windows, feature = "audio-benchmark"))]
+        let library = {
+            let mut library = library;
+            if let Some(times) = app.try_state::<crate::StartupTimes>() {
+                library["startup"] = json!(times.inner());
             }
-        }
-        let scanned = scan_dirs_incremental(&dirs_clone, &cached_by_path);
-        save_persisted_index(&idx_path, &dirs_clone, &scanned);
-        scanned
+            library
+        };
+        Ok(library)
     })
     .await
-    .map_err(|e| e.to_string())?;
-
-    let tracks: Vec<Value> = entries.iter().map(entry_to_json).collect();
-    Ok(json!({ "dirs": clean_dirs, "tracks": tracks }))
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn get_local_music(app: AppHandle) -> Result<Value, String> {
-    let dirs = saved_dirs(&app);
-    let cached_empty = LOCAL_TRACKS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_empty();
-    let entries = if cached_empty && !dirs.is_empty() {
-        let dirs_clone = dirs.clone();
-        let idx_path = index_file_path(&app);
-        let (entries, bg_refresh) = tokio::task::spawn_blocking(move || {
-            // 启动优先加载持久化索引（毫秒级瞬开），随后在阻塞池外再触发增量校对避免嵌套 spawn_blocking
-            if let Some(persisted) = load_persisted_index(&idx_path) {
-                if persisted.dirs == dirs_clone && !persisted.tracks.is_empty() {
-                    let mut map = HashMap::with_capacity(persisted.tracks.len());
-                    let mut by_path = HashMap::with_capacity(persisted.tracks.len());
-                    for t in &persisted.tracks {
-                        map.insert(t.id.clone(), t.clone());
-                        by_path.insert(t.path.clone(), t.clone());
-                    }
-                    *LOCAL_TRACKS.lock().unwrap_or_else(|e| e.into_inner()) = map;
-                    return (persisted.tracks, Some((dirs_clone, idx_path, by_path)));
-                }
-            }
-            let empty_cache = HashMap::new();
-            let scanned = scan_dirs_incremental(&dirs_clone, &empty_cache);
-            save_persisted_index(&idx_path, &dirs_clone, &scanned);
-            (scanned, None)
-        })
+    let index = ensure_index(&app).await?;
+    tokio::task::spawn_blocking(move || library_json(&index))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
 
-        if let Some((bg_dirs, bg_idx_path, by_path)) = bg_refresh {
-            tokio::task::spawn_blocking(move || {
-                let refreshed = scan_dirs_incremental(&bg_dirs, &by_path);
-                save_persisted_index(&bg_idx_path, &bg_dirs, &refreshed);
-            });
-        }
-        entries
-    } else {
-        let mut list: Vec<LocalTrackEntry> = LOCAL_TRACKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .cloned()
-            .collect();
-        list.sort_by_cached_key(|entry| entry.title.to_lowercase());
-        list
-    };
-    let tracks: Vec<Value> = entries.iter().map(entry_to_json).collect();
-    Ok(json!({ "dirs": dirs, "tracks": tracks }))
+#[tauri::command]
+pub async fn get_local_tracks(app: AppHandle, ids: Vec<String>) -> Result<Vec<Value>, String> {
+    if ids.len() > 100 {
+        return Err("本地曲目每批最多查询 100 首".into());
+    }
+    let index = ensure_index(&app).await?;
+    Ok(lookup_json(&index, &ids))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{decode_lrc_bytes, parse_replay_gain_db};
+
+    #[test]
+    fn sidecar_channels_override_downloaded_lyrics() {
+        let dir = std::env::temp_dir().join(format!("ypm-lrc-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        let audio = dir.join("A.wav");
+        let lrc = dir.join("A.LRC");
+        let trans = dir.join("A.tlyric.lrc");
+        let roma = dir.join("A.romalrc.lrc");
+        let input = serde_json::json!({
+            "lrc": "[00:01.00]Hello",
+            "tlyric": "[00:01.00]原译",
+            "ytlrc": "[00:01.00]旧译"
+        });
+        std::fs::write(&lrc, crate::lyrics::export(&input, true).unwrap()).unwrap();
+        std::fs::write(&trans, "[00:01.00]你好").unwrap();
+        std::fs::write(&roma, "[00:01.00]ni hao").unwrap();
+        let out = super::lyric_for_file(&audio).unwrap();
+        assert_eq!(out["lrc"]["lyric"], "[00:01.00]Hello");
+        assert_eq!(out["tlyric"]["lyric"], "[00:01.00]你好");
+        assert!(out["ytlrc"].is_null());
+        assert_eq!(out["romalrc"]["lyric"], "[00:01.00]ni hao");
+        for file in [lrc, trans, roma] {
+            std::fs::remove_file(file).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn cold_index_reuses_metadata_and_resolves_only_known_ids_in_order() {
+        use std::fs;
+        use std::sync::Arc;
+        let dir = std::env::temp_dir().join(format!("ypm-index-{:016x}", rand::random::<u64>()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("index.json");
+        let dirs = vec![dir.to_string_lossy().into_owned()];
+        let first = dir.join("A.wav");
+        let second = dir.join("B.wav");
+        fs::write(&first, b"a").unwrap();
+        fs::write(&second, b"b").unwrap();
+        let a = super::path_id(&first);
+        let b = super::path_id(&second);
+        super::scan_and_persist_dirs(dirs.clone(), None, &path).unwrap();
+        assert!(super::load_persisted_index(&path, &[]).is_none());
+        let saved = super::load_persisted_index(&path, &dirs).unwrap();
+        let result = super::lookup_json(
+            &saved,
+            &[b.clone(), "local:unknown".into(), a.clone(), b.clone()],
+        );
+        let names: Vec<_> = result.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["B", "A", "B"]);
+        fs::remove_file(&second).unwrap();
+        let fresh = super::scan_and_persist_dirs(dirs.clone(), Some(&saved), &path).unwrap();
+        assert!(Arc::ptr_eq(fresh.get(&a).unwrap(), saved.get(&a).unwrap()));
+        assert!(!fresh.contains_key(&b));
+        fs::remove_file(&first).unwrap();
+        super::scan_and_persist_dirs(dirs.clone(), Some(&fresh), &path).unwrap();
+        let restored = super::load_persisted_index(&path, &dirs).unwrap();
+        assert_eq!(restored.len(), 0);
+        fs::remove_file(super::index_store::journal_path_for(&path)).unwrap();
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn cover_probes_read_id3_and_flac_headers_without_the_picture_payload() {
@@ -1001,14 +1174,20 @@ mod tests {
             assert_eq!(super::probe_id3_cover(&mut Cursor::new(bytes), end), None);
         }
         let bytes = [empty_tag.as_slice(), &b"\xff\xfb\x90"[..]].concat();
-        assert_eq!(super::probe_id3_cover(&mut Cursor::new(bytes), 13), Some(false));
+        assert_eq!(
+            super::probe_id3_cover(&mut Cursor::new(bytes), 13),
+            Some(false)
+        );
     }
 
     #[test]
     fn malformed_cover_containers_fall_back_to_lofty() {
         use std::io::Cursor;
         for bytes in [b"\0\0\0\x08free\x01".as_slice(), b"\0\0\0\x01moov\0\0\0\0"] {
-            assert_eq!(super::probe_mp4_cover(&mut Cursor::new(bytes), bytes.len() as u64), None);
+            assert_eq!(
+                super::probe_mp4_cover(&mut Cursor::new(bytes), bytes.len() as u64),
+                None
+            );
         }
         let mut flac = vec![0, 0, 0, 34];
         flac.resize(38, 0);
@@ -1016,7 +1195,10 @@ mod tests {
         let end = flac.len() as u64;
         assert_eq!(super::probe_flac_cover(&mut Cursor::new(flac), end), None);
         let wav = b"RIFF\x0d\0\0\0WAVEdata\x01\0\0\0\0";
-        assert_eq!(super::probe_wav_cover(&mut Cursor::new(wav), wav.len() as u64), None);
+        assert_eq!(
+            super::probe_wav_cover(&mut Cursor::new(wav), wav.len() as u64),
+            None
+        );
     }
 
     #[test]
@@ -1055,5 +1237,371 @@ mod tests {
         assert_eq!(parse_replay_gain_db("+2.5dB"), Some(2.5));
         assert_eq!(parse_replay_gain_db("-40 dB"), Some(-24.0));
         assert_eq!(parse_replay_gain_db("invalid"), None);
+    }
+
+    fn make_test_track(root: &std::path::Path, idx: usize, title: &str) -> super::LocalTrackEntry {
+        let path = root.join(format!("track_{idx:05}.mp3"));
+        super::LocalTrackEntry {
+            id: format!("local:test-{idx:05}"),
+            path,
+            title: title.to_string(),
+            artist: format!("Artist {idx}"),
+            album: format!("Album {}", idx % 50),
+            duration_ms: 180_000 + idx as u64,
+            bitrate: 320,
+            ext: "mp3".to_string(),
+            has_cover: idx % 2 == 0,
+            size: 4_000_000 + idx as u64,
+            mtime_secs: 1_700_000_000 + idx as u64,
+            replay_gain_track_db: Some(-3.5),
+            replay_gain_album_db: None,
+        }
+    }
+
+    fn temp_index_dir(tag: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ypm-idx-{tag}-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn incremental_index_large_library_single_upsert_avoids_full_rewrite_and_copy() {
+        use super::index_store::{
+            journal_path_for, load_persisted_index, persist_single_upsert, save_full_snapshot,
+            LocalIndex, DEFAULT_COMPACTION_POLICY,
+        };
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        let dir = temp_index_dir("large-single");
+        let index_path = dir.join("local-music-index.json");
+        let dirs = vec![dir.to_string_lossy().to_string()];
+
+        let total = 20_000usize;
+        let mut map = HashMap::with_capacity(total);
+        for number in 0..total {
+            let track = make_test_track(&dir, number, &format!("Song {number}"));
+            map.insert(track.id.clone(), Arc::new(track));
+        }
+        let (base_index, snap_stats) = save_full_snapshot(
+            &LocalIndex::from_full_tracks(dirs.clone(), map),
+            &index_path,
+        )
+        .unwrap();
+        let snapshot = std::fs::read(&index_path).unwrap();
+        let snapshot_bytes = snapshot.len() as u64;
+        assert!(snap_stats.rewrote_snapshot);
+        assert!(snapshot_bytes > 200_000);
+
+        let base_ptr = base_index.base_arc_ptr();
+        let added = Arc::new(make_test_track(&dir, total, "Newly Downloaded"));
+        let (next_index, stats) = persist_single_upsert(
+            &base_index,
+            Arc::clone(&added),
+            &index_path,
+            DEFAULT_COMPACTION_POLICY,
+        )
+        .unwrap();
+
+        assert_eq!(
+            next_index.base_arc_ptr(),
+            base_ptr,
+            "不应拷贝全量 base 哈希表"
+        );
+        assert!(stats.reused_base_map);
+        assert!(!stats.rewrote_snapshot);
+        assert!(stats.appended_journal);
+        let journal = journal_path_for(&index_path);
+        let added_bytes = std::fs::metadata(&journal).unwrap().len();
+        assert_eq!(added_bytes, stats.bytes_written);
+        assert_eq!(stats.write_calls, 1);
+        assert!(
+            stats.bytes_written < 2048 && stats.bytes_written * 100 < snapshot_bytes,
+            "单曲追加写入字节过大: written={}, snapshot={}",
+            stats.bytes_written,
+            snapshot_bytes
+        );
+        let updated = Arc::new(make_test_track(&dir, 42, "Updated Song"));
+        let (changed, update) = persist_single_upsert(
+            &next_index,
+            Arc::clone(&updated),
+            &index_path,
+            DEFAULT_COMPACTION_POLICY,
+        )
+        .unwrap();
+        let final_bytes = std::fs::metadata(&journal).unwrap().len();
+        let update_bytes = final_bytes - added_bytes;
+        assert_eq!(update_bytes, update.bytes_written);
+        assert!(update_bytes < 2048);
+        assert_eq!(update.write_calls, 1);
+        assert_eq!(changed.base_arc_ptr(), base_ptr);
+        assert_eq!(base_index.get(&updated.id).unwrap().title, "Song 42");
+        let (_, repeat) = persist_single_upsert(
+            &changed,
+            Arc::clone(&updated),
+            &index_path,
+            DEFAULT_COMPACTION_POLICY,
+        )
+        .unwrap();
+        assert_eq!((repeat.write_calls, repeat.bytes_written), (0, 0));
+        assert_eq!(std::fs::metadata(&journal).unwrap().len(), final_bytes);
+        assert!(std::fs::read(&index_path).unwrap() == snapshot);
+        eprintln!(
+            "曲目={total} 快照={snapshot_bytes} 新增={added_bytes} 更新={update_bytes} 重复={} 写入次数={}/{}/{}",
+            repeat.bytes_written, stats.write_calls, update.write_calls, repeat.write_calls
+        );
+        let reloaded = load_persisted_index(&index_path, Some(&dirs)).unwrap();
+        assert_eq!(reloaded.index.len(), total + 1);
+        assert_eq!(
+            reloaded.index.get(&updated.id).unwrap().title,
+            updated.title
+        );
+        assert_eq!(
+            super::resolve_local_path_from_dir(&dir, &added.id).as_ref(),
+            Some(&added.path)
+        );
+        assert_eq!(
+            reloaded.index.get(&added.id).map(|t| t.title.as_str()),
+            Some("Newly Downloaded")
+        );
+        assert_eq!(
+            super::resolve_local_entry_from_dir(&dir, &added.id)
+                .map(|t| t.title.clone())
+                .as_deref(),
+            Some("Newly Downloaded")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_batch_survives_failed_append_and_bad_checksum() {
+        use super::index_store::journal_path_for;
+        use super::{load_persisted_index, path_id, scan_and_persist_dirs};
+        use std::fs;
+
+        let dir = temp_index_dir("scan-batch");
+        let dirs = vec![dir.to_string_lossy().into_owned()];
+        let path = dir.join("local-music-index.json");
+        let journal = journal_path_for(&path);
+        let first = dir.join("first.wav");
+        let second = dir.join("second.wav");
+        let third = dir.join("third.wav");
+        fs::write(&first, b"first").unwrap();
+        let base = scan_and_persist_dirs(dirs.clone(), None, &path).unwrap();
+        scan_and_persist_dirs(dirs.clone(), Some(&base), &path).unwrap();
+        assert!(!journal.exists());
+        fs::remove_file(&first).unwrap();
+        fs::write(&second, b"second").unwrap();
+        fs::create_dir(&journal).unwrap();
+        assert!(scan_and_persist_dirs(dirs.clone(), Some(&base), &path).is_err());
+        fs::remove_dir(&journal).unwrap();
+        let saved = load_persisted_index(&path, &dirs).unwrap();
+        assert!(saved.contains_key(&path_id(&first)));
+        assert!(!saved.contains_key(&path_id(&second)));
+
+        let next = scan_and_persist_dirs(dirs.clone(), Some(&saved), &path).unwrap();
+        let prefix = fs::read(&journal).unwrap();
+        fs::remove_file(&second).unwrap();
+        fs::write(&third, b"third").unwrap();
+        scan_and_persist_dirs(dirs.clone(), Some(&next), &path).unwrap();
+        let mut bytes = fs::read(&journal).unwrap();
+        let title = bytes[prefix.len()..]
+            .windows(5)
+            .position(|part| part == b"third")
+            .unwrap();
+        bytes[prefix.len() + title] = b'T';
+        fs::write(&journal, bytes).unwrap();
+        let recovered = load_persisted_index(&path, &dirs).unwrap();
+        assert_eq!(fs::read(&journal).unwrap(), prefix);
+        assert!(!recovered.contains_key(&path_id(&first)));
+        assert!(recovered.contains_key(&path_id(&second)));
+        assert!(!recovered.contains_key(&path_id(&third)));
+        scan_and_persist_dirs(dirs.clone(), Some(&recovered), &path).unwrap();
+        let latest = load_persisted_index(&path, &dirs).unwrap();
+        assert_eq!(latest.len(), 1);
+        assert!(latest.contains_key(&path_id(&third)));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn incremental_index_legacy_v2_compatibility_and_bounded_compaction() {
+        use super::index_store::{
+            journal_path_for, load_persisted_index, persist_single_upsert, CompactionPolicy,
+            INDEX_VERSION,
+        };
+        use std::sync::Arc;
+
+        let dir = temp_index_dir("legacy-v2");
+        let index_path = dir.join("local-music-index.json");
+        let dirs = vec![dir.to_string_lossy().to_string()];
+
+        let t0 = make_test_track(&dir, 0, "Legacy Zero");
+        let legacy_json = serde_json::json!({
+            "version": INDEX_VERSION,
+            "dirs": dirs,
+            "tracks": [t0],
+        });
+        std::fs::write(&index_path, serde_json::to_vec(&legacy_json).unwrap()).unwrap();
+
+        let loaded = load_persisted_index(&index_path, Some(&dirs)).unwrap();
+        assert_eq!(loaded.index.meta().base_generation, 0);
+        assert_eq!(loaded.index.len(), 1);
+
+        let policy = CompactionPolicy {
+            max_journal_ops: 2,
+            max_journal_bytes: 64 * 1024,
+            max_delta_entries: 4,
+        };
+        let t1 = Arc::new(make_test_track(&dir, 1, "Added One"));
+        let (idx1, st1) = persist_single_upsert(&loaded.index, t1, &index_path, policy).unwrap();
+        assert!(st1.appended_journal && !st1.rewrote_snapshot);
+
+        let t2 = Arc::new(make_test_track(&dir, 2, "Added Two"));
+        let (idx2, st2) = persist_single_upsert(&idx1, t2, &index_path, policy).unwrap();
+        assert!(st2.appended_journal && !st2.rewrote_snapshot);
+
+        let t3 = Arc::new(make_test_track(&dir, 3, "Triggers Compaction"));
+        let (idx3, st3) = persist_single_upsert(&idx2, t3, &index_path, policy).unwrap();
+        assert!(st3.rewrote_snapshot && st3.compacted);
+        assert_eq!(idx3.delta_len(), 0);
+        assert!(idx3.meta().base_generation != 0);
+        assert!(!journal_path_for(&index_path).exists());
+
+        let reloaded = load_persisted_index(&index_path, Some(&dirs)).unwrap();
+        assert_eq!(reloaded.index.len(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn incremental_index_corrupt_tail_stale_journal_and_batch_fault_recovery() {
+        use super::index_store::{
+            journal_path_for, load_persisted_index, persist_batch_delta, persist_single_upsert,
+            persist_single_upsert_with_fault, repair_journal_tail, save_full_snapshot,
+            CompactionPolicy, FaultInjection, LocalIndex, DEFAULT_COMPACTION_POLICY,
+        };
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        let dir = temp_index_dir("faults");
+        let index_path = dir.join("local-music-index.json");
+        let dirs = vec![dir.to_string_lossy().to_string()];
+
+        let t0 = Arc::new(make_test_track(&dir, 0, "Base Track"));
+        let mut map = HashMap::new();
+        map.insert(t0.id.clone(), Arc::clone(&t0));
+        let (idx0, _) = save_full_snapshot(
+            &LocalIndex::from_full_tracks(dirs.clone(), map),
+            &index_path,
+        )
+        .unwrap();
+
+        let t1 = Arc::new(make_test_track(&dir, 1, "Committed One"));
+        let (idx1, _) = persist_single_upsert(
+            &idx0,
+            Arc::clone(&t1),
+            &index_path,
+            DEFAULT_COMPACTION_POLICY,
+        )
+        .unwrap();
+
+        let t2 = Arc::new(make_test_track(&dir, 2, "Crashed Partial"));
+        let journal = journal_path_for(&index_path);
+        let prefix = std::fs::read(&journal).unwrap();
+        for skip_rollback in [false, true] {
+            let err = super::index_store::persist_batch_delta_impl(
+                &idx1,
+                vec![Arc::clone(&t2)],
+                vec![t0.id.clone()],
+                &index_path,
+                DEFAULT_COMPACTION_POLICY,
+                FaultInjection::FailJournalAfterBytes {
+                    prefix_bytes: 100,
+                    skip_rollback,
+                },
+            );
+            assert!(err.is_err());
+            if !skip_rollback {
+                assert_eq!(std::fs::read(&journal).unwrap(), prefix);
+            }
+        }
+
+        let loaded = load_persisted_index(&index_path, Some(&dirs)).unwrap();
+        assert!(loaded.recovered_corrupt_tail);
+        assert_eq!(loaded.index.len(), 2);
+        assert!(loaded.index.contains_key(&t0.id));
+        assert!(loaded.index.contains_key(&t1.id));
+        assert!(!loaded.index.contains_key(&t2.id));
+        assert!(super::resolve_local_entry_from_dir(&dir, &t0.id).is_some());
+        assert_eq!(std::fs::read(&journal).unwrap().len(), prefix.len() + 100);
+
+        let repaired = repair_journal_tail(&loaded.index, &index_path).unwrap();
+        assert!(!repaired.meta().journal_needs_truncate);
+
+        assert_eq!(std::fs::read(&journal).unwrap(), prefix);
+        let t3 = Arc::new(make_test_track(&dir, 3, "Batch Added"));
+        let (idx_batch, st_batch) = persist_batch_delta(
+            &repaired,
+            vec![Arc::clone(&t3)],
+            vec![t0.id.clone()],
+            &index_path,
+            DEFAULT_COMPACTION_POLICY,
+        )
+        .unwrap();
+        assert!(st_batch.appended_journal && !st_batch.rewrote_snapshot);
+        assert_eq!(idx_batch.len(), 2);
+        assert!(!idx_batch.contains_key(&t0.id));
+        assert!(idx_batch.contains_key(&t3.id));
+
+        let restarted = load_persisted_index(&index_path, Some(&dirs)).unwrap();
+        assert!(!restarted.index.contains_key(&t0.id));
+        assert!(restarted.index.contains_key(&t3.id));
+        assert!(super::resolve_local_entry_from_dir(&dir, &t0.id).is_none());
+        let compact_policy = CompactionPolicy {
+            max_journal_ops: 1,
+            max_journal_bytes: 64 * 1024,
+            max_delta_entries: 1,
+        };
+        let t4 = Arc::new(make_test_track(&dir, 4, "After Compaction"));
+        assert!(persist_single_upsert_with_fault(
+            &idx_batch,
+            Arc::clone(&t4),
+            &index_path,
+            compact_policy,
+            FaultInjection::FailSnapshotWrite,
+        )
+        .is_err());
+        let previous = load_persisted_index(&index_path, Some(&dirs)).unwrap();
+        assert_eq!(previous.index.len(), idx_batch.len());
+        assert!(!previous.index.contains_key(&t4.id));
+        let (idx_compacted, st_compacted) = persist_single_upsert_with_fault(
+            &idx_batch,
+            Arc::clone(&t4),
+            &index_path,
+            compact_policy,
+            FaultInjection::FailJournalRemoveAfterCompaction,
+        )
+        .unwrap();
+        assert!(st_compacted.rewrote_snapshot);
+        assert!(journal_path_for(&index_path).exists());
+
+        let after_restart = load_persisted_index(&index_path, Some(&dirs)).unwrap();
+        assert!(after_restart.ignored_stale_journal);
+        assert_eq!(after_restart.index.len(), idx_compacted.len());
+        assert!(after_restart.index.contains_key(&t4.id));
+        assert!(!after_restart.index.contains_key(&t0.id));
+
+        // 用同名目录模拟旧日志暂不可删除，失败后仍可从已提交的快照重试。
+        let journal = journal_path_for(&index_path);
+        std::fs::remove_file(&journal).unwrap();
+        std::fs::create_dir(&journal).unwrap();
+        assert!(repair_journal_tail(&idx_compacted, &index_path).is_err());
+        std::fs::remove_dir(&journal).unwrap();
+        let clean = repair_journal_tail(&idx_compacted, &index_path).unwrap();
+        assert!(!clean.meta().journal_needs_truncate);
+        assert!(clean.contains_key(&t4.id));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

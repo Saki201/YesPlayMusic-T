@@ -112,7 +112,14 @@
           {{ date }}
         </div>
         <div class="cover">
+          <PluginSlot
+            v-if="customCover"
+            name="player.cover"
+            platform="desktop"
+            :visible="showLyrics"
+          />
           <div
+            v-else
             class="cover-container"
             :style="
               thumbImageUrl ? { backgroundImage: `url(${thumbImageUrl})` } : {}
@@ -230,7 +237,13 @@
               </div>
             </div>
           </div>
-          <div class="progress-bar">
+          <PluginSlot
+            v-if="customProgress"
+            name="player.progress"
+            platform="desktop"
+            :visible="showLyrics"
+          />
+          <div v-else class="progress-bar">
             <span>{{ formatTrackTime(displayProgress) || '0:00' }}</span>
             <div class="slider">
               <vue-slider
@@ -333,7 +346,7 @@
               v-show="
                 isShowLyricTypeSwitch &&
                 $store.state.settings.showLyricsTranslation &&
-                lyricType === 'romaPronunciation'
+                lyricType === 'romanization'
               "
               :title="$t('player.PronunciationLyric')"
               @click="switchLyricType"
@@ -365,7 +378,14 @@
       </div>
     </div>
     <div class="right-side">
+      <PluginSlot
+        v-if="customLyrics"
+        name="player.lyrics"
+        platform="desktop"
+        :visible="showLyrics && rightPanel === 'lyrics'"
+      />
       <transition
+        v-else
         :name="layoutTransitionEnabled ? 'slide-fade' : ''"
         @enter="onLyricsPanelEnter"
       >
@@ -385,6 +405,7 @@
             v-memo="[
               highlightLyricIndex === index,
               settings.showLyricsTranslation,
+              lyricType,
               line,
             ]"
             class="line"
@@ -412,19 +433,18 @@
                 >
               </span>
               <span
-                v-else-if="line.contents[0]"
+                v-else-if="line.content"
                 @click.right="openLyricMenu($event, line, 0)"
-                >{{ line.contents[0] }}</span
+                >{{ line.content }}</span
               >
               <br />
               <span
                 v-if="
-                  line.contents[1] &&
-                  $store.state.settings.showLyricsTranslation
+                  line[lyricType] && $store.state.settings.showLyricsTranslation
                 "
                 class="translation"
                 @click.right="openLyricMenu($event, line, 1)"
-                >{{ line.contents[1] }}</span
+                >{{ line[lyricType] }}</span
               >
             </div>
           </div>
@@ -603,7 +623,7 @@ import {
   getTrackAvailableQualities,
   isAutoQualitySetting,
 } from '@/utils/audioFormat';
-import { getLyric, peekLyricCache } from '@/api/track';
+import { LyricsReader } from '@/playback/client/lyrics';
 import {
   getMusicCommentsNew,
   getCommentFloor,
@@ -611,10 +631,9 @@ import {
   postComment,
 } from '@/api/comment';
 import {
+  activeLyricIndex,
   createLyricProgress,
-  lyricParser,
   copyLyric,
-  matchSecondaryLyrics,
 } from '@/utils/lyrics';
 import {
   fullscreenState,
@@ -622,20 +641,27 @@ import {
   toggleFullscreen as toggleAppFullscreen,
 } from '@/utils/fullscreen';
 import ButtonIcon from '@/components/ButtonIcon.vue';
+import PluginSlot from '@/extensions/PluginSlot.vue';
+import { extensionManager } from '@/extensions/manager';
 import CommentItem from '@/components/CommentItem.vue';
 import CommentPageEnd from '@/components/CommentPageEnd.vue';
 import { extractCoverGradient } from '@/utils/coverPalette';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { hasListSource, getListSourcePath } from '@/utils/playList';
-import { isLocalTrackId } from '@/utils/Player';
+import { isLocalTrackId } from '@/playback/trackId';
 import { getBlurredImage, peekBlurredImage } from '@/utils/blurImage';
 import locale from '@/locale';
 
 const USER_SCROLL_RESUME_MS = 4500;
 
+function hasDesktopView(slot) {
+  return extensionManager.resolveSlot('desktop', slot).mode === 'plugin';
+}
+
 export default {
   name: 'Lyrics',
   components: {
+    PluginSlot,
     VueSlider,
     ButtonIcon,
     ContextMenu,
@@ -644,11 +670,7 @@ export default {
   },
   data() {
     return {
-      lyric: [],
-      tlyric: [],
-      romalyric: [],
-      lyricLoading: false,
-      lyricRequestSeq: 0,
+      lyricsReader: new LyricsReader(),
       layoutTransitionEnabled: false,
       layoutTransitionTimer: null,
       openWorkTimer: null,
@@ -662,7 +684,6 @@ export default {
       lastScrolledLyricKey: '',
       suppressNextCloseClick: false,
       suppressCloseClickTimer: null,
-      lyricType: 'translation', // or 'romaPronunciation'
       highlightLyricIndex: -1,
       isUserScrollingLyrics: false,
       userScrollTimer: null,
@@ -701,8 +722,21 @@ export default {
   },
   computed: {
     ...mapState(['player', 'settings', 'showLyrics']),
+    customCover() {
+      return hasDesktopView('player.cover');
+    },
+    customProgress() {
+      return hasDesktopView('player.progress');
+    },
+    customLyrics() {
+      return hasDesktopView('player.lyrics');
+    },
+    shadowSource() {
+      return this.customCover ? '' : this.bgImageUrl;
+    },
     lyricProgressVisible() {
       return (
+        !this.customLyrics &&
         this.showLyrics &&
         this.sheetState === 'open' &&
         !this.sheetAnimating &&
@@ -763,47 +797,19 @@ export default {
       return `${this.bgImageUrl}|${this.bgBlurFilter}`;
     },
     isShowLyricTypeSwitch() {
-      return this.romalyric.length > 0 && this.tlyric.length > 0;
+      return this.lyricsReader.switchable;
     },
     lyricToShow() {
-      return this.lyricType === 'translation'
-        ? this.lyricWithTranslation
-        : this.lyricWithRomaPronunciation;
+      return this.lyricsReader.lines;
+    },
+    lyricLoading() {
+      return this.lyricsReader.loading;
+    },
+    lyricType() {
+      return this.lyricsReader.mode;
     },
     isFullscreen() {
       return fullscreenState.active;
-    },
-    lyricWithTranslation() {
-      const lyricFiltered = this.lyric.filter(({ content }) =>
-        Boolean(content)
-      );
-      if (!lyricFiltered.length) return [];
-      const matched = matchSecondaryLyrics(lyricFiltered, this.tlyric);
-      return lyricFiltered.map((l, idx) => {
-        const contents = matched[idx] ? [l.content, matched[idx]] : [l.content];
-        return {
-          time: l.time,
-          content: l.content,
-          words: l.words,
-          contents,
-        };
-      });
-    },
-    lyricWithRomaPronunciation() {
-      const lyricFiltered = this.lyric.filter(({ content }) =>
-        Boolean(content)
-      );
-      if (!lyricFiltered.length) return [];
-      const matched = matchSecondaryLyrics(lyricFiltered, this.romalyric);
-      return lyricFiltered.map((l, idx) => {
-        const contents = matched[idx] ? [l.content, matched[idx]] : [l.content];
-        return {
-          time: l.time,
-          content: l.content,
-          words: l.words,
-          contents,
-        };
-      });
     },
     lyricFontSize() {
       return {
@@ -811,7 +817,7 @@ export default {
       };
     },
     noLyric() {
-      return this.lyric.length == 0;
+      return !this.customLyrics && this.lyricToShow.length === 0;
     },
     artist() {
       return this.currentTrack?.ar
@@ -875,6 +881,24 @@ export default {
     },
   },
   watch: {
+    customLyrics(active) {
+      this.clearUserScrollPause();
+      if (active) this.lyricsReader.dispose();
+      else this.getLyric();
+    },
+    shadowSource: {
+      immediate: true,
+      async handler(url) {
+        this.shadowBlurredUrl = '';
+        if (!url) return;
+        const options = { size: 128, blur: 8, mode: 'shadow' };
+        const blurred =
+          peekBlurredImage(url, options) ??
+          (await getBlurredImage(url, options));
+        if (url === this.shadowSource && blurred)
+          this.shadowBlurredUrl = blurred;
+      },
+    },
     lyricProgressVisible(visible) {
       this.lyricProgress?.refresh(visible ? 'auto' : undefined, {
         forceScroll: visible,
@@ -885,8 +909,8 @@ export default {
       this.lyricProgress?.refresh('auto', { forceScroll: false });
     },
     'player.playing': 'refreshLyricProgress',
-    'player._lastExplicitSeekGrace'(until) {
-      if (until > 0) this.lyricProgress?.refresh('auto', { forceScroll: true });
+    'player.seekSeq'() {
+      this.lyricProgress?.refresh('auto', { forceScroll: true });
     },
     bgBlurKey: {
       immediate: true,
@@ -903,7 +927,6 @@ export default {
           this.bgOrbB = '';
           this.bgLayerAPreblurred = false;
           this.bgLayerBPreblurred = false;
-          this.shadowBlurredUrl = '';
           this.activeBgLayer = 'a';
           this.background = '';
           this.lastCoverColorUrl = '';
@@ -921,23 +944,6 @@ export default {
           extraFilter,
           mode: 'orb',
         });
-        const cachedShadow = peekBlurredImage(newUrl, {
-          size: 128,
-          blur: 8,
-          mode: 'shadow',
-        });
-        if (cachedShadow) {
-          this.shadowBlurredUrl = cachedShadow;
-        } else {
-          this.shadowBlurredUrl = '';
-          getBlurredImage(newUrl, { size: 128, blur: 8, mode: 'shadow' }).then(
-            blurred => {
-              if (reqSeq !== this.blurRequestSeq) return;
-              if (blurred) this.shadowBlurredUrl = blurred;
-            }
-          );
-        }
-
         if (cachedBase !== undefined && cachedOrb !== undefined) {
           this.commitBgLayer(
             cachedBase || newUrl,
@@ -1008,7 +1014,7 @@ export default {
           this.sheetState = 'open';
           this.scheduleOpenSettle();
         }
-        if (isLocalTrackId(this.currentTrack?.id) && this.lyric.length === 0) {
+        if (isLocalTrackId(this.currentTrack?.id) && this.noLyric) {
           this.getLyric(true);
         }
         if (
@@ -1066,7 +1072,6 @@ export default {
     this.syncDarkTheme();
     initFullscreenSync();
     // 优先同步读取内存缓存：在首帧渲染前确定有词/无词布局，杜绝首开时的左右横向跳动
-    this.hydrateLyricFromMemory();
     this.getLyric();
     if (this.showLyrics) {
       this.frozenProgress = this.player.progress || 0;
@@ -1102,6 +1107,7 @@ export default {
     this.refreshLyricProgress();
   },
   beforeUnmount() {
+    this.lyricsReader.dispose();
     this._themeObserver?.disconnect?.();
     this._themeObserver = null;
     document.removeEventListener('visibilitychange', this.refreshLyricProgress);
@@ -1190,15 +1196,7 @@ export default {
       if (this.rightPanel !== 'lyrics') return;
       const lines = this.lyricToShow;
       if (!lines.length) return;
-      const progress = this.player.seek(null, false) ?? 0;
-      let low = 0;
-      let high = lines.length;
-      while (low < high) {
-        const mid = (low + high) >>> 1;
-        if (lines[mid].time <= progress) low = mid + 1;
-        else high = mid;
-      }
-      const index = low - 1;
+      const index = activeLyricIndex(lines, this.player.seek());
       const key = `${this.currentTrack?.id || ''}:${index}:${this.rightPanel}`;
       const needHighlight = index !== this.highlightLyricIndex;
       if (needHighlight) this.highlightLyricIndex = index;
@@ -1322,11 +1320,7 @@ export default {
       this.player.playOrPause();
     },
     playNextTrack() {
-      if (this.player.isPersonalFM) {
-        this.player.playNextFMTrack();
-      } else {
-        this.player.playNextTrack();
-      }
+      this.player.playNextTrack();
     },
     openQualityMenu(e) {
       this.$refs.qualityMenu.openMenu(e);
@@ -1661,98 +1655,28 @@ export default {
         }
       }, 360);
     },
-    applyParsedLyricData(data) {
-      if (!data?.lrc?.lyric && !data?.yrc?.lyric) {
-        this.lyric = [];
-        this.tlyric = [];
-        this.romalyric = [];
-        return false;
-      }
-      let { lyric, tlyric, romalyric } = lyricParser(data);
-      lyric = lyric.filter(l => !/^作(词|曲)\s*(:|：)\s*无$/.exec(l.content));
-      let includeAM =
-        lyric.length <= 10 &&
-        lyric.map(l => l.content).includes('纯音乐，请欣赏');
-      if (includeAM) {
-        let reg = /^作(词|曲)\s*(:|：)\s*/;
-        let author = this.currentTrack?.ar?.[0]?.name;
-        lyric = lyric.filter(l => {
-          let regExpArr = l.content.match(reg);
-          return !regExpArr || l.content.replace(regExpArr[0], '') !== author;
-        });
-      }
-      if (lyric.length === 1 && includeAM) {
-        this.lyric = [];
-        this.tlyric = [];
-        this.romalyric = [];
-        return false;
-      }
-      this.lyric = lyric;
-      this.tlyric = tlyric;
-      this.romalyric = romalyric;
-      if (tlyric.length * romalyric.length > 0) {
-        this.lyricType = 'translation';
-      } else {
-        this.lyricType = lyric.length > 0 ? 'translation' : 'romaPronunciation';
-      }
-      return true;
-    },
-    hydrateLyricFromMemory() {
-      const id = this.currentTrack?.id;
-      if (!id) return false;
-      const cached = peekLyricCache(id);
-      if (!cached) return false;
-      this.applyParsedLyricData(cached);
-      this.lyricLoading = false;
-      return true;
-    },
-    getLyric(reloadLocal = false) {
-      const reqSeq = ++this.lyricRequestSeq;
-      if (!this.currentTrack?.id) {
-        this.lyric = [];
-        this.tlyric = [];
-        this.romalyric = [];
-        this.lyricLoading = false;
-        return;
-      }
-      const hydrated = this.hydrateLyricFromMemory();
-      if (!hydrated) {
-        this.lyricLoading = true;
-      }
-      return getLyric(this.currentTrack.id, { reloadLocal })
-        .then(data => {
-          if (reqSeq !== this.lyricRequestSeq) return false;
-          const hasLyrics = this.applyParsedLyricData(data);
-          this.lyricLoading = false;
+    async getLyric(reloadLocal = false) {
+      if (this.customLyrics) return;
+      const applied = await this.lyricsReader.load(
+        this.currentTrack,
+        reloadLocal
+      );
+      if (!applied || !this.showLyrics) return;
+      if (!this.layoutTransitionTimer) {
+        requestAnimationFrame(() => {
           if (this.showLyrics && !this.layoutTransitionTimer) {
-            // 首次展开期间若因冷请求延迟结束，先在无过渡态下静默就位，下一帧再恢复交互过渡
-            requestAnimationFrame(() => {
-              if (this.showLyrics && !this.layoutTransitionTimer) {
-                this.layoutTransitionEnabled = true;
-              }
-            });
+            this.layoutTransitionEnabled = true;
           }
-          if (hasLyrics && this.showLyrics && this.rightPanel === 'lyrics') {
-            this.$nextTick(() => {
-              requestAnimationFrame(() => {
-                this.syncHighlightAndScroll('auto');
-              });
-            });
-          }
-          return hasLyrics;
-        })
-        .catch(() => {
-          if (reqSeq !== this.lyricRequestSeq) return false;
-          this.lyric = [];
-          this.tlyric = [];
-          this.romalyric = [];
-          this.lyricLoading = false;
-          return false;
         });
+      }
+      if (!this.noLyric && this.rightPanel === 'lyrics') {
+        this.$nextTick(() => {
+          requestAnimationFrame(() => this.syncHighlightAndScroll('auto'));
+        });
+      }
     },
     switchLyricType() {
-      this.lyricType =
-        this.lyricType === 'translation' ? 'romaPronunciation' : 'translation';
+      this.lyricsReader.toggle();
       this.$nextTick(() => {
         this.scrollToCurrentLyric('auto');
       });
@@ -1761,14 +1685,10 @@ export default {
       return formatTrackTime(value);
     },
     clickLyricLine(value, startPlay = false) {
-      // TODO: 双击选择还会选中文字，考虑搞个右键菜单复制歌词
-      let jumpFlag = false;
-      this.lyric.filter(function (item) {
-        if (item.content == '纯音乐，请欣赏') {
-          jumpFlag = true;
-        }
-      });
-      if (window.getSelection().toString().length === 0 && !jumpFlag) {
+      if (
+        !window.getSelection().toString() &&
+        !this.lyricToShow.some(line => line.content === '纯音乐，请欣赏')
+      ) {
         this.clearUserScrollPause();
         this.player.seek(value);
         this.$nextTick(() => {
@@ -1780,7 +1700,10 @@ export default {
       }
     },
     openLyricMenu(e, lyric, idx) {
-      this.rightClickLyric = { ...lyric, idx };
+      this.rightClickLyric = {
+        contents: [lyric.content, lyric[this.lyricType]],
+        idx,
+      };
       this.$refs.lyricMenu.openMenu(e);
       e.preventDefault();
     },

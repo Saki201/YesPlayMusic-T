@@ -171,16 +171,12 @@
         <MvRow :mvs="liked.mvs" />
       </div>
 
-      <div v-if="visitedTabs.cloudDisk" v-show="currentTab === 'cloudDisk'">
-        <TrackList
-          :id="-8"
-          :tracks="liked.cloudDisk"
-          :column-number="3"
-          type="cloudDisk"
-          dbclick-track-func="playCloudDisk"
-          :extra-context-menu-item="['removeTrackFromCloudDisk']"
-        />
-      </div>
+      <CloudLibrary
+        v-if="visitedTabs.cloudDisk"
+        v-show="currentTab === 'cloudDisk'"
+        ref="cloud"
+        :active="active && currentTab === 'cloudDisk'"
+      />
 
       <div v-if="visitedTabs.playHistory" v-show="currentTab === 'playHistory'">
         <button
@@ -288,6 +284,7 @@ import NProgress from 'nprogress';
 import locale from '@/locale';
 
 import ContextMenu from '@/components/ContextMenu.vue';
+import CloudLibrary from '@/components/CloudLibrary.vue';
 import TrackList from '@/components/TrackList.vue';
 import CoverRow from '@/components/CoverRow.vue';
 import SvgIcon from '@/components/SvgIcon.vue';
@@ -305,7 +302,14 @@ function extractLyricPart(rawLyric) {
 
 export default {
   name: 'Library',
-  components: { SvgIcon, CoverRow, TrackList, MvRow, ContextMenu },
+  components: {
+    SvgIcon,
+    CoverRow,
+    TrackList,
+    MvRow,
+    ContextMenu,
+    CloudLibrary,
+  },
   props: {
     active: { type: Boolean, default: true },
   },
@@ -425,7 +429,6 @@ export default {
       if (tab === 'albums') this.$store.dispatch('fetchLikedAlbums');
       else if (tab === 'artists') this.$store.dispatch('fetchLikedArtists');
       else if (tab === 'mvs') this.$store.dispatch('fetchLikedMVs');
-      else if (tab === 'cloudDisk') this.$store.dispatch('fetchCloudDisk');
       else if (tab === 'playHistory') this.$store.dispatch('fetchPlayHistory');
       else if (tab === 'localMusic' && !this.localMusic.tracks.length) {
         this.loadLocalMusic();
@@ -583,21 +586,18 @@ export default {
     selectUploadFiles() {
       this.$refs.cloudDiskUploadInput.click();
     },
-    uploadSongToCloudDisk(e) {
-      const files = e.target.files;
-      if (!files?.[0]) return;
-      uploadSong(files[0]).then(result => {
-        if (result.code === 200) {
-          const newCloudDisk = [
-            result.privateCloud,
-            ...(this.liked.cloudDisk || []),
-          ];
-          this.$store.commit('updateLikedXXX', {
-            name: 'cloudDisk',
-            data: newCloudDisk,
-          });
-        }
-      });
+    async uploadSongToCloudDisk(event) {
+      const [file] = event.target.files;
+      if (!file) return;
+      event.target.value = '';
+      const account = this.data.user.userId;
+      try {
+        const result = await uploadSong(file);
+        if (result.code !== 200) throw new Error(result.message || '上传失败');
+        if (account === this.data.user.userId) this.$refs.cloud?.refresh();
+      } catch (err) {
+        this.showToast(err.message);
+      }
     },
   },
 };

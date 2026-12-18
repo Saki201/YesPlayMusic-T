@@ -88,13 +88,15 @@ export default {
     confirm() {
       this.updateData({ key: 'user', value: this.activeUser });
       this.updateData({ key: 'loginMode', value: 'username' });
+      const liked = this.$store.state.liked;
       userPlaylist({
         uid: this.activeUser.userId,
         limit: 1,
       }).then(data => {
+        if (this.$store.state.liked !== liked) return;
         this.updateData({
           key: 'likedSongPlaylistID',
-          value: data.playlist[0].id,
+          value: data.playlist?.[0]?.id,
         });
         this.$router.push({ path: '/library' });
       });

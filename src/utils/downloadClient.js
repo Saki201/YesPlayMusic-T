@@ -2,7 +2,6 @@
  * LX 自定义音源（QuickJS 沙箱）与多线程批量下载队列的前端统一桥接客户端
  */
 import store from '@/store';
-import { getCookie } from '@/utils/auth';
 import { isAndroidEnv } from '@/utils/mobile';
 
 const isTauri = () =>
@@ -15,16 +14,6 @@ function invokeCmd(cmd, payload = {}) {
     return Promise.resolve(null);
   }
   return window.__TAURI__.core.invoke(cmd, payload);
-}
-
-/** 构造当前有效网易云登录 Cookie（仅内存透传给 Rust 官方下载解析，不落盘） */
-export function buildSessionCookie() {
-  const pairs = [];
-  for (const key of ['MUSIC_U', '__csrf', 'NMTID', 'JSESSIONID-WYYY']) {
-    const val = getCookie(key);
-    if (val) pairs.push(`${key}=${val}`);
-  }
-  return pairs.join('; ');
 }
 
 /** 标准化任意歌单/专辑/推荐曲目对象为 Rust 批量下载入参 */
@@ -64,14 +53,6 @@ export function normalizeTrackForDownload(track, index = null) {
       },
     },
   };
-}
-
-/** 将当前会话 Cookie 同步到 Rust 下载引擎（登出时传入空串立即清除内存残留凭据） */
-export async function syncDownloadSessionCookie(cookie = null) {
-  const val = cookie === null ? buildSessionCookie() : String(cookie || '');
-  return invokeCmd('download_set_session_cookie', { cookie: val }).catch(
-    () => null
-  );
 }
 
 const inFlightAndroidPublishes = new Set();
@@ -207,6 +188,44 @@ function scheduleProgressRefresh() {
   }, 400);
 }
 
+function normalizeTaskView(task) {
+  if (!task || typeof task !== 'object') return task;
+  return {
+    artist: '',
+    album: '',
+    trackNumber: null,
+    year: null,
+    durationMs: 0,
+    coverUrl: '',
+    listName: '',
+    listIndex: null,
+    folderMode: '',
+    requestedQuality: '',
+    actualQuality: '',
+    sourceLabel: '',
+    downloadedBytes: 0,
+    totalBytes: 0,
+    speedBytesPerSec: 0,
+    percent: 0,
+    savedPath: '',
+    relativeDir: '',
+    ext: '',
+    error: '',
+    wroteCover: false,
+    wroteLyric: false,
+    wroteLrcFile: false,
+    androidUri: '',
+    androidPublishState: '',
+    androidPublishMime: '',
+    androidPublishName: '',
+    androidPublishToken: '',
+    createdAt: 0,
+    finishedAt: 0,
+    runGen: 0,
+    ...task,
+  };
+}
+
 function applyDownloadSnapshot(state) {
   if (!Number.isFinite(state?.rev) || state.rev < lastStateRev) return;
   const progressRev = Number.isFinite(state.progressRev)
@@ -217,7 +236,10 @@ function applyDownloadSnapshot(state) {
   lastProgressRev = progressRev;
   clearTimeout(progressRefreshTimer);
   progressRefreshTimer = undefined;
-  store.commit('updateDownloadState', state);
+  const normalizedState = Array.isArray(state.tasks)
+    ? { ...state, tasks: state.tasks.map(normalizeTaskView) }
+    : state;
+  store.commit('updateDownloadState', normalizedState);
   taskIndex = new Map(
     store.state.downloadState.tasks.map(task => [task.id, task])
   );
@@ -380,7 +402,6 @@ export async function initLxAndDownloadBridge() {
   if (!isTauri()) return;
   window.addEventListener('focus', recoverDownloadListeners);
   await recoverDownloadListeners();
-  await syncDownloadSessionCookie();
   await Promise.all([refreshLxState(), refreshDownloadState()]);
 }
 

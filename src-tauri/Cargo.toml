@@ -1,9 +1,13 @@
 [package]
 name = "yesplaymusic-t"
-version = "1.4.7"
+version = "2.0.0"
 description = "YesPlayMusic 的 Windows Tauri 重构版"
 authors = ["qier222"]
 edition = "2021"
+
+[features]
+# 仅供独立性能基准构建使用，正式客户端使用内嵌前端。
+audio-benchmark = ["windows/Win32_System_WindowsProgramming"]
 
 [lib]
 name = "yesplaymusic_lib"
@@ -51,9 +55,10 @@ hex = "0.4"
 # 自动更新检查（GitHub Releases）
 semver = "1"
 
-# Android 交叉编译启用 rquickjs bindgen（x86_64 Windows 使用内置预编译绑定，无需 libclang）
+# Android 交叉编译启用 rquickjs bindgen（x86_64 Windows 使用内置预编译绑定，无需 libclang）与无头 JNI 桥（复用 Cargo.lock 既有 jni 0.21）
 [target.'cfg(target_os = "android")'.dependencies]
 rquickjs = { version = "0.15", features = ["futures", "array-buffer", "bindgen"] }
+jni = { version = "0.21", default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }
@@ -65,25 +70,32 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
-# Windows/桌面原生 SMTC 媒体控制与 Discord RPC
+# Windows/桌面原生 SMTC 媒体控制、Discord RPC 与纯 Rust 原生音频解码（x64 / ARM64，MPL-2.0）
 souvlaki = "0.8"
 discord-rich-presence = "0.2"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "aac", "isomp4", "wav", "pcm", "ogg", "vorbis", "alac", "opt-simd"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
 windows = { version = "0.58", features = [
+  "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
+  "Win32_Media_Multimedia",
+  "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_Memory",
   "Win32_System_Threading",
   "Win32_UI_Controls",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }
 

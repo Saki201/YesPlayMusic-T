@@ -180,22 +180,12 @@
     </div>
 
     <!-- 5. 云盘 -->
-    <div
+    <CloudLibrary
       v-if="visited.cloudDisk"
       v-show="currentTab === 'cloudDisk'"
       class="tab-panel"
-    >
-      <TrackList
-        v-if="liked.cloudDisk.length"
-        :id="-8"
-        :tracks="liked.cloudDisk"
-        :column-number="1"
-        type="cloudDisk"
-        dbclick-track-func="playCloudDisk"
-        :extra-context-menu-item="['removeTrackFromCloudDisk']"
-      />
-      <div v-else class="empty-tip">云盘暂无歌曲</div>
-    </div>
+      :active="active && currentTab === 'cloudDisk'"
+    />
 
     <!-- 6. 本地音乐 -->
     <div
@@ -255,12 +245,13 @@ import {
   pickLocalMusicDir,
   scanLocalMusicDirs,
 } from '@/utils/localMusicClient';
+import CloudLibrary from '@/components/CloudLibrary.vue';
 import TrackList from '@/components/TrackList.vue';
 import locale from '@/locale';
 
 export default {
   name: 'MobileLibrary',
-  components: { TrackList },
+  components: { TrackList, CloudLibrary },
   props: {
     active: { type: Boolean, default: true },
   },
@@ -367,7 +358,6 @@ export default {
       if (tab === 'albums') this.$store.dispatch('fetchLikedAlbums');
       else if (tab === 'artists') this.$store.dispatch('fetchLikedArtists');
       else if (tab === 'playHistory') this.$store.dispatch('fetchPlayHistory');
-      else if (tab === 'cloudDisk') this.$store.dispatch('fetchCloudDisk');
       else if (tab === 'localMusic') this.loadLocalMusic();
     },
     coverOf(item) {

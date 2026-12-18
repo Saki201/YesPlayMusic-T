@@ -1,3 +1,5 @@
+import { getPlatformAdapter } from '@/utils/platformAdapter';
+
 const SETTINGS_MUTATIONS = new Set([
   'updateSettings',
   'changeLang',
@@ -10,8 +12,7 @@ const SETTINGS_MUTATIONS = new Set([
 ]);
 
 export function getSendSettingsPlugin() {
-  const electron = window.require('electron');
-  const ipcRenderer = electron.ipcRenderer;
+  const adapter = getPlatformAdapter();
   return store => {
     let timer = null;
     const flush = () => {
@@ -19,7 +20,9 @@ export function getSendSettingsPlugin() {
         clearTimeout(timer);
         timer = null;
       }
-      ipcRenderer.send('settings', store.state.settings);
+      if (adapter.capabilities.hasIpc) {
+        adapter.ipc.send('settings', store.state.settings);
+      }
     };
 
     store.subscribe(mutation => {

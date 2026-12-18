@@ -1,11 +1,11 @@
 import Dexie from 'dexie';
 import store from '@/store';
-import { fetchWithTimeout } from '@/utils/request';
 import {
   extToAudioMime,
   normalizeExt,
   validateAndResolveAudioMime,
 } from '@/utils/audioFormat';
+import { isLocalTrackId, normalizeTrackId } from '@/utils/requestCache';
 
 const db = new Dexie('yesplaymusic');
 
@@ -47,8 +47,36 @@ async function waitPendingClear() {
 }
 const sourceDownloads = new Map();
 const deletedSeqById = new Map();
+let playbackScope = 'guest';
 let cacheClearEpoch = 0;
 let sourceMutationSeq = 0;
+
+// v4 表使用内联主键。旧数字键和纯数字字符串没有账号归属，保留原记录供旧版读取。
+function cacheKey(id) {
+  return playbackScope + ':' + normalizeTrackId(id);
+}
+
+export function getPlaybackCacheScope() {
+  return playbackScope;
+}
+
+function invalidateCacheRequests() {
+  cacheClearEpoch++;
+  deletedSeqById.clear();
+  cancelAudioDownloads();
+}
+
+function cancelAudioDownloads() {
+  for (const { controller } of sourceDownloads.values()) controller.abort();
+  sourceDownloads.clear();
+}
+
+export function setPlaybackCacheScope(scope) {
+  if (scope === playbackScope) return;
+  playbackScope = scope;
+  invalidateCacheRequests();
+}
+
 // 仅限制单个音源文件，总缓存容量仍由用户设置的 cacheLimit 决定。
 const MAX_SINGLE_SOURCE_CACHE_BYTES = 100 * 1024 * 1024;
 const metadataLimits = { trackDetail: 5000, lyric: 1000, album: 500 };
@@ -131,10 +159,23 @@ function queueSourceWrite(write) {
   return result;
 }
 
+async function syncNativeCache(clear = false) {
+  const core = process.env.IS_TAURI && globalThis.__TAURI__?.core;
+  if (!core) return;
+  const { cacheLimit, automaticallyCacheSongs } = store.state.settings;
+  const limitBytes = cacheLimit
+    ? Math.max(0, Number(cacheLimit) * 1024 ** 2 - tracksCacheBytes)
+    : null;
+  return core.invoke('playback_cache', {
+    clear,
+    enabled: Boolean(automaticallyCacheSongs),
+    limitBytes,
+  });
+}
+
 async function deleteExcessCache() {
   const limit = store.state.settings.cacheLimit;
-  if (limit === false) return;
-  const maxBytes = Number(limit) * 1024 ** 2;
+  const maxBytes = limit ? Number(limit) * 1024 ** 2 : Infinity;
   let removedAny = false;
   while (tracksCacheBytes > maxBytes) {
     const batch = await db.trackSources
@@ -143,17 +184,20 @@ async function deleteExcessCache() {
       .toArray();
     if (!batch.length) break;
     const keysToDelete = [];
+    let removedBytes = 0;
     for (const item of batch) {
-      if (tracksCacheBytes <= maxBytes) break;
+      if (tracksCacheBytes - removedBytes <= maxBytes) break;
       keysToDelete.push(item.id);
-      tracksCacheBytes -= getSourceByteSize(item);
-      tracksCacheCount--;
+      removedBytes += getSourceByteSize(item);
     }
     if (!keysToDelete.length) break;
     await db.trackSources.bulkDelete(keysToDelete);
+    tracksCacheBytes -= removedBytes;
+    tracksCacheCount -= keysToDelete.length;
     removedAny = true;
   }
   if (removedAny) persistSourceTotals();
+  await syncNativeCache();
 }
 
 function scheduleMetadataCleanup() {
@@ -178,16 +222,18 @@ function scheduleMetadataCleanup() {
   }, 30000);
 }
 
-function initCacheMaintenance() {
-  queueSourceWrite(deleteExcessCache).catch(() => {});
-  scheduleMetadataCleanup();
+export function updateCachePolicy() {
+  if (!store.state.settings.automaticallyCacheSongs) cancelAudioDownloads();
+  queueSourceWrite(deleteExcessCache).catch(() =>
+    console.warn('[播放] 缓存维护失败')
+  );
 }
 
 if (typeof window !== 'undefined') {
   if (window.requestIdleCallback) {
-    window.requestIdleCallback(initCacheMaintenance, { timeout: 5000 });
+    window.requestIdleCallback(scheduleMetadataCleanup, { timeout: 5000 });
   } else {
-    setTimeout(initCacheMaintenance, 3000);
+    setTimeout(scheduleMetadataCleanup, 3000);
   }
 }
 
@@ -199,67 +245,85 @@ export function getSourceCacheVersion() {
   return { clearEpoch: cacheClearEpoch, mutationSeq: sourceMutationSeq };
 }
 
+function shareDownload(task, signal) {
+  task.consumers++;
+  if (!signal) return task.download;
+  const release = () => {
+    if (--task.consumers === 0) task.controller.abort();
+  };
+  signal.addEventListener('abort', release, { once: true });
+  return task.download.finally(() =>
+    signal.removeEventListener('abort', release)
+  );
+}
+
 export function cacheTrackSource(
   trackInfo,
   url,
   bitRate,
   from = 'netease',
-  meta = {}
+  meta = {},
+  signal
 ) {
-  if (!process.env.IS_ELECTRON) return Promise.resolve(null);
-  const id = Number(trackInfo.id);
-  const key = String(id);
-  const downloadKey = JSON.stringify([
-    key,
-    from,
-    meta.level || bitRate,
-    meta.lxScriptId || '',
-    meta.lxScriptVersion || '',
-  ]);
+  if (!process.env.IS_ELECTRON || signal?.aborted) return Promise.resolve(null);
+  const id = cacheKey(trackInfo.id);
+  const downloadKey =
+    id +
+    '!' +
+    JSON.stringify([
+      from,
+      meta.level || bitRate,
+      meta.ext || meta.mime || '',
+      meta.lxScriptId || '',
+      meta.lxScriptVersion || '',
+      meta.contentVersion || '',
+    ]);
   const { clearEpoch, mutationSeq } =
     meta.cacheVersion ?? getSourceCacheVersion();
   const wasInvalidated = () =>
     cacheClearEpoch !== clearEpoch ||
-    (deletedSeqById.get(key) ?? 0) > mutationSeq;
+    (deletedSeqById.get(id) ?? 0) > mutationSeq;
   if (wasInvalidated()) return Promise.resolve(null);
   const pending = sourceDownloads.get(downloadKey);
-  if (pending && !pending.wasInvalidated()) return pending.download;
-  const name = trackInfo.name;
-  const artist =
-    (trackInfo.ar && trackInfo.ar[0]?.name) ||
-    (trackInfo.artists && trackInfo.artists[0]?.name) ||
-    'Unknown';
-  // 使用 fetch + blob 让 Chromium 直接走磁盘/Blob 存储，避免 40-100MB FLAC ArrayBuffer 挤爆渲染进程 JS 堆，且具备超时保护
-  const download = fetchWithTimeout(url, { method: 'GET' }, 90000)
+  if (pending && !pending.controller.signal.aborted)
+    return shareDownload(pending, signal);
+  // 超时和账号撤销都要覆盖响应体读取，避免切换后继续下载大文件。
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  const download = fetch(url, { signal: controller.signal })
     .then(async response => {
-      if (!response.ok) return null;
+      if (!response.ok || controller.signal.aborted || wasInvalidated())
+        return null;
+      const length = Number(response.headers.get('content-length'));
+      if (length > MAX_SINGLE_SOURCE_CACHE_BYTES) {
+        controller.abort();
+        return null;
+      }
       const rawBlob = await response.blob();
+      clearTimeout(timeout);
       if (
-        !(rawBlob instanceof Blob) ||
+        controller.signal.aborted ||
         rawBlob.size === 0 ||
         rawBlob.size > MAX_SINGLE_SOURCE_CACHE_BYTES
       ) {
         return null;
       }
-      const headerSlice = rawBlob.slice(0, Math.min(rawBlob.size, 65536));
-      const headerBuf = await headerSlice.arrayBuffer();
+      if (
+        response.status === 206 &&
+        response.headers.get('content-range') !==
+          `bytes 0-${rawBlob.size - 1}/${rawBlob.size}`
+      )
+        return null;
+      const headerBuf = await rawBlob.slice(0, 65536).arrayBuffer();
       const contentType =
-        response.headers?.get('content-type') ||
-        rawBlob.type ||
-        meta.mime ||
-        '';
+        response.headers.get('content-type') || rawBlob.type || meta.mime || '';
       const resolved = validateAndResolveAudioMime(
         contentType,
         headerBuf,
         meta.ext || '',
         url
       );
-      if (!resolved) {
-        console.warn(
-          `[db.js] 跳过非音频响应缓存 👉 ${name} (Content-Type: ${contentType || 'unknown'}, size: ${rawBlob.size})`
-        );
-        return null;
-      }
+      if (!resolved) return null;
 
       const mime = resolved.mime || extToAudioMime(meta.ext);
       const ext = resolved.ext || normalizeExt(meta.ext);
@@ -272,7 +336,7 @@ export function cacheTrackSource(
           : rawBlob;
 
       const record = {
-        id,
+        id: downloadKey,
         source: typedBlob,
         size: typedBlob.size,
         bitRate,
@@ -282,14 +346,12 @@ export function cacheTrackSource(
         level,
         lxScriptId: meta.lxScriptId || '',
         lxScriptVersion: meta.lxScriptVersion || '',
-        name,
-        artist,
         createTime: Date.now(),
       };
       const written = await queueSourceWrite(async () => {
-        if (wasInvalidated()) return false;
+        if (controller.signal.aborted || wasInvalidated()) return false;
         const previous = await db.trackSources.get(record.id);
-        if (wasInvalidated()) return false;
+        if (controller.signal.aborted || wasInvalidated()) return false;
         await db.trackSources.put(record);
         tracksCacheBytes += record.size - getSourceByteSize(previous);
         if (!previous) tracksCacheCount++;
@@ -297,11 +359,9 @@ export function cacheTrackSource(
         await deleteExcessCache();
         return true;
       });
-      if (!written) return null;
-      console.debug(
-        `[debug][db.js] cached track 👉 ${name} by ${artist} (${mime || ext || 'audio'})`
-      );
+      if (!written || wasInvalidated()) return null;
       return {
+        cacheKey: downloadKey,
         trackID: trackInfo.id,
         bitRate,
         mime,
@@ -310,24 +370,43 @@ export function cacheTrackSource(
         blob: typedBlob,
       };
     })
+    .catch(error => {
+      if (controller.signal.aborted) return null;
+      throw error;
+    })
     .finally(() => {
+      clearTimeout(timeout);
       if (sourceDownloads.get(downloadKey)?.download === download) {
         sourceDownloads.delete(downloadKey);
       }
     });
-  sourceDownloads.set(downloadKey, { download, wasInvalidated });
-  return download;
+  const task = { id, download, controller, consumers: 0 };
+  sourceDownloads.set(downloadKey, task);
+  return shareDownload(task, signal);
 }
 
-export async function getTrackSource(id) {
-  await waitPendingClear();
+// 同一范围内包含过渡版单键和当前各来源、质量、编码与版本的记录。
+function sourceVariants(key) {
+  return db.trackSources
+    .where('id')
+    .between(key, key + '!\uffff', true, true)
+    .toArray();
+}
+
+export async function getTrackSource(id, select) {
   const epoch = cacheClearEpoch;
-  const track = await db.trackSources.get(Number(id));
-  if (!track || cacheClearEpoch !== epoch) return null;
-  console.debug(
-    `[debug][db.js] get track from cache 👉 ${track.name} by ${track.artist}`
-  );
-  return track;
+  const key = cacheKey(id);
+  const seq = sourceMutationSeq;
+  await waitPendingClear();
+  const records = await sourceVariants(key);
+  if (
+    !records.length ||
+    cacheClearEpoch !== epoch ||
+    deletedSeqById.get(key) > seq
+  )
+    return null;
+  records.sort((a, b) => b.createTime - a.createTime);
+  return select ? select(records) : records[0];
 }
 
 /** 将旧版的 ArrayBuffer 缓存迁移到 Blob，避免后续播放重复分配大块内存。 */
@@ -358,16 +437,25 @@ export function migrateTrackSourceToBlob(
   }).catch(() => {});
 }
 
-/** 删除指定歌曲的音源缓存（切换音质时使用，避免命中旧音质缓存） */
-export function deleteTrackSource(id) {
-  const numericId = Number(id);
-  deletedSeqById.set(String(numericId), ++sourceMutationSeq);
+/** 解码失败时仅删除命中的版本。 */
+export function deleteTrackSource(id, variant) {
+  const key = cacheKey(id);
+  if (variant && variant !== key && !variant.startsWith(key + '!'))
+    return Promise.resolve();
+  deletedSeqById.set(key, ++sourceMutationSeq);
+  for (const [downloadKey, pending] of sourceDownloads) {
+    if (pending.id !== key || (variant && variant !== downloadKey)) continue;
+    pending.controller.abort();
+    sourceDownloads.delete(downloadKey);
+  }
   return queueSourceWrite(async () => {
-    const previous = await db.trackSources.get(numericId);
-    if (!previous) return;
-    await db.trackSources.delete(numericId);
-    tracksCacheBytes -= getSourceByteSize(previous);
-    tracksCacheCount--;
+    const records = variant
+      ? [await db.trackSources.get(variant)].filter(Boolean)
+      : await sourceVariants(key);
+    if (!records.length) return;
+    await db.trackSources.bulkDelete(records.map(record => record.id));
+    for (const record of records) tracksCacheBytes -= getSourceByteSize(record);
+    tracksCacheCount -= records.length;
     persistSourceTotals();
   });
 }
@@ -375,124 +463,106 @@ export function deleteTrackSource(id) {
 export async function cacheTrackDetailsBulk(
   tracks,
   privileges,
-  expectedClearEpoch
+  expectedClearEpoch = cacheClearEpoch
 ) {
   await waitPendingClear();
-  if (expectedClearEpoch != null && expectedClearEpoch !== cacheClearEpoch)
-    return;
+  if (expectedClearEpoch !== cacheClearEpoch) return;
+  const onlineTracks = tracks.filter(
+    track => track && track.id != null && !isLocalTrackId(track.id)
+  );
+  if (!onlineTracks.length) return;
   const updateTime = Date.now();
   return db.trackDetail
     .bulkPut(
-      tracks.filter(Boolean).map(track => ({
-        id: track.id,
-        detail: track,
-        privileges: privileges.get(track.id),
-        updateTime,
-      }))
+      onlineTracks.map(track => {
+        const normalizedId = normalizeTrackId(track.id);
+        return {
+          id: cacheKey(normalizedId),
+          detail: track,
+          privileges:
+            privileges?.get(track.id) ?? privileges?.get(normalizedId),
+          updateTime,
+        };
+      })
     )
     .then(scheduleMetadataCleanup)
     .catch(() => {});
 }
 
 export async function getTrackDetailFromCache(ids) {
-  await waitPendingClear();
   const epoch = cacheClearEpoch;
-  const orderedIds = ids.map(String);
+  await waitPendingClear();
+  if (epoch !== cacheClearEpoch) return;
+  const orderedIds = ids.map(normalizeTrackId).filter(Boolean);
+  if (!orderedIds.length) return;
+  if (orderedIds.some(isLocalTrackId)) return;
   const uniqueIds = [...new Set(orderedIds)];
-  const primaryKeys = uniqueIds.map(id => {
-    const number = Number(id);
-    return String(number) === id && Number.isFinite(number) ? number : id;
-  });
+  const records = await db.trackDetail.bulkGet(uniqueIds.map(cacheKey));
+  if (epoch !== cacheClearEpoch) return;
   const matches = new Map();
-  const primaryRecords = await db.trackDetail.bulkGet(primaryKeys);
-  const missedStringKeys = [];
-  for (let i = 0; i < uniqueIds.length; i++) {
-    const record = primaryRecords[i];
-    if (record) {
-      matches.set(uniqueIds[i], record);
-    } else if (typeof primaryKeys[i] === 'number') {
-      missedStringKeys.push(uniqueIds[i]);
-    }
-  }
-  // 仅对未命中数字主键的条目回退查旧版字符串主键，避免每次查询翻倍
-  if (missedStringKeys.length > 0) {
-    for (const record of await db.trackDetail.bulkGet(missedStringKeys)) {
-      if (record) matches.set(String(record.id), record);
-    }
-  }
-  if (cacheClearEpoch !== epoch || matches.size !== uniqueIds.length) {
-    return undefined;
-  }
-  const records = orderedIds.map(id => matches.get(id));
   let oldestUpdateTime = Infinity;
-  for (const record of records) {
-    const t = record.updateTime || 0;
-    if (t < oldestUpdateTime) oldestUpdateTime = t;
+  for (let i = 0; i < uniqueIds.length; i++) {
+    const record = records[i];
+    if (!record) return;
+    matches.set(uniqueIds[i], record);
+    oldestUpdateTime = Math.min(oldestUpdateTime, record.updateTime || 0);
   }
   return {
-    songs: records.map(record => record.detail),
-    privileges: records.map(record => record.privileges),
+    songs: orderedIds.map(id => matches.get(id).detail),
+    privileges: orderedIds.map(id => matches.get(id).privileges),
     updateTime: oldestUpdateTime === Infinity ? 0 : oldestUpdateTime,
   };
 }
 
-export async function cacheLyric(id, lyrics, expectedClearEpoch) {
+async function cacheMetadata(table, id, fields, epoch = cacheClearEpoch) {
   await waitPendingClear();
-  if (expectedClearEpoch != null && expectedClearEpoch !== cacheClearEpoch)
-    return;
-  return db.lyric
-    .put({
-      id: Number(id),
-      lyrics,
-      updateTime: Date.now(),
-    })
+  if (epoch !== cacheClearEpoch) return;
+  return table
+    .put({ id: cacheKey(id), ...fields, updateTime: Date.now() })
     .then(scheduleMetadataCleanup)
     .catch(() => {});
 }
 
-export async function getLyricFromCache(id) {
-  await waitPendingClear();
+async function readMetadata(table, id) {
   const epoch = cacheClearEpoch;
-  const numeric = await db.lyric.get(Number(id));
-  if (cacheClearEpoch !== epoch) return undefined;
-  if (numeric) return numeric;
-  const legacy = await db.lyric.get(String(id));
-  if (cacheClearEpoch !== epoch) return undefined;
-  return legacy;
+  const key = cacheKey(id);
+  await waitPendingClear();
+  const result = await table.get(key);
+  if (epoch === cacheClearEpoch) return result;
 }
 
-export async function cacheAlbum(id, album, expectedClearEpoch) {
-  await waitPendingClear();
-  if (expectedClearEpoch != null && expectedClearEpoch !== cacheClearEpoch)
-    return;
-  return db.album
-    .put({
-      id: Number(id),
-      album,
-      updateTime: Date.now(),
-    })
-    .then(scheduleMetadataCleanup)
-    .catch(() => {});
+export function cacheLyric(id, lyrics, expectedClearEpoch) {
+  if (isLocalTrackId(id)) return Promise.resolve();
+  return cacheMetadata(db.lyric, id, { lyrics }, expectedClearEpoch);
+}
+
+export function getLyricFromCache(id) {
+  if (isLocalTrackId(id)) return Promise.resolve(undefined);
+  return readMetadata(db.lyric, id);
+}
+
+export function cacheAlbum(id, album, expectedClearEpoch) {
+  return cacheMetadata(db.album, id, { album }, expectedClearEpoch);
 }
 
 export async function getAlbumFromCache(id) {
-  await waitPendingClear();
-  const epoch = cacheClearEpoch;
-  const result = await db.album.get(Number(id));
-  if (cacheClearEpoch !== epoch || !result?.album) return undefined;
+  const result = await readMetadata(db.album, id);
+  if (!result?.album) return;
   return { album: result.album, updateTime: result.updateTime || 0 };
 }
 
 export async function countDBSize() {
   await sourceWriteTail;
   await initSourceTotals();
-  return { bytes: tracksCacheBytes, length: tracksCacheCount };
+  const native = await syncNativeCache();
+  return {
+    bytes: tracksCacheBytes + (native?.bytes || 0),
+    length: tracksCacheCount + (native?.length || 0),
+  };
 }
 
 export function clearDB() {
-  cacheClearEpoch++;
-  ++sourceMutationSeq;
-  deletedSeqById.clear();
+  invalidateCacheRequests();
   const op = queueSourceWrite(async () => {
     await db.transaction('rw', db.tables, () =>
       Promise.all(db.tables.map(table => table.clear()))
@@ -500,6 +570,7 @@ export function clearDB() {
     tracksCacheBytes = 0;
     tracksCacheCount = 0;
     persistSourceTotals();
+    await syncNativeCache(true);
   });
   const pending = op
     .catch(() => {})

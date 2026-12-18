@@ -1,6 +1,6 @@
 import router from '@/router';
 import store from '@/store';
-import { doLogout, getCookie } from '@/utils/auth';
+import { authRevision, doLogout, getCookie } from '@/utils/auth';
 
 let baseURL = '';
 // Web 和 Electron 跑在不同端口避免同时启动时冲突
@@ -44,25 +44,143 @@ function buildUrl(reqBase, reqUrl, params) {
   return raw.includes('?') ? `${raw}&${qs}` : `${raw}?${qs}`;
 }
 
-export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
-  const controller = new AbortController();
-  const timer =
-    timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+function createAbortError() {
+  if (typeof DOMException === 'function') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function getAbortReason(signal) {
+  return signal?.reason !== undefined ? signal.reason : createAbortError();
+}
+
+function cancelResponseBody(response) {
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    const body = response?.body;
+    if (body && !body.locked && typeof body.cancel === 'function') {
+      Promise.resolve(body.cancel()).catch(() => {});
+    }
+  } catch {
+    // 忽略已锁定或不可取消流抛出的异常
+  }
+}
+
+function createAbortScope(externalSignal, timeoutMs) {
+  const delay = Number(timeoutMs);
+  if (!Number.isFinite(delay) || delay <= 0 || externalSignal?.aborted) {
+    return {
+      signal: externalSignal || undefined,
+      cleanup() {},
+    };
+  }
+  const controller = new AbortController();
+  let signal = controller.signal;
+  let onAbort;
+  if (
+    externalSignal &&
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.any === 'function' &&
+    externalSignal instanceof AbortSignal
+  ) {
+    signal = AbortSignal.any([externalSignal, signal]);
+  } else if (externalSignal) {
+    onAbort = () => controller.abort(externalSignal.reason);
+    externalSignal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), delay);
+  return {
+    signal,
+    cleanup() {
+      clearTimeout(timer);
+      if (onAbort) externalSignal.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+function runWithSignal(signal, start, { onAbort, onLateResolve } = {}) {
+  if (signal?.aborted) {
+    onAbort?.();
+    return Promise.reject(getAbortReason(signal));
+  }
+  if (!signal) {
+    try {
+      return Promise.resolve(start());
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const handleAbort = () => {
+      if (settled) return;
+      settled = true;
+      onAbort?.();
+      reject(getAbortReason(signal));
+    };
+    const detach = () => {
+      signal.removeEventListener('abort', handleAbort);
+    };
+    signal.addEventListener('abort', handleAbort, { once: true });
+    let pending;
+    try {
+      pending = Promise.resolve(start());
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        detach();
+        reject(err);
+      }
+      return;
+    }
+    pending.then(
+      value => {
+        if (settled) {
+          onLateResolve?.(value);
+          return;
+        }
+        settled = true;
+        detach();
+        resolve(value);
+      },
+      err => {
+        if (settled) return;
+        settled = true;
+        detach();
+        reject(err);
+      }
+    );
+  });
+}
+
+function fetchWithSignal(url, options, signal) {
+  const fetchOptions =
+    signal !== undefined ? { ...options, signal } : { ...options };
+  return runWithSignal(signal, () => fetch(url, fetchOptions), {
+    onLateResolve: cancelResponseBody,
+  });
+}
+
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  const { signal, cleanup } = createAbortScope(options?.signal, timeoutMs);
+  try {
+    return await fetchWithSignal(url, options, signal);
   } finally {
-    if (timer !== null) clearTimeout(timer);
+    cleanup();
   }
 }
 
 async function request(config = {}) {
   const effectiveBase = config.baseURL !== undefined ? config.baseURL : baseURL;
   const params = config.params ? { ...config.params } : {};
+  const revision = authRevision.value;
 
   if (effectiveBase.length) {
-    const musicU = getCookie('MUSIC_U');
-    if (effectiveBase[0] !== '/' && !process.env.IS_ELECTRON && musicU) {
-      params.cookie = `MUSIC_U=${musicU};`;
+    if (effectiveBase[0] !== '/' && !process.env.IS_ELECTRON) {
+      const musicU = getCookie('MUSIC_U');
+      if (musicU) params.cookie = `MUSIC_U=${musicU};`;
     }
   } else if (config.baseURL === undefined) {
     console.error("You must set up the baseURL in the service's config");
@@ -121,10 +239,11 @@ async function request(config = {}) {
   }
 
   const timeout = config.timeout ?? 15000;
+  const { signal, cleanup } = createAbortScope(config.signal, timeout);
   let response;
   let data;
   try {
-    response = await fetchWithTimeout(
+    response = await fetchWithSignal(
       finalUrl,
       {
         method,
@@ -132,9 +251,11 @@ async function request(config = {}) {
         body,
         credentials: 'include',
       },
-      timeout
+      signal
     );
-    const text = await response.text();
+    const text = await runWithSignal(signal, () => response.text(), {
+      onAbort: () => cancelResponseBody(response),
+    });
     if (!text) {
       data = {};
     } else {
@@ -144,8 +265,8 @@ async function request(config = {}) {
         data = text;
       }
     }
-  } catch (err) {
-    return Promise.reject(err);
+  } finally {
+    cleanup();
   }
 
   if (!response.ok) {
@@ -154,6 +275,7 @@ async function request(config = {}) {
       data !== null &&
       data.code === 301 &&
       data.msg === '需要登录' &&
+      revision === authRevision.value &&
       !handlingAuthExpired
     ) {
       handlingAuthExpired = true;

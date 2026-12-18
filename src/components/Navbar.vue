@@ -254,14 +254,14 @@ import {
   toggleFullscreen as toggleAppFullscreen,
 } from '@/utils/fullscreen';
 import { mobileState, isAndroidEnv } from '@/utils/mobile';
+import { getPlatformAdapter } from '@/utils/platformAdapter';
 
 import ContextMenu from '@/components/ContextMenu.vue';
 import ButtonIcon from '@/components/ButtonIcon.vue';
 
-const electron =
-  process.env.IS_ELECTRON === true ? window.require('electron') : null;
-const ipcRenderer =
-  process.env.IS_ELECTRON === true ? electron.ipcRenderer : null;
+const platformAdapter = getPlatformAdapter();
+const getIpc = () =>
+  platformAdapter.capabilities.hasIpc ? platformAdapter.ipc : null;
 
 export default {
   name: 'Navbar',
@@ -394,7 +394,7 @@ export default {
         this.syncMaxButtonRect();
       } else if (
         this.enableWin32Titlebar &&
-        ipcRenderer &&
+        getIpc() &&
         !this.maxRectDirty &&
         this.cachedMaxRect &&
         !this.showLyrics &&
@@ -402,7 +402,7 @@ export default {
         !this.isFullscreen
       ) {
         // 窗口未改变尺寸时直接复用缓存热区，免除 getBoundingClientRect 重排
-        ipcRenderer.send('setMaxButtonRect', ...this.cachedMaxRect);
+        getIpc().send('setMaxButtonRect', ...this.cachedMaxRect);
       } else {
         // 歌词页完全收起后再按需测按钮矩形，动画期间零布局查询
         requestAnimationFrame(() => this.syncMaxButtonRect());
@@ -417,7 +417,7 @@ export default {
     initFullscreenSync();
     if (process.platform === 'win32' && !isAndroidEnv()) {
       this.enableWin32Titlebar = true;
-      this._unlistenMaximized = ipcRenderer?.on('isMaximized', (_, value) => {
+      this._unlistenMaximized = getIpc()?.on('isMaximized', (_, value) => {
         this.isMaximized = value;
         this.maxRectDirty = true;
         this.$nextTick(() => this.syncMaxButtonRect());
@@ -475,7 +475,8 @@ export default {
       });
     },
     syncMaxButtonRect() {
-      if (!this.enableWin32Titlebar || !ipcRenderer) return;
+      const ipc = getIpc();
+      if (!this.enableWin32Titlebar || !ipc) return;
       if (
         document.hidden ||
         window.innerWidth <= 0 ||
@@ -490,7 +491,7 @@ export default {
         document.fullscreenElement ||
         this.isFullscreen
       ) {
-        ipcRenderer.send('setMaxButtonRect', 0, 0, 0, 0);
+        ipc.send('setMaxButtonRect', 0, 0, 0, 0);
         return;
       }
       const r = btn.getBoundingClientRect();
@@ -503,7 +504,7 @@ export default {
       ];
       this.cachedMaxRect = rect;
       this.maxRectDirty = false;
-      ipcRenderer.send('setMaxButtonRect', ...rect);
+      ipc.send('setMaxButtonRect', ...rect);
     },
     onNavDblClick(e) {
       if (!this.enableWin32Titlebar) return;
@@ -514,17 +515,17 @@ export default {
       toggleAppFullscreen();
     },
     windowMinimize() {
-      ipcRenderer?.send('minimize');
+      getIpc()?.send('minimize');
     },
     windowMaxRestore() {
       if (this.isFullscreen) {
         toggleAppFullscreen();
         return;
       }
-      ipcRenderer?.send('maximizeOrUnmaximize');
+      getIpc()?.send('maximizeOrUnmaximize');
     },
     windowClose() {
-      ipcRenderer?.send('close');
+      getIpc()?.send('close');
     },
     navigatePrimary(path) {
       if (this.$route.path === path && !Object.keys(this.$route.query).length) {

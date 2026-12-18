@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "targetPlatforms": {
+    "windows": ["desktop"],
+    "android": ["mobile"],
+    "web": ["desktop", "mobile"]
+  },
+  "embeddedSlots": {
+    "player.cover": { "type": "Cover" },
+    "player.lyrics": { "type": "LyricsView" },
+    "player.progress": { "type": "ProgressBar" },
+    "player.queue": { "type": "QueuePreview" }
+  },
+  "slots": {
+    "player.page": { "status": "implemented", "surfaces": ["desktop", "mobile"] },
+    "player.bar": { "status": "implemented", "surfaces": ["desktop", "mobile"] },
+    "theme.tokens": { "status": "implemented", "surfaces": ["desktop", "mobile"] },
+    "policy.next": { "status": "runtime-gated", "surfaces": ["windows", "android"] },
+    "player.cover": { "status": "implemented", "surfaces": ["desktop"] },
+    "player.lyrics": { "status": "implemented", "surfaces": ["desktop"] },
+    "player.progress": { "status": "implemented", "surfaces": ["desktop"] },
+    "player.queue": { "status": "implemented", "surfaces": ["desktop"] },
+    "player.background": { "status": "planned", "surfaces": [] },
+    "player.actions": { "status": "planned", "surfaces": [] },
+    "player.progress.markers": { "status": "planned", "surfaces": [] }
+  },
+  "permissions": {
+    "playback.read": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
+    "queue.read": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
+    "lyrics.read": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
+    "playback.control": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
+    "playback.seek": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
+    "playback.rangeLoop": { "status": "implemented", "surfaces": ["script"] },
+    "queue.write": { "status": "planned", "surfaces": [] },
+    "policy.next": { "status": "runtime-gated", "surfaces": ["script"] },
+    "ui.player.replace": { "status": "implemented", "surfaces": ["declarative-view"] },
+    "ui.contribute": { "status": "implemented", "surfaces": ["theme-tokens", "declarative-view"] },
+    "storage.own": { "status": "implemented", "surfaces": ["script"] },
+    "visualization.read": { "status": "planned", "surfaces": [] },
+    "network.fetch": { "status": "planned", "surfaces": [] },
+    "files.selected": { "status": "planned", "surfaces": [] }
+  }
+}

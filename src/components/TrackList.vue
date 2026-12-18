@@ -71,11 +71,7 @@
       <div :style="innerSliceStyles">
         <div
           v-for="item in renderedItems"
-          :key="
-            itemKey === 'id'
-              ? item.track.id
-              : `${item.track.id}${item.realIndex}`
-          "
+          :key="item.track.id + ':' + item.realIndex"
           class="track-row-wrap"
           :class="{
             'is-sortable': sortable,
@@ -125,8 +121,6 @@
 
 <script>
 import { mapActions, mapMutations, mapState } from 'vuex';
-import { addOrRemoveTrackFromPlaylist } from '@/api/playlist';
-import { cloudDiskTrackDelete } from '@/api/user';
 import { createDragAutoScroll } from '@/utils/dragAutoScroll';
 import { isAccountLoggedIn } from '@/utils/auth';
 
@@ -197,10 +191,7 @@ export default {
       type: Boolean,
       default: true,
     },
-    itemKey: {
-      type: String,
-      default: 'id',
-    },
+    playAction: Function,
     sortable: {
       type: Boolean,
       default: false,
@@ -222,7 +213,13 @@ export default {
       default: false,
     },
   },
-  emits: ['reorder', 'update:selectedIds', 'enter-selection'],
+  emits: [
+    'reorder',
+    'update:selectedIds',
+    'enter-selection',
+    'remove-cloud',
+    'remove-track',
+  ],
   data() {
     return {
       rightClickedTrack: {
@@ -273,6 +270,7 @@ export default {
     // 过滤接口返回的 null/undefined 占位，避免 TrackListItem 渲染崩溃
     validTracks() {
       if (!Array.isArray(this.tracks)) return [];
+      if (this.playAction || this.type === 'cloudDisk') return this.tracks;
       return this.tracks.filter(t => t && (t.id != null || t.songId != null));
     },
     virtualRowHeight() {
@@ -563,8 +561,7 @@ export default {
       }
       // 点击歌手/专辑链接或收藏/播放等内部按钮时不触发整行单击播放
       if (event?.target?.closest?.('a, button')) return;
-      const trackID = track?.id || track?.songId;
-      this.playThisList(trackID);
+      this.playThisList(track.id ?? track.songId, realIndex);
     },
     onRowPointerDown(e, index, track) {
       if (this.selectionMode) return;
@@ -675,7 +672,8 @@ export default {
       this.dragState.fromIndex = -1;
       this.dragState.overIndex = -1;
     },
-    playThisList(trackID) {
+    playThisList(trackID, index) {
+      if (this.playAction) return this.playAction(index);
       if (this.dbclickTrackFunc === 'default') {
         this.playThisListDefault(trackID);
       } else if (this.dbclickTrackFunc === 'none') {
@@ -691,8 +689,8 @@ export default {
         let trackIDs = this.validTracks.map(t => t.id);
         this.player.replacePlaylist(trackIDs, '/daily/songs', 'url', trackID);
       } else if (this.dbclickTrackFunc === 'playCloudDisk') {
-        let trackIDs = this.validTracks.map(t => t.id || t.songId);
-        this.player.replacePlaylist(trackIDs, this.id, 'cloudDisk', trackID);
+        const ids = this.validTracks.map(t => t.id);
+        this.player.replacePlaylist(ids, this.id, 'cloudDisk', trackID, index);
       } else if (this.dbclickTrackFunc === 'playLocalMusic') {
         let trackIDs = this.validTracks.map(t => t.id);
         this.player.replacePlaylist(trackIDs, 'local', 'local', trackID);
@@ -739,25 +737,7 @@ export default {
       });
     },
     removeTrackFromPlaylist() {
-      if (!isAccountLoggedIn()) {
-        this.showToast(locale.t('toast.needToLogin'));
-        return;
-      }
-      if (confirm(`确定要从歌单删除 ${this.rightClickedTrack.name}？`)) {
-        let trackID = this.rightClickedTrack.id;
-        addOrRemoveTrackFromPlaylist({
-          op: 'del',
-          pid: this.id,
-          tracks: trackID,
-        }).then(data => {
-          this.showToast(
-            data.body.code === 200
-              ? locale.t('toast.removedFromPlaylist')
-              : data.body.message
-          );
-          this.$parent.removeTrack(trackID);
-        });
-      }
+      this.$emit('remove-track', this.rightClickedTrack);
     },
     copyLink() {
       this.$copyText(
@@ -792,26 +772,12 @@ export default {
       }
     },
     removeTrackFromQueue() {
-      this.$store.state.player.removeTrackFromQueue(
-        this.rightClickedTrackIndex
-      );
+      const entry = this.player.upNext[this.rightClickedTrackIndex];
+      if (entry) this.player.removeEntry(entry.entryId);
     },
     removeTrackFromCloudDisk() {
-      if (confirm(`确定要从云盘删除 ${this.rightClickedTrack.songName}？`)) {
-        let trackID = this.rightClickedTrack.songId;
-        cloudDiskTrackDelete(trackID).then(data => {
-          this.showToast(
-            data.code === 200 ? '已将此歌曲从云盘删除' : data.message
-          );
-          let newCloudDisk = this.liked.cloudDisk.filter(
-            t => t.songId !== trackID
-          );
-          this.$store.commit('updateLikedXXX', {
-            name: 'cloudDisk',
-            data: newCloudDisk,
-          });
-        });
-      }
+      const { id, name } = this.rightClickedTrack;
+      if (confirm(`确定要从云盘删除 ${name}？`)) this.$emit('remove-cloud', id);
     },
   },
 };

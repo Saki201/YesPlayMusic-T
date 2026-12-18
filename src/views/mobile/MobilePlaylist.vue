@@ -52,7 +52,7 @@
         <div class="action-pair" :class="{ 'has-fav': canSubscribe }">
           <button
             class="pair-btn primary"
-            :disabled="!tracks.length"
+            :disabled="!displayedTracks.length"
             @click="playAll(false)"
           >
             <svg viewBox="0 0 24 24" fill="currentColor" class="btn-ico">
@@ -64,7 +64,7 @@
           </button>
           <button
             class="pair-btn secondary"
-            :disabled="!tracks.length"
+            :disabled="!displayedTracks.length"
             @click="playAll(true)"
           >
             <svg
@@ -122,8 +122,12 @@
 
     <div class="pl-body">
       <!-- 列表轻量工具栏（筛选与排序无框收束于列表头右侧，解放首屏留白） -->
-      <div v-if="tracks.length" class="pl-list-bar">
-        <span class="pl-list-meta">{{ displayedTracks.length }} 首曲目</span>
+      <div v-if="pages?.total" class="pl-list-bar">
+        <span class="pl-list-meta" role="status">{{
+          scanning && !pages.complete
+            ? pages.progress(displayedTracks.length)
+            : displayedTracks.length + ' 首曲目'
+        }}</span>
         <div class="pl-list-tools">
           <button
             v-if="displayedTracks.length"
@@ -187,7 +191,7 @@
       >
         <div
           v-for="(track, idx) in visibleTracks"
-          :key="track.id"
+          :key="track.id + ':' + (firstTrackIndex + idx)"
           class="track-row"
           :class="{
             playing: isPlayingTrack(track.id),
@@ -195,7 +199,7 @@
             selected: selectionMode && isTrackSelected(track),
             'is-last-row': firstTrackIndex + idx === displayedTracks.length - 1,
           }"
-          @click="onRowClick(track)"
+          @click="onRowClick(track, firstTrackIndex + idx)"
         >
           <span
             v-if="selectionMode"
@@ -257,20 +261,28 @@
         </div>
       </div>
 
-      <div v-else class="empty-state">
-        {{ filterQuery ? '没有匹配的歌曲' : '歌单暂无歌曲' }}
+      <div
+        v-else-if="pages?.complete && filterQuery.trim() === appliedFilterQuery"
+        class="empty-state"
+      >
+        {{ appliedFilterQuery ? '没有匹配的歌曲' : '歌单暂无歌曲' }}
       </div>
 
-      <div v-if="hasMoreTracks && !filterQuery" class="load-more-wrap">
+      <div
+        v-if="loadError || (pages && !pages.complete)"
+        class="load-more-wrap"
+      >
         <button
           class="load-more-btn"
-          :disabled="loadingMore"
-          @click="loadMoreTracks"
+          :disabled="pages?.loading"
+          @click="loadError ? loadPlaylist(resolvedId) : pages.load(scanning)"
         >
           {{
-            loadingMore
-              ? '加载中…'
-              : `加载更多歌曲（已显示 ${tracks.length} / ${totalTrackCount}）`
+            loadError || pages.error
+              ? '加载失败，重试'
+              : pages.loading
+                ? '加载中…'
+                : `加载更多歌曲（已加载 ${pages.cursor} / ${pages.total}）`
           }}
         </button>
       </div>
@@ -430,8 +442,8 @@ import {
   getPlaylistDetail,
   subscribePlaylist,
 } from '@/api/playlist';
-import { getTrackDetail } from '@/api/track';
-import { freezeTracks, getTrackSubTitle, trackCollator } from '@/utils/common';
+import { filterTracks, PlaylistPages } from '@/collections/tracks';
+import { getTrackSubTitle } from '@/utils/common';
 import { getVirtualRows, virtualRowPadding } from '@/utils/virtualRows';
 import { isAccountLoggedIn } from '@/utils/auth';
 import { mobileState, setMobileHeader, triggerHaptic } from '@/utils/mobile';
@@ -452,9 +464,9 @@ export default {
   data() {
     return {
       loading: true,
-      loadingMore: false,
+      loadError: false,
       playlist: {},
-      tracks: [],
+      pages: null,
       showFilterBar: false,
       filterQuery: '',
       appliedFilterQuery: '',
@@ -513,9 +525,11 @@ export default {
         this.tracks.length
       );
     },
-    hasMoreTracks() {
-      const allIds = this.playlist?.trackIds || [];
-      return allIds.length > this.tracks.length;
+    tracks() {
+      return this.pages?.items || [];
+    },
+    scanning() {
+      return Boolean(this.appliedFilterQuery) || this.sortMode !== 'default';
     },
     canSubscribe() {
       if (this.isLikedRoute) return false;
@@ -546,32 +560,12 @@ export default {
       );
     },
     displayedTracks() {
-      const q = this.appliedFilterQuery.trim().toLowerCase();
-      let list = this.tracks;
-      if (q) {
-        list = list.filter(t => {
-          const name = String(t?.name || '').toLowerCase();
-          const ar = (t?.ar || [])
-            .map(a => a?.name || '')
-            .join(' ')
-            .toLowerCase();
-          const al = String(t?.al?.name || '').toLowerCase();
-          return name.includes(q) || ar.includes(q) || al.includes(q);
-        });
-      }
-      if (this.sortMode === 'default') return list;
-      return list.slice().sort((a, b) => {
-        if (this.sortMode === 'name') {
-          return trackCollator.compare(a?.name || '', b?.name || '');
-        }
-        if (this.sortMode === 'artist') {
-          return trackCollator.compare(
-            a?.ar?.[0]?.name || '',
-            b?.ar?.[0]?.name || ''
-          );
-        }
-        return (b?.dt || 0) - (a?.dt || 0);
-      });
+      return filterTracks(
+        this.tracks,
+        this.appliedFilterQuery,
+        this.sortMode,
+        this.sortMode === 'duration' ? 'desc' : 'asc'
+      );
     },
     virtualRows() {
       return mobileState.isMobile && this.displayedTracks.length > 80;
@@ -622,7 +616,8 @@ export default {
     },
   },
   watch: {
-    filterQuery(query) {
+    filterQuery(value) {
+      const query = value.trim();
       clearTimeout(this.filterTimer);
       if (!query) {
         this.applyTrackFilter(query);
@@ -636,10 +631,18 @@ export default {
     sortMode() {
       this.resetTrackScroll();
     },
+    scanning(needed) {
+      if (!this.pages) return;
+      if (needed) this.pages.load(true);
+      else this.pages.pause();
+    },
+    'data.user.userId'() {
+      this.loadPlaylist(this.resolvedId);
+    },
     resolvedId: {
       immediate: true,
       handler(id) {
-        if (id) this.loadPlaylist(id);
+        this.loadPlaylist(id);
       },
     },
   },
@@ -659,6 +662,9 @@ export default {
     this.detachTrackScroller();
   },
   beforeUnmount() {
+    this.loadSeq++;
+    this.pages?.pause();
+    this.pages = null;
     this.detachTrackScroller();
     clearTimeout(this.filterTimer);
     this.exitSelectionMode();
@@ -740,7 +746,12 @@ export default {
     },
     loadPlaylist(id) {
       const seq = ++this.loadSeq;
+      this.pages?.pause();
+      this.pages = null;
+      this.playlist = {};
+      this.loadError = false;
       this.loading = true;
+      if (!id) return;
       this.exitSelectionMode();
       this.showFilterBar = false;
       this.filterQuery = '';
@@ -759,42 +770,22 @@ export default {
       getPlaylistDetail(id, this.isLikedRoute)
         .then(data => {
           if (seq !== this.loadSeq) return;
-          this.playlist = data?.playlist || {};
-          this.tracks = freezeTracks(data?.playlist?.tracks);
+          if (!data?.playlist) throw new Error('歌单加载失败');
+          this.playlist = data.playlist;
+          this.pages = new PlaylistPages(data.playlist);
+          if (!this.tracks.length || this.scanning)
+            this.pages.load(this.scanning);
           setMobileHeader({
             immersive: true,
             lightOnHero: false,
             title: this.displayTitle,
           });
         })
-        .catch(() => {})
+        .catch(() => {
+          if (seq === this.loadSeq) this.loadError = true;
+        })
         .finally(() => {
           if (seq === this.loadSeq) this.loading = false;
-        });
-    },
-    loadMoreTracks() {
-      if (this.loadingMore || !this.hasMoreTracks) return;
-      const allIds = (this.playlist?.trackIds || []).map(x => x.id);
-      const nextSlice = allIds.slice(
-        this.tracks.length,
-        this.tracks.length + 100
-      );
-      if (!nextSlice.length) return;
-      this.loadingMore = true;
-      getTrackDetail(nextSlice.join(','))
-        .then(res => {
-          const extra = res?.songs || [];
-          if (extra.length) {
-            this.tracks = Object.freeze(
-              this.tracks.concat(freezeTracks(extra))
-            );
-          }
-        })
-        .catch(() => {
-          this.showToast('加载更多歌曲失败');
-        })
-        .finally(() => {
-          this.loadingMore = false;
         });
     },
     trackCoverOf(track) {
@@ -821,37 +812,10 @@ export default {
       return (this.liked?.songs || []).includes(id);
     },
     playAll(shuffleMode) {
-      const allIds =
-        this.sortMode === 'default' &&
-        !this.appliedFilterQuery &&
-        this.playlist?.trackIds?.length
-          ? this.playlist.trackIds.map(t => t.id)
-          : this.displayedTracks.map(t => t.id);
-      if (!allIds.length) return;
+      if (!this.displayedTracks.length) return;
       triggerHaptic('medium');
-      this.player.shuffle = Boolean(shuffleMode);
-      this.player.replacePlaylist(
-        allIds,
-        this.playlist.id || this.resolvedId,
-        'playlist',
-        shuffleMode ? 'first' : allIds[0]
-      );
-    },
-    playTrack(trackId) {
-      const ids =
-        this.sortMode === 'default' &&
-        !this.appliedFilterQuery &&
-        this.playlist?.trackIds?.length
-          ? this.playlist.trackIds.map(t => t.id)
-          : this.displayedTracks.map(t => t.id);
-      if (!ids.length) return;
-      triggerHaptic('light');
-      this.player.replacePlaylist(
-        ids,
-        this.playlist.id || this.resolvedId,
-        'playlist',
-        trackId
-      );
+      this.player.shuffle = shuffleMode;
+      this.pages.play(this.player, this.playlist.id, this.displayedTracks);
     },
     toggleSubscribe() {
       if (!isAccountLoggedIn()) {
@@ -955,9 +919,15 @@ export default {
       }
       return wasActive;
     },
-    onRowClick(track) {
+    onRowClick(track, index) {
       if (!this.selectionMode) {
-        this.playTrack(track.id);
+        triggerHaptic('light');
+        this.pages.play(
+          this.player,
+          this.playlist.id,
+          this.displayedTracks,
+          index
+        );
         return;
       }
       if (!this.isTrackSelectable(track)) {
@@ -1016,15 +986,16 @@ export default {
       if (!confirm(`确定要从当前歌单移除已选的 ${targets.length} 首歌曲？`)) {
         return;
       }
-      const ids = targets.map(t => String(t.id));
-      const idSet = new Set(ids);
+      const idSet = new Set(targets.map(t => String(t.id)));
+      const pages = this.pages;
       this.removingSelected = true;
       try {
         const res = await addOrRemoveTrackFromPlaylist({
           op: 'del',
           pid: this.playlist.id,
-          tracks: ids.join(','),
+          tracks: [...idSet].join(','),
         });
+        if (pages !== this.pages) return;
         const code = res?.body?.code ?? res?.code;
         if (code !== 200) {
           this.showToast(
@@ -1032,26 +1003,17 @@ export default {
           );
           return;
         }
-        this.tracks = this.tracks.filter(t => !idSet.has(String(t.id)));
-        if (Array.isArray(this.playlist.trackIds)) {
-          this.playlist.trackIds = this.playlist.trackIds.filter(
-            x => !idSet.has(String(x.id))
-          );
-        }
-        if (typeof this.playlist.trackCount === 'number') {
-          this.playlist.trackCount = Math.max(
-            0,
-            this.playlist.trackCount - ids.length
-          );
-        }
+        this.pages.remove(this.playlist, idSet);
+        if (this.scanning) this.pages.load(true);
         this.$store.dispatch('fetchLikedPlaylist');
         if (this.playlist.id === this.data?.likedSongPlaylistID) {
           this.$store.dispatch('fetchLikedSongs');
         }
         triggerHaptic('medium');
-        this.showToast(`已从当前歌单移除 ${ids.length} 首歌曲`);
+        this.showToast(`已从当前歌单移除 ${idSet.size} 首歌曲`);
         this.exitSelectionMode();
       } catch (err) {
+        if (pages !== this.pages) return;
         this.showToast(
           err?.response?.data?.message || err?.message || '移出当前歌单失败'
         );

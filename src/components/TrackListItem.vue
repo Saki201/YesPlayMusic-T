@@ -165,10 +165,7 @@ export default {
   computed: {
     ...mapState(['settings']),
     track() {
-      if (!this.trackProp) return {};
-      return this.type === 'cloudDisk'
-        ? this.trackProp.simpleSong || {}
-        : this.trackProp;
+      return this.trackProp;
     },
     playable() {
       return this.track?.privilege?.pl > 0 || this.track?.playable;
@@ -189,7 +186,7 @@ export default {
       return [];
     },
     album() {
-      return this.track?.album || this.track?.al || this.track?.simpleSong?.al;
+      return this.track.album || this.track.al;
     },
     subTitle() {
       let tn = undefined;
@@ -306,7 +303,7 @@ export default {
     },
     playTrack() {
       if (this.selectionMode) return;
-      this.$parent.playThisList(this.track.id);
+      this.$parent.playThisList(this.track.id, this.trackNo - 1);
     },
     likeThisSong() {
       if (!this.isLiked) {

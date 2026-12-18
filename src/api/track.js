@@ -1,6 +1,9 @@
 import store from '@/store';
+import { lyricText } from '@/utils/lyrics';
 import request from '@/utils/request';
-import { getCookie } from '@/utils/auth';
+import { isTauriEnv } from '@/utils/platformAdapter';
+import { buildSessionCookie } from '@/utils/auth';
+import { resolveOfficialTrack } from '@/playback/client/host';
 import { mapTrackPlayableStatus } from '@/utils/common';
 import { LEVEL_TO_BR, resolveQualityLevel } from '@/utils/audioFormat';
 import {
@@ -9,7 +12,14 @@ import {
   cacheLyric,
   getLyricFromCache,
   getCacheClearEpoch,
+  getPlaybackCacheScope,
 } from '@/utils/db';
+import {
+  createScopedRequestCache,
+  isLocalTrackId,
+  normalizeTrackDetailRequest,
+  normalizeTrackId,
+} from '@/utils/requestCache';
 
 /**
  * 获取音乐 url
@@ -24,6 +34,20 @@ export async function getMP3(id, levelOverride = null) {
     levelOverride ?? store.state.settings?.musicQuality ?? 'auto'
   );
   const fallbackBr = LEVEL_TO_BR[level] || '320000';
+  if (process.env.IS_TAURI) {
+    const native = resolveOfficialTrack({
+      id: String(id),
+      level,
+      fallbackBr: String(fallbackBr),
+      cacheAudio: Boolean(store.state.settings.automaticallyCacheSongs),
+      realIp:
+        process.env.VUE_APP_REAL_IP ||
+        (store.state.settings.enableRealIP
+          ? store.state.settings.realIP
+          : null),
+    });
+    if (native) return native;
+  }
 
   try {
     const res = await request({
@@ -58,86 +82,125 @@ export async function getMP3(id, levelOverride = null) {
 }
 
 const TRACK_DETAIL_TTL_MS = 15 * 60 * 1000;
-const trackDetailRequests = new Map();
+const TRACK_DETAIL_MEM_CACHE_MAX = 64;
+const trackDetailCache = createScopedRequestCache({
+  namespace: 'trackDetail',
+  maxEntries: TRACK_DETAIL_MEM_CACHE_MAX,
+  ttlMs: TRACK_DETAIL_TTL_MS,
+  getScope: getPlaybackCacheScope,
+  getEpoch: getCacheClearEpoch,
+  isCacheable: data => Array.isArray(data?.songs),
+});
+
+function projectTrackDetailResponse(data, orderedIds) {
+  if (!data || !Array.isArray(data.songs)) {
+    return { songs: [], privileges: [] };
+  }
+  const songById = new Map();
+  const privilegeById = new Map();
+  for (const song of data.songs) {
+    if (song && song.id != null) {
+      songById.set(normalizeTrackId(song.id), song);
+    }
+  }
+  for (const privilege of data.privileges || []) {
+    if (privilege && privilege.id != null) {
+      privilegeById.set(normalizeTrackId(privilege.id), privilege);
+    }
+  }
+  const songs = [];
+  const privileges = [];
+  for (const id of orderedIds) {
+    const song = songById.get(id);
+    if (!song) continue;
+    // 列表会冻结歌曲对象，可播放状态投影还会合并权限，缓存中保留原始响应。
+    const copy = { ...song };
+    if (song.privilege) copy.privilege = { ...song.privilege };
+    songs.push(copy);
+    const privilege = privilegeById.get(id);
+    if (privilege !== undefined) {
+      privileges.push({ ...privilege });
+    }
+  }
+  return {
+    ...data,
+    songs: mapTrackPlayableStatus(songs, privileges),
+    privileges,
+  };
+}
 
 /**
  * 获取歌曲详情（带 TTL 缓存与并发请求去重，缓存新鲜时跳过冗余网络请求）
  * @param {string|number} ids - 音乐 id, 例如 ids=405998841,33894312
  */
 export function getTrackDetail(ids) {
-  const idsStr = String(ids ?? '').trim();
-  if (!idsStr) return Promise.resolve({ songs: [], privileges: [] });
-  const idsInArray = idsStr.split(',').filter(Boolean);
-  const clearEpoch = getCacheClearEpoch();
-  const pending = trackDetailRequests.get(idsStr);
-  if (pending && pending.clearEpoch === clearEpoch) {
-    return pending.promise;
+  const normalized = normalizeTrackDetailRequest(ids);
+  if (!normalized.orderedIds.length || normalized.allLocal) {
+    return Promise.resolve({ songs: [], privileges: [] });
   }
+  const requestIds = normalized.onlineIds;
+  const canonicalOnlineKey = requestIds.join(',');
 
-  const fetchLatest = () =>
-    request({
-      url: '/song/detail',
-      method: 'get',
-      params: { ids: idsStr },
-    }).then(data => {
-      const privilegeById = new Map(
-        (data.privileges || []).filter(Boolean).map(item => [item.id, item])
-      );
-      cacheTrackDetailsBulk(data.songs, privilegeById, clearEpoch);
-      data.songs = mapTrackPlayableStatus(data.songs, data.privileges);
-      return data;
-    });
-
-  const promise = getTrackDetailFromCache(idsInArray)
-    .catch(() => undefined)
-    .then(result => {
-      if (result) {
-        result.songs = mapTrackPlayableStatus(result.songs, result.privileges);
-        if (Date.now() - (result.updateTime || 0) >= TRACK_DETAIL_TTL_MS) {
-          fetchLatest().catch(() => {});
+  return trackDetailCache
+    .resolve({
+      key: canonicalOnlineKey,
+      readPersistent: async () => {
+        const record = await getTrackDetailFromCache(requestIds);
+        if (!record) return null;
+        return {
+          data: record,
+          updateTime: record.updateTime || 0,
+        };
+      },
+      writePersistent: (data, epoch) => {
+        const privilegeById = new Map(
+          (data.privileges || [])
+            .filter(Boolean)
+            .map(item => [normalizeTrackId(item.id), item])
+        );
+        return cacheTrackDetailsBulk(data.songs, privilegeById, epoch);
+      },
+      fetcher: async () => {
+        const data = await request({
+          url: '/song/detail',
+          method: 'get',
+          params: { ids: canonicalOnlineKey },
+        });
+        if (!Array.isArray(data?.songs)) {
+          throw new Error(data?.message || data?.msg || '未获取到歌曲详情');
         }
-        return result;
-      }
-      return fetchLatest();
+        return data;
+      },
+      staleWhileRevalidate: true,
     })
-    .finally(() => {
-      if (trackDetailRequests.get(idsStr)?.promise === promise) {
-        trackDetailRequests.delete(idsStr);
-      }
-    });
-
-  trackDetailRequests.set(idsStr, { promise, clearEpoch });
-  return promise;
+    .then(data => projectTrackDetailResponse(data, normalized.orderedIds));
 }
 
 const LYRIC_MEM_CACHE_MAX = 32;
-const lyricMemCache = new Map();
-const lyricRequests = new Map();
 const LYRIC_TTL_MS = 15 * 60 * 1000;
 const EMPTY_LYRIC_TTL_MS = 30_000;
 const hasLyrics = result =>
-  Boolean(result?.yrc?.lyric || result?.lrc?.lyric || result?.tlyric?.lyric);
+  Boolean(lyricText(result?.yrc) || lyricText(result?.lrc));
 const lyricTtl = result =>
   hasLyrics(result) ? LYRIC_TTL_MS : EMPTY_LYRIC_TTL_MS;
-
-function rememberLyric(id, data, clearEpoch, updateTime = Date.now()) {
-  if (id == null || !data) return;
-  if (clearEpoch !== getCacheClearEpoch()) return;
-  const key = String(id);
-  if (lyricMemCache.has(key)) {
-    lyricMemCache.delete(key);
-  } else if (lyricMemCache.size >= LYRIC_MEM_CACHE_MAX) {
-    const firstKey = lyricMemCache.keys().next().value;
-    lyricMemCache.delete(firstKey);
-  }
-  lyricMemCache.set(key, { data, updateTime, clearEpoch });
-}
+const lyricCache = createScopedRequestCache({
+  namespace: 'lyric',
+  maxEntries: LYRIC_MEM_CACHE_MAX,
+  ttlMs: LYRIC_TTL_MS,
+  getTtl: lyricTtl,
+  getScope: getPlaybackCacheScope,
+  getEpoch: getCacheClearEpoch,
+  isCacheable: data => Boolean(data && typeof data === 'object'),
+});
 
 /** 同步读取内存歌词缓存，供全屏歌词首次挂载第 0 帧即确定有词/无词布局，杜绝横向跳动 */
 export function peekLyricCache(id) {
-  if (id == null) return null;
-  const entry = lyricMemCache.get(String(id));
-  return entry?.clearEpoch === getCacheClearEpoch() ? entry.data : null;
+  const normalizedId = normalizeTrackId(id);
+  if (!normalizedId) return null;
+  return lyricCache.peek(normalizedId, {
+    isLocal: isLocalTrackId(normalizedId),
+    allowStale: true,
+  });
 }
 
 /**
@@ -146,91 +209,81 @@ export function peekLyricCache(id) {
  * @param {number|string} id - 音乐 id
  */
 export function getLyric(id, { reloadLocal = false } = {}) {
-  const key = String(id);
-  const local = key.startsWith('local:');
-  const clearEpoch = getCacheClearEpoch();
-  const pending = lyricRequests.get(key);
-  if (pending?.clearEpoch === clearEpoch && !(local && reloadLocal)) {
-    return pending.result;
-  }
-  const entry = local ? undefined : lyricMemCache.get(key);
-  const memory = entry?.clearEpoch === clearEpoch ? entry : undefined;
-  if (memory && Date.now() - memory.updateTime < lyricTtl(memory.data)) {
-    rememberLyric(id, memory.data, clearEpoch, memory.updateTime);
-    return Promise.resolve(memory.data);
-  }
+  const normalizedId = normalizeTrackId(id);
+  const empty = { code: 200, lrc: { lyric: '' } };
+  if (!normalizedId) return Promise.resolve(empty);
+  const local = isLocalTrackId(normalizedId);
+  if (local && !isTauriEnv()) return Promise.resolve(empty);
 
-  const fetchLatest = async () => {
-    const empty = { code: 200, lrc: { lyric: '' } };
-    if (local) {
-      const result = process.env.IS_TAURI
-        ? await request({
-            baseURL: '',
-            url: '/local/lyric',
-            method: 'get',
-            params: { id },
-            headers: reloadLocal ? { 'Cache-Control': 'no-cache' } : undefined,
-          }).catch(() => empty)
-        : empty;
-      if (lyricRequests.get(key)?.result === resultPromise) {
-        rememberLyric(id, result || empty, clearEpoch);
+  return lyricCache.resolve({
+    key: normalizedId,
+    isLocal: local,
+    bypassCache: local,
+    bypassInflight: local && reloadLocal,
+    readPersistent: local
+      ? null
+      : async () => {
+          const record = await getLyricFromCache(normalizedId);
+          if (!record || !hasLyrics(record.lyrics)) return null;
+          return {
+            data: record.lyrics,
+            updateTime: record.updateTime || 0,
+          };
+        },
+    writePersistent: local
+      ? null
+      : (data, epoch) => {
+          if (hasLyrics(data)) {
+            return cacheLyric(normalizedId, data, epoch);
+          }
+          return undefined;
+        },
+    fetcher: async ({ beginEndpointFallback }) => {
+      if (local) {
+        const result = await request({
+          baseURL: '',
+          url: '/local/lyric',
+          method: 'get',
+          params: { id: normalizedId },
+          headers: reloadLocal ? { 'Cache-Control': 'no-cache' } : undefined,
+        });
+        return result || empty;
+      }
+      let result = await request({
+        url: '/lyric/new',
+        method: 'get',
+        params: { id: normalizedId },
+      }).catch(() => null);
+      if (!hasLyrics(result)) {
+        if (!beginEndpointFallback()) return empty;
+        result = await request({
+          url: '/lyric',
+          method: 'get',
+          params: { id: normalizedId },
+        });
       }
       return result || empty;
-    }
-    let result = await request({
-      url: '/lyric/new',
-      method: 'get',
-      params: { id },
-    }).catch(() => null);
-    if (!hasLyrics(result)) {
-      result = await request({
-        url: '/lyric',
-        method: 'get',
-        params: { id },
-      }).catch(() => null);
-    }
-    result ||= empty;
-    rememberLyric(id, result, clearEpoch);
-    if (hasLyrics(result)) cacheLyric(id, result, clearEpoch);
-    return result;
-  };
+    },
+    fallbackValue: () => ({ code: 200, lrc: { lyric: '' } }),
+    staleWhileRevalidate: !local,
+  });
+}
 
-  let backgroundRefresh;
-  const load = async () => {
-    if (local) return fetchLatest();
-    const cached =
-      memory ||
-      (await getLyricFromCache(id)
-        .then(
-          record =>
-            record && { data: record.lyrics, updateTime: record.updateTime }
-        )
-        .catch(() => undefined));
-    if (clearEpoch === getCacheClearEpoch() && hasLyrics(cached?.data)) {
-      rememberLyric(id, cached.data, clearEpoch, cached.updateTime);
-      if (Date.now() - cached.updateTime >= LYRIC_TTL_MS) {
-        backgroundRefresh = fetchLatest().catch(() => {});
-      }
-      return cached.data;
-    }
-    return fetchLatest();
+export function getTrackCacheMetrics() {
+  return {
+    trackDetail: trackDetailCache.getMetrics(),
+    lyric: lyricCache.getMetrics(),
   };
+}
 
-  const forgetRequest = () => {
-    if (lyricRequests.get(key)?.result === resultPromise)
-      lyricRequests.delete(key);
-  };
-  const resultPromise = Promise.resolve()
-    .then(load)
-    .finally(() => {
-      if (backgroundRefresh) {
-        backgroundRefresh.then(forgetRequest);
-      } else {
-        forgetRequest();
-      }
-    });
-  lyricRequests.set(key, { result: resultPromise, clearEpoch });
-  return resultPromise;
+export function resetTrackCacheMetrics() {
+  trackDetailCache.resetMetrics();
+  lyricCache.resetMetrics();
+}
+
+export function clearTrackMemoryCaches() {
+  trackDetailCache.clear();
+  lyricCache.clear();
 }
 
 /**
@@ -264,27 +317,6 @@ export function likeATrack(params) {
  * @param {number} params.sourceid
  * @param {number=} params.time
  */
-function buildLoopbackCookieFallback() {
-  const pairs = [];
-  for (const key of ['MUSIC_U', '__csrf', 'NMTID', 'JSESSIONID-WYYY']) {
-    const val = getCookie(key);
-    if (val) pairs.push(`${key}=${val}`);
-  }
-  return pairs.join('; ');
-}
-
-function getProxyUrlForScrobble() {
-  const proxy = store.state.settings?.proxyConfig || {};
-  if (
-    ['HTTP', 'HTTPS'].includes(proxy.protocol) &&
-    proxy.server &&
-    proxy.port
-  ) {
-    return `${proxy.protocol}://${proxy.server}:${proxy.port}`;
-  }
-  return '';
-}
-
 function buildScrobblePostBody(params) {
   return {
     ...params,
@@ -295,8 +327,7 @@ function buildScrobblePostBody(params) {
     bitrate: Number(params.bitrate) || 0,
     fee: Number(params.fee) || 0,
     vipType: params.vipType != null ? String(params.vipType) : '',
-    cookie: buildLoopbackCookieFallback(),
-    proxy: getProxyUrlForScrobble(),
+    cookie: buildSessionCookie(),
   };
 }
 

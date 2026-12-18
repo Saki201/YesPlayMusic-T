@@ -1,11 +1,17 @@
 import { reactive } from 'vue';
+import {
+  addEventListenerDisposable,
+  assignPropertyDisposable,
+  createDisposableScope,
+  createIdempotentDisposer,
+  getAndroidBridge,
+  isAndroidBuildEnv,
+  isAndroidEnv,
+  isDesktopTauriEnv,
+  noopDisposer,
+} from '@/utils/platformAdapter';
 
-export function isAndroidEnv() {
-  if (process.env.IS_ANDROID === true) return true;
-  if (typeof window === 'undefined') return false;
-  if (window.__YPM_ANDROID__) return true;
-  return /Android/i.test(navigator.userAgent || '');
-}
+export { isAndroidEnv };
 
 export const mobileState = reactive({
   isAndroid: isAndroidEnv(),
@@ -32,13 +38,22 @@ export function setMobileHeader(patch = {}) {
   }
 }
 
+const MOBILE_BRIDGE_KEY = Symbol.for('ypm.mobileBridge.active');
+const MODULE_OWNER = Symbol('ypm.mobileBridge.owner');
+
 let bridgeInitialized = false;
 let mobileStylesLoaded = false;
-let duckRestoreVolume = null;
 let lastAndroidSync;
+let activeBridge = null;
 
 function ensureMobileStyles() {
-  if (process.env.IS_ANDROID === true || mobileStylesLoaded) return;
+  if (
+    process.env.IS_ANDROID === true ||
+    isAndroidBuildEnv() ||
+    mobileStylesLoaded
+  ) {
+    return;
+  }
   mobileStylesLoaded = true;
   import('@/assets/css/mobile.scss').catch(() => {
     mobileStylesLoaded = false;
@@ -137,7 +152,7 @@ export function applySafeInsets(topDp, bottomDp) {
 
 function hydrateAndroidSafeInsets() {
   try {
-    const raw = window.__YPM_ANDROID__?.getSafeInsets?.();
+    const raw = getAndroidBridge()?.getSafeInsets?.();
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
@@ -150,8 +165,9 @@ function hydrateAndroidSafeInsets() {
 
 export function triggerHaptic(kind = 'light') {
   try {
-    if (window.__YPM_ANDROID__?.haptic) {
-      window.__YPM_ANDROID__.haptic(kind);
+    const bridge = getAndroidBridge();
+    if (bridge?.haptic) {
+      bridge.haptic(kind);
     }
   } catch (_) {
     /* ignore */
@@ -176,7 +192,7 @@ function updateViewportMode() {
     return;
   }
   const android = isAndroidEnv();
-  const isDesktopTauri = process.env.IS_TAURI === true && !android;
+  const isDesktopTauri = isDesktopTauriEnv();
   const narrow = window.innerWidth <= 767;
   const isMobile = android || (!isDesktopTauri && narrow);
   if (mobileState.isAndroid !== android) mobileState.isAndroid = android;
@@ -184,7 +200,8 @@ function updateViewportMode() {
   if (isMobile) {
     ensureMobileStyles();
   }
-  const root = document.documentElement;
+  const root =
+    typeof document !== 'undefined' ? document.documentElement : null;
   if (root) {
     const nextMobile = isMobile ? 'true' : 'false';
     const nextAndroid = android ? 'true' : 'false';
@@ -206,7 +223,7 @@ function resolveAndroidCoverUrl(track) {
   if (!raw) return '';
   const str = String(raw);
   if (str.startsWith('/')) {
-    return `${window.location.origin}${str}`;
+    return `${window.location?.origin ?? ''}${str}`;
   }
   const base = str.split('?')[0].replace(/^http:/, 'https:');
   return `${base}?param=512y512`;
@@ -214,7 +231,7 @@ function resolveAndroidCoverUrl(track) {
 
 export function syncAndroidStatusBar(isDark) {
   try {
-    window.__YPM_ANDROID__?.setStatusBarStyle?.(Boolean(isDark));
+    getAndroidBridge()?.setStatusBarStyle?.(Boolean(isDark));
   } catch (_) {
     /* ignore */
   }
@@ -222,7 +239,7 @@ export function syncAndroidStatusBar(isDark) {
 
 export function requestAndroidAudioPermission() {
   try {
-    window.__YPM_ANDROID__?.requestAudioPermission?.();
+    getAndroidBridge()?.requestAudioPermission?.();
   } catch (_) {
     /* ignore */
   }
@@ -234,7 +251,7 @@ export function syncAndroidPlayback(
   playing,
   forceSync = false
 ) {
-  const bridge = typeof window !== 'undefined' ? window.__YPM_ANDROID__ : null;
+  const bridge = getAndroidBridge();
   if (!bridge?.updatePlayback || !track?.name) return false;
 
   const isPlaying = playing === true;
@@ -282,23 +299,87 @@ export function syncAndroidPlayback(
   }
 }
 
+/**
+ * 幂等卸载当前已注册的移动端视口与 Android 返回桥接。
+ * @returns {void}
+ */
+export function disposeMobileBridge() {
+  if (activeBridge) {
+    activeBridge.dispose();
+  } else if (typeof window !== 'undefined') {
+    const existing = window[MOBILE_BRIDGE_KEY];
+    if (
+      existing &&
+      !existing.disposed &&
+      typeof existing.dispose === 'function'
+    ) {
+      existing.dispose();
+    }
+  }
+}
+
+/**
+ * 初始化移动端视口同步、返回锚点与 Android 宿主回调，返回幂等 disposer。
+ * 相同 (window, store, router) 重复调用时仅刷新视口并复用既有 disposer；
+ * 参数变化或跨模块重载时会先清理旧绑定，避免监听泄漏与闭包陈旧。
+ *
+ * @param {any} store
+ * @param {any} router
+ * @returns {import('@/utils/platformAdapter').Disposer}
+ */
 export function initMobileBridge(store, router) {
-  if (typeof window === 'undefined') return;
-  window.__YPM_APPLY_INSETS__ = (topDp, bottomDp) => {
+  if (typeof window === 'undefined') return noopDisposer;
+  const win = window;
+
+  const existing = win[MOBILE_BRIDGE_KEY];
+  if (existing && !existing.disposed) {
+    if (
+      existing.owner === MODULE_OWNER &&
+      existing.win === win &&
+      existing.store === store &&
+      existing.router === router
+    ) {
+      updateViewportMode();
+      return existing.dispose;
+    }
+    if (typeof existing.dispose === 'function') {
+      existing.dispose();
+    }
+  }
+  if (activeBridge && !activeBridge.disposed) {
+    activeBridge.dispose();
+  }
+
+  const scope = createDisposableScope();
+  const applyInsetsHandler = (topDp, bottomDp) => {
+    if (scope.disposed) return;
     applySafeInsets(topDp, bottomDp);
   };
+  scope.add(
+    assignPropertyDisposable(win, '__YPM_APPLY_INSETS__', applyInsetsHandler)
+  );
   updateViewportMode();
-  if (bridgeInitialized) return;
   bridgeInitialized = true;
-
-  window.addEventListener('resize', updateViewportMode, { passive: true });
-  window.addEventListener('orientationchange', updateViewportMode, {
-    passive: true,
+  scope.add(() => {
+    bridgeInitialized = false;
+    lastAndroidSync = undefined;
+    clearPlayerReturnAnchor();
   });
 
-  if (router?.afterEach) {
-    router.afterEach(to => {
-      if (!playerNavArmed) return;
+  scope.add(
+    addEventListenerDisposable(win, 'resize', updateViewportMode, {
+      passive: true,
+    })
+  );
+  scope.add(
+    addEventListenerDisposable(win, 'orientationchange', updateViewportMode, {
+      passive: true,
+    })
+  );
+
+  if (typeof router?.afterEach === 'function') {
+    const removeAfterEach = router.afterEach(to => {
+      if (scope.disposed || !playerNavArmed) return;
       if (suppressNextRouterTrack) {
         suppressNextRouterTrack = false;
         return;
@@ -309,58 +390,12 @@ export function initMobileBridge(store, router) {
       }
       playerNavDepth += 1;
     });
+    scope.add(removeAfterEach);
   }
 
-  // 接收 Android MediaSession / 通知栏按钮 / 蓝牙耳机 / AudioFocus / 拔耳机指令
-  window.__YPM_ANDROID_CMD__ = (cmd, arg) => {
-    const player = store?.state?.player;
-    if (!player) return;
-    switch (cmd) {
-      case 'play':
-        if (!player.playing) player.play();
-        break;
-      case 'pause':
-        if (player.playing) player.pause();
-        break;
-      case 'toggle':
-        player.playOrPause();
-        break;
-      case 'next':
-        if (player.isPersonalFM) player.playNextFMTrack();
-        else player.playNextTrack();
-        break;
-      case 'prev':
-        player.playPrevTrack();
-        break;
-      case 'seek': {
-        const sec = Number(arg);
-        if (Number.isFinite(sec) && sec >= 0) {
-          player.seek(sec);
-        }
-        break;
-      }
-      case 'duck':
-        if (duckRestoreVolume === null) {
-          duckRestoreVolume = player.volume;
-          player.volume = Math.max(
-            0.08,
-            Number((player.volume * 0.28).toFixed(2))
-          );
-        }
-        break;
-      case 'unduck':
-        if (duckRestoreVolume !== null) {
-          player.volume = duckRestoreVolume;
-          duckRestoreVolume = null;
-        }
-        break;
-      default:
-        break;
-    }
-  };
-
   // Android 返回手势/物理返回键：按视觉层级关闭搜索/弹窗/队列/全屏播放页 -> 返回上一页 -> 首页退后台保活
-  window.__YPM_ANDROID_BACK__ = () => {
+  const androidBackHandler = () => {
+    if (scope.disposed) return false;
     if (typeof mobileState.closeTopOverlay === 'function') {
       if (mobileState.closeTopOverlay() === true) return true;
     }
@@ -414,4 +449,32 @@ export function initMobileBridge(store, router) {
     }
     return false;
   };
+  scope.add(
+    assignPropertyDisposable(win, '__YPM_ANDROID_BACK__', androidBackHandler)
+  );
+
+  const record = {
+    owner: MODULE_OWNER,
+    win,
+    store,
+    router,
+    disposed: false,
+    dispose: noopDisposer,
+  };
+  const dispose = createIdempotentDisposer(() => {
+    record.disposed = true;
+    if (activeBridge === record) activeBridge = null;
+    if (win[MOBILE_BRIDGE_KEY] === record) delete win[MOBILE_BRIDGE_KEY];
+    scope.dispose();
+  });
+  record.dispose = dispose;
+  activeBridge = record;
+  Object.defineProperty(win, MOBILE_BRIDGE_KEY, {
+    value: record,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
+
+  return dispose;
 }

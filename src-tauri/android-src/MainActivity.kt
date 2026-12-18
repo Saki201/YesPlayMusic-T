@@ -59,6 +59,18 @@ class MainActivity : TauriActivity() {
         }
       }
     }
+
+    fun dispatchNativeEvent(payloadJson: String) {
+      val wv = activeWebView?.get() ?: return
+      val safeJson = JSONObject.quote(payloadJson)
+      val js = "try{window.__YPM_ANDROID_NATIVE_EVENT__&&window.__YPM_ANDROID_NATIVE_EVENT__($safeJson)}catch(e){console.error('[android-native-event]',e)}"
+      wv.post {
+        try {
+          wv.evaluateJavascript(js, null)
+        } catch (_: Throwable) {
+        }
+      }
+    }
   }
 
   override val handleBackNavigation: Boolean = false
@@ -97,6 +109,7 @@ class MainActivity : TauriActivity() {
   private var safeBottomDp: Int = 0
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    NativePlaybackService.initializeProfileMutationGate(applicationContext)
     super.onCreate(savedInstanceState)
 
     // 沉浸式边到边显示，并实时读取系统状态栏/挖孔屏/手势导航条真实像素，注入前端 CSS 变量
@@ -272,6 +285,66 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun stopService() {
       MediaPlaybackService.stop(activity.applicationContext)
+    }
+
+    @JavascriptInterface
+    fun getNativeAudioCapabilities(): String {
+      return NativePlaybackService.capabilitiesJson(activity.applicationContext).toString()
+    }
+
+    @JavascriptInterface
+    fun syncAuthProfile(scope: String, cookie: String): Boolean =
+      NativePlaybackService.syncAuthProfile(activity.applicationContext, scope, cookie)
+
+    @JavascriptInterface
+    fun revokeAuthProfile(): Boolean =
+      NativePlaybackService.revokeAuthProfile(activity.applicationContext)
+
+    @JavascriptInterface
+    fun nativeSyncQueue(queueJson: String): Boolean =
+      NativePlaybackService.syncQueue(activity.applicationContext, queueJson)
+
+    @JavascriptInterface
+    fun nativePrepare(reqJson: String): String {
+      return NativePlaybackService.prepare(activity.applicationContext, reqJson).toString()
+    }
+
+    @JavascriptInterface
+    fun nativeStart(slotId: String): String {
+      return NativePlaybackService.start(activity.applicationContext, slotId).toString()
+    }
+
+    @JavascriptInterface
+    fun nativePause(slotId: String): String {
+      return NativePlaybackService.pause(slotId).toString()
+    }
+
+    @JavascriptInterface
+    fun nativeSeek(slotId: String, positionMs: Long, seekSeq: Long): String {
+      return NativePlaybackService.seek(slotId, positionMs, seekSeq).toString()
+    }
+
+    @JavascriptInterface
+    fun nativeSetGain(volume: Float, muted: Boolean) {
+      NativePlaybackService.setGain(volume, muted)
+    }
+
+    @JavascriptInterface
+    fun nativeGetSnapshot(): String {
+      return NativePlaybackService.snapshotJson(activity.applicationContext).toString()
+    }
+
+    @JavascriptInterface
+    fun nativeDispose(slotId: String): Boolean =
+      NativePlaybackService.dispose(activity.applicationContext, slotId.takeIf { it.isNotBlank() })
+
+    @JavascriptInterface
+    fun auditLocalUriPermission(uri: String): String {
+      val audit = AndroidProfileVault.auditLocalAccess(activity.applicationContext, uri)
+      return JSONObject()
+        .put("readable", audit.readable)
+        .put("code", audit.code)
+        .toString()
     }
 
     @JavascriptInterface

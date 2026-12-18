@@ -2,13 +2,13 @@
   <div class="settings-page" @click="clickOutside">
     <aside class="settings-sidebar">
       <h2 class="sidebar-title">设置</h2>
-      <nav class="sidebar-nav">
+      <nav ref="sidebarNav" class="sidebar-nav">
         <button
           v-for="tab in navTabs"
           :key="tab.id"
           class="nav-item"
           :class="{ active: activeSection === tab.id }"
-          @click="activeSection = tab.id"
+          @click="selectSection(tab.id)"
         >
           <span class="nav-label">{{ tab.label }}</span>
         </button>
@@ -507,6 +507,8 @@
             </select>
           </div>
         </div>
+
+        <AudioSignalPanel v-if="isDesktopTauri || isAndroid" />
 
         <div class="item">
           <div class="left">
@@ -1458,6 +1460,9 @@
         </div>
       </section>
 
+      <!-- 5.5 插件与外观（按需异步加载） -->
+      <ExtensionManagerPanel v-if="activeSection === 'extensions'" />
+
       <!-- 6. 缓存、本地音乐与关于 -->
       <section v-if="activeSection === 'storage'" class="settings-section">
         <div v-if="isElectron">
@@ -1801,12 +1806,21 @@ import {
   pickLocalMusicDir,
   scanLocalMusicDirs,
 } from '@/utils/localMusicClient';
+import { defineAsyncComponent } from 'vue';
 import pkg from '../../package.json';
 
-const electron =
-  process.env.IS_ELECTRON === true ? window.require('electron') : null;
-const ipcRenderer =
-  process.env.IS_ELECTRON === true ? electron.ipcRenderer : null;
+const ExtensionManagerPanel = defineAsyncComponent(
+  () => import('@/extensions/ExtensionManagerPanel.vue')
+);
+import { getPlatformAdapter } from '@/utils/platformAdapter';
+
+const AudioSignalPanel = defineAsyncComponent(
+  () => import('@/playback/native/AudioSignalPanel.vue')
+);
+
+const platformAdapter = getPlatformAdapter();
+const getIpc = () =>
+  platformAdapter.capabilities.hasIpc ? platformAdapter.ipc : null;
 
 const validShortcutCodes = ['=', '-', '~', '[', ']', ';', "'", ',', '.', '/'];
 
@@ -1825,6 +1839,10 @@ const APP_FONT_PRESETS = [
 
 export default {
   name: 'Settings',
+  components: {
+    ExtensionManagerPanel,
+    AudioSignalPanel,
+  },
   data() {
     return {
       activeSection: 'general',
@@ -1973,6 +1991,7 @@ export default {
           id: 'integrations',
           label: this.isAndroid ? '第三方集成' : '快捷键与集成',
         },
+        { id: 'extensions', label: '插件与外观' },
         { id: 'storage', label: '下载、缓存与本地' },
       ];
     },
@@ -2126,7 +2145,7 @@ export default {
           key: 'enableTaskbarProgress',
           value,
         });
-        ipcRenderer?.send('setTaskbarProgressEnabled', value);
+        getIpc()?.send('setTaskbarProgressEnabled', value);
       },
     },
     showPlayerTime: {
@@ -2229,11 +2248,7 @@ export default {
           key: 'preloadNextTrack',
           value: Boolean(value),
         });
-        if (!value) {
-          this.player.clearPreloadedTrack();
-        } else {
-          this.player._maybePreloadNextTrack();
-        }
+        if (!value) this.player.clearPreloadedTrack();
       },
     },
     eqEnabled: {
@@ -2265,7 +2280,7 @@ export default {
       },
       set(value) {
         this.$store.commit('updateSettings', { key: 'trayIconTheme', value });
-        if (this.isElectron) ipcRenderer.send('updateTrayIcon', value);
+        if (this.isElectron) getIpc()?.send('updateTrayIcon', value);
       },
     },
     preferredAudioSource: {
@@ -2288,7 +2303,6 @@ export default {
         if (String(value) === String(this.settings.musicQuality)) return;
         this.$store.commit('changeMusicQuality', value);
         this.player.clearPreloadedTrack();
-        this.clearCache();
         if (this.player.currentTrack?.id) {
           this.player.switchQuality(null);
         }
@@ -2356,7 +2370,6 @@ export default {
           key: 'automaticallyCacheSongs',
           value,
         });
-        if (value === false) this.clearCache();
       },
     },
     showLyricsTranslation: {
@@ -2466,7 +2479,7 @@ export default {
         let config = this.settings.proxyConfig || {};
         config.protocol = value;
         if (value === 'noProxy') {
-          ipcRenderer?.send('removeProxy');
+          getIpc()?.send('removeProxy');
           this.showToast('已关闭代理');
         }
         this.$store.commit('updateSettings', {
@@ -2756,7 +2769,7 @@ export default {
       this.showToast('已发起 Android 音频权限申请');
     },
     loadAutostart() {
-      ipcRenderer
+      getIpc()
         ?.invoke('getAutostart')
         .then(on => {
           this.autostartEnabled = on === true;
@@ -2764,7 +2777,7 @@ export default {
         .catch(() => {});
     },
     toggleAutostart(enable) {
-      ipcRenderer
+      getIpc()
         ?.invoke('setAutostart', enable)
         .then(res => {
           this.autostartEnabled = res === true;
@@ -2776,13 +2789,13 @@ export default {
         });
     },
     loadOsdState() {
-      ipcRenderer
+      getIpc()
         ?.invoke('osdIsOpen')
         .then(on => {
           this.osdOpen = on === true;
         })
         .catch(() => {});
-      ipcRenderer
+      getIpc()
         ?.invoke('osdGetConfig')
         .then(cfg => {
           if (cfg && typeof cfg === 'object') {
@@ -2792,18 +2805,18 @@ export default {
         .catch(() => {});
     },
     toggleOsdWindow() {
-      ipcRenderer?.send('osdToggle');
+      getIpc()?.send('osdToggle');
       this.osdOpen = !this.osdOpen;
       setTimeout(() => this.loadOsdState(), 300);
     },
     toggleOsdLock() {
       const next = !this.osdConfig.locked;
       this.osdConfig.locked = next;
-      ipcRenderer?.send('osdLock', next);
+      getIpc()?.send('osdLock', next);
     },
     updateOsdField(key, value) {
       this.osdConfig[key] = value;
-      ipcRenderer?.send('osdUpdateConfig', { [key]: value });
+      getIpc()?.send('osdUpdateConfig', { [key]: value });
     },
     formatFreq(f) {
       return f >= 1000 ? `${f / 1000}k` : `${f}`;
@@ -2964,11 +2977,23 @@ export default {
         !config.port ||
         config.protocol === 'noProxy'
       ) {
-        ipcRenderer?.send('removeProxy');
+        getIpc()?.send('removeProxy');
       } else {
-        ipcRenderer?.send('setProxy', config);
+        getIpc()?.send('setProxy', config);
       }
       this.showToast('已更新代理设置');
+    },
+    selectSection(id) {
+      this.activeSection = id;
+      this.$nextTick(() => {
+        const nav = this.$refs.sidebarNav;
+        const activeEl = nav?.querySelector?.('.nav-item.active');
+        activeEl?.scrollIntoView?.({
+          inline: 'center',
+          block: 'nearest',
+          behavior: 'smooth',
+        });
+      });
     },
     clickOutside() {
       this.exitRecordShortcut();
@@ -3002,7 +3027,7 @@ export default {
       }
       this.shortcutInput = { id, type, recording: true };
       this.recordedShortcut = [];
-      ipcRenderer?.send('switchGlobalShortcutStatusTemporary', 'disable');
+      getIpc()?.send('switchGlobalShortcutStatusTemporary', 'disable');
     },
     handleShortcutKeydown(e) {
       if (this.shortcutInput.recording === false) return;
@@ -3023,7 +3048,7 @@ export default {
       const { id, type } = this.shortcutInput;
       const payload = { id, type, shortcut: this.recordedShortcutComputed };
       this.$store.commit('updateShortcut', payload);
-      ipcRenderer?.send('updateShortcut', payload);
+      getIpc()?.send('updateShortcut', payload);
       this.showToast('快捷键已保存');
       this.recordedShortcut = [];
     },
@@ -3031,11 +3056,11 @@ export default {
       if (this.shortcutInput.recording === false) return;
       this.shortcutInput = { id: '', type: '', recording: false };
       this.recordedShortcut = [];
-      ipcRenderer?.send('switchGlobalShortcutStatusTemporary', 'enable');
+      getIpc()?.send('switchGlobalShortcutStatusTemporary', 'enable');
     },
     restoreDefaultShortcuts() {
       this.$store.commit('restoreDefaultShortcuts');
-      ipcRenderer?.send('restoreDefaultShortcuts');
+      getIpc()?.send('restoreDefaultShortcuts');
     },
     async pickCustomBackground() {
       if (process.env.IS_TAURI && window.__TAURI__?.core?.invoke) {

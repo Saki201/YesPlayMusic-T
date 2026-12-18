@@ -1,5 +1,5 @@
 // import store, { state, dispatch, commit } from "@/store";
-import { isAccountLoggedIn, isLooseLoggedIn } from '@/utils/auth';
+import { authRevision, isAccountLoggedIn } from '@/utils/auth';
 import { likeATrack } from '@/api/track';
 import { getPlaylistDetail } from '@/api/playlist';
 import { getTrackDetail } from '@/api/track';
@@ -10,19 +10,27 @@ import {
   likedAlbums,
   likedArtists,
   likedMVs,
-  cloudDisk,
   userAccount,
 } from '@/api/user';
 
 const likeRequestSeq = new Map();
 let likedDetailsDebounceTimer = null;
 
-function scheduleLikedSongsWithDetailsRefresh(dispatch) {
+function scheduleLikedSongsWithDetailsRefresh(dispatch, state, liked) {
   if (likedDetailsDebounceTimer) clearTimeout(likedDetailsDebounceTimer);
   likedDetailsDebounceTimer = setTimeout(() => {
     likedDetailsDebounceTimer = null;
-    dispatch('fetchLikedSongsWithDetails');
+    if (state.liked === liked) dispatch('fetchLikedSongsWithDetails');
   }, 1200);
+}
+
+function fetchCollection(name, fetch, limit) {
+  return async ({ state, commit }) => {
+    if (!isAccountLoggedIn()) return;
+    const liked = state.liked;
+    const { data } = await fetch({ limit });
+    if (state.liked === liked && data) commit('updateLikedXXX', { name, data });
+  };
 }
 
 export default {
@@ -48,11 +56,12 @@ export default {
       dispatch('showToast', '此操作需要登录网易云账号');
       return;
     }
+    const liked = state.liked;
     const wasLiked = state.liked.songsSet
       ? state.liked.songsSet.has(id)
       : state.liked.songs.includes(id);
     const like = !wasLiked;
-    const seq = (likeRequestSeq.get(id) || 0) + 1;
+    const seq = Symbol();
     likeRequestSeq.set(id, seq);
 
     // 乐观更新：首帧立即翻转红心状态，网络失败时按最新序号安全回滚
@@ -63,36 +72,40 @@ export default {
         if (res && res.code !== undefined && res.code !== 200) {
           throw new Error(res.msg || res.message || `code=${res.code}`);
         }
-        if (likeRequestSeq.get(id) === seq) {
-          scheduleLikedSongsWithDetailsRefresh(dispatch);
+        if (state.liked === liked && likeRequestSeq.get(id) === seq) {
+          scheduleLikedSongsWithDetailsRefresh(dispatch, state, liked);
         }
       })
       .catch(() => {
-        if (likeRequestSeq.get(id) === seq) {
+        if (state.liked === liked && likeRequestSeq.get(id) === seq) {
           commit('setLikedSong', { id, like: wasLiked });
           dispatch('showToast', '操作失败，专辑下架或版权锁定');
         }
+      })
+      .finally(() => {
+        if (likeRequestSeq.get(id) === seq) likeRequestSeq.delete(id);
       });
   },
   fetchLikedSongs: ({ state, commit }) => {
-    if (!isLooseLoggedIn()) return;
-    if (isAccountLoggedIn()) {
-      const uid = state.data.user?.userId;
-      if (!uid) return;
-      return userLikedSongsIDs(uid).then(result => {
-        if (result?.ids) {
-          commit('updateLikedXXX', {
-            name: 'songs',
-            data: result.ids,
-          });
-        }
-      });
-    }
+    if (!isAccountLoggedIn()) return;
+    const liked = state.liked;
+    const uid = state.data.user?.userId;
+    if (!uid) return;
+    return userLikedSongsIDs(uid).then(result => {
+      if (state.liked === liked && result?.ids) {
+        commit('updateLikedXXX', {
+          name: 'songs',
+          data: result.ids,
+        });
+      }
+    });
   },
   fetchLikedSongsWithDetails: ({ state, commit }) => {
+    const liked = state.liked;
     const playlistId = state.data.likedSongPlaylistID;
     if (!playlistId) return Promise.resolve();
     return getPlaylistDetail(playlistId, true).then(result => {
+      if (state.liked !== liked) return;
       const trackIds = result?.playlist?.trackIds;
       if (!Array.isArray(trackIds) || trackIds.length === 0) {
         return;
@@ -103,7 +116,7 @@ export default {
           .map(t => t.id)
           .join(',')
       ).then(detailResult => {
-        if (detailResult?.songs) {
+        if (state.liked === liked && detailResult?.songs) {
           commit('updateLikedXXX', {
             name: 'songsWithDetails',
             data: detailResult.songs,
@@ -113,80 +126,41 @@ export default {
     });
   },
   fetchLikedPlaylist: ({ state, commit }) => {
-    if (!isLooseLoggedIn()) return;
-    if (isAccountLoggedIn()) {
-      return userPlaylist({
-        uid: state.data.user?.userId,
-        limit: 2000, // 最多只加载2000个歌单（等有用户反馈问题再修）
-        timestamp: new Date().getTime(),
-      }).then(result => {
-        if (Array.isArray(result?.playlist)) {
-          commit('updateLikedXXX', {
-            name: 'playlists',
-            data: result.playlist,
+    if (!isAccountLoggedIn()) return;
+    const liked = state.liked;
+    const uid = state.data.user?.userId;
+    if (!uid) return;
+    return userPlaylist({
+      uid,
+      limit: 2000, // 最多只加载2000个歌单（等有用户反馈问题再修）
+      timestamp: new Date().getTime(),
+    }).then(result => {
+      if (state.liked === liked && Array.isArray(result?.playlist)) {
+        commit('updateLikedXXX', {
+          name: 'playlists',
+          data: result.playlist,
+        });
+        // 更新用户”喜欢的歌曲“歌单ID
+        if (result.playlist[0]?.id !== undefined) {
+          commit('updateData', {
+            key: 'likedSongPlaylistID',
+            value: result.playlist[0].id,
           });
-          // 更新用户”喜欢的歌曲“歌单ID
-          if (result.playlist[0]?.id !== undefined) {
-            commit('updateData', {
-              key: 'likedSongPlaylistID',
-              value: result.playlist[0].id,
-            });
-          }
         }
-      });
-    }
-  },
-  fetchLikedAlbums: ({ commit }) => {
-    if (!isAccountLoggedIn()) return;
-    return likedAlbums({ limit: 2000 }).then(result => {
-      if (result.data) {
-        commit('updateLikedXXX', {
-          name: 'albums',
-          data: result.data,
-        });
       }
     });
   },
-  fetchLikedArtists: ({ commit }) => {
-    if (!isAccountLoggedIn()) return;
-    return likedArtists({ limit: 2000 }).then(result => {
-      if (result.data) {
-        commit('updateLikedXXX', {
-          name: 'artists',
-          data: result.data,
-        });
-      }
-    });
-  },
-  fetchLikedMVs: ({ commit }) => {
-    if (!isAccountLoggedIn()) return;
-    return likedMVs({ limit: 1000 }).then(result => {
-      if (result.data) {
-        commit('updateLikedXXX', {
-          name: 'mvs',
-          data: result.data,
-        });
-      }
-    });
-  },
-  fetchCloudDisk: ({ commit }) => {
-    if (!isAccountLoggedIn()) return;
-    // FIXME: #1242
-    return cloudDisk({ limit: 1000 }).then(result => {
-      if (result.data) {
-        commit('updateLikedXXX', {
-          name: 'cloudDisk',
-          data: result.data,
-        });
-      }
-    });
-  },
+  fetchLikedAlbums: fetchCollection('albums', likedAlbums, 2000),
+  fetchLikedArtists: fetchCollection('artists', likedArtists, 2000),
+  fetchLikedMVs: fetchCollection('mvs', likedMVs, 1000),
   fetchPlayHistory: ({ state, commit }) => {
     if (!isAccountLoggedIn()) return;
+    const liked = state.liked;
     return Promise.all([
       userPlayHistory({ uid: state.data.user?.userId, type: 0 }),
       userPlayHistory({ uid: state.data.user?.userId, type: 1 }),
     ]).then(result => {
+      if (state.liked !== liked) return;
       const data = {};
       const dataType = { 0: 'allData', 1: 'weekData' };
       if (result[0] && result[1]) {
@@ -208,8 +182,9 @@ export default {
   },
   fetchUserProfile: ({ commit }) => {
     if (!isAccountLoggedIn()) return;
+    const revision = authRevision.value;
     return userAccount().then(result => {
-      if (result.code === 200) {
+      if (result.code === 200 && revision === authRevision.value) {
         commit('updateData', { key: 'user', value: result.profile });
       }
     });

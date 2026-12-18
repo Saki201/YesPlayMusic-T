@@ -1,0 +1,269 @@
+{
+  "contractVersion": 1,
+  "manifestVersion": 1,
+  "hostSdkVersion": 1,
+  "targets": ["windows", "android", "web"],
+  "limits": {
+    "maxPackageBytes": 4194304,
+    "maxEntries": 128,
+    "maxExtractedBytes": 12582912,
+    "maxEntryBytes": 2097152,
+    "maxTreeDepth": 8,
+    "maxNodes": 96,
+    "maxTokens": 48,
+    "maxConfigBytes": 65536,
+    "maxScriptBytes": 262144
+  },
+  "slots": {
+    "player.page": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.player.replace"
+    },
+    "player.bar": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.player.replace"
+    },
+    "player.cover": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.player.replace"
+    },
+    "player.lyrics": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.player.replace"
+    },
+    "player.progress": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.player.replace"
+    },
+    "player.queue": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.player.replace"
+    },
+    "player.background": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.contribute"
+    },
+    "player.actions": {
+      "mode": "multi",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.contribute"
+    },
+    "player.progress.markers": {
+      "mode": "multi",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.contribute"
+    },
+    "theme.tokens": {
+      "mode": "tokens",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "ui.contribute"
+    },
+    "policy.next": {
+      "mode": "single",
+      "platforms": ["desktop", "mobile"],
+      "requiredPermission": "policy.next"
+    }
+  },
+  "permissions": [
+    "playback.read",
+    "queue.read",
+    "lyrics.read",
+    "playback.control",
+    "playback.seek",
+    "playback.rangeLoop",
+    "queue.write",
+    "policy.next",
+    "ui.player.replace",
+    "ui.contribute",
+    "storage.own",
+    "visualization.read",
+    "network.fetch",
+    "files.selected"
+  ],
+  "nodeTypes": [
+    "Stack",
+    "Row",
+    "Column",
+    "Card",
+    "Spacer",
+    "Divider",
+    "Text",
+    "Badge",
+    "Cover",
+    "TrackInfo",
+    "PlaybackControls",
+    "ProgressBar",
+    "VolumeControl",
+    "LyricsView",
+    "QueuePreview",
+    "ActionButton",
+    "SlotEmbed"
+  ],
+  "actions": {
+    "playback.toggle": "playback.control",
+    "playback.play": "playback.control",
+    "playback.pause": "playback.control",
+    "playback.next": "playback.control",
+    "playback.previous": "playback.control",
+    "playback.like": "playback.control",
+    "playback.cycleRepeat": "playback.control",
+    "playback.toggleShuffle": "playback.control",
+    "ui.closePlayer": null,
+    "ui.openPlayer": null,
+    "ui.toggleQueue": null,
+    "ui.restoreDefault": null,
+    "lyrics.toggleSubline": "lyrics.read"
+  },
+  "themeTokens": {
+    "color": [
+      "--color-primary",
+      "--color-primary-bg",
+      "--color-primary-bg-for-transparent",
+      "--color-body-bg",
+      "--color-solid-bg",
+      "--color-secondary-bg",
+      "--color-text",
+      "--color-secondary",
+      "--color-navbar-bg",
+      "--color-drawer-bg",
+      "--color-popup-bg",
+      "--color-popup-border",
+      "--ypm-plugin-bg",
+      "--ypm-plugin-surface",
+      "--ypm-plugin-surface-alt",
+      "--ypm-plugin-border",
+      "--ypm-plugin-accent",
+      "--ypm-plugin-accent-soft",
+      "--ypm-plugin-text",
+      "--ypm-plugin-muted"
+    ],
+    "length": [
+      "--ypm-plugin-radius",
+      "--ypm-plugin-cover-radius",
+      "--ypm-plugin-blur",
+      "--ypm-plugin-gap",
+      "--ypm-plugin-lyric-size"
+    ],
+    "number": [
+      "--ypm-plugin-font-scale",
+      "--ypm-plugin-surface-opacity"
+    ]
+  },
+  "fixtures": {
+    "validManifest": {
+      "manifestVersion": 1,
+      "id": "org.example.focus-studio",
+      "name": "专注播放台",
+      "version": "1.0.0",
+      "publisher": "Example Studio",
+      "description": "极简排版播放页与配套主题变量",
+      "license": "MIT",
+      "sdk": { "min": 1, "max": 1 },
+      "targets": ["windows", "android", "web"],
+      "contributes": [
+        { "slot": "player.page", "platform": "desktop", "view": "views/player.json" },
+        { "slot": "theme.tokens", "scope": "player.page", "tokens": "themes/studio.json" }
+      ],
+      "permissions": ["ui.player.replace", "ui.contribute", "playback.read", "lyrics.read", "playback.control", "playback.seek"],
+      "optionalPermissions": ["storage.own"],
+      "config": {
+        "schemaVersion": 1,
+        "defaults": { "showSubline": true, "density": "comfortable" }
+      }
+    },
+    "invalidManifests": [
+      {
+        "case": "androidDesktopOnly",
+        "expectedError": "INVALID_MANIFEST",
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "org.example.desktop",
+          "name": "Desktop",
+          "version": "1.0.0",
+          "sdk": { "min": 1, "max": 1 },
+          "targets": ["android"],
+          "contributes": [{ "slot": "player.page", "platform": "desktop", "view": "views/page.json" }],
+          "permissions": ["ui.player.replace"]
+        }
+      },
+      {
+        "case": "windowsMobileTheme",
+        "expectedError": "INVALID_MANIFEST",
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "org.example.mobile",
+          "name": "Mobile",
+          "version": "1.0.0",
+          "sdk": { "min": 1, "max": 1 },
+          "targets": ["windows"],
+          "contributes": [{ "slot": "theme.tokens", "platform": "mobile", "tokens": "themes/mobile.json" }],
+          "permissions": ["ui.contribute"]
+        }
+      },
+      {
+        "case": "webOnlyNativePolicy",
+        "expectedError": "INVALID_MANIFEST",
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "org.example.policy",
+          "name": "Policy",
+          "version": "1.0.0",
+          "sdk": { "min": 1, "max": 1 },
+          "targets": ["web"],
+          "entry": { "worker": "scripts/worker.js" },
+          "contributes": [{ "slot": "policy.next" }],
+          "permissions": ["policy.next"]
+        }
+      },
+      {
+        "case": "incompatibleSdk",
+        "expectedError": "INCOMPATIBLE_VERSION",
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "org.example.future",
+          "name": "Future",
+          "version": "1.0.0",
+          "sdk": { "min": 2, "max": 3 },
+          "targets": ["windows"],
+          "contributes": [{ "slot": "theme.tokens", "scope": "global", "tokens": "themes/a.json" }],
+          "permissions": ["ui.contribute"]
+        }
+      },
+      {
+        "case": "missingSlotPermission",
+        "expectedError": "PLUGIN_DENIED",
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "org.example.no-perm",
+          "name": "NoPerm",
+          "version": "1.0.0",
+          "sdk": { "min": 1, "max": 1 },
+          "targets": ["windows"],
+          "contributes": [{ "slot": "player.page", "view": "views/player.json" }],
+          "permissions": ["playback.read"]
+        }
+      },
+      {
+        "case": "reservedId",
+        "expectedError": "INVALID_MANIFEST",
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "builtin.spoof",
+          "name": "Spoof",
+          "version": "1.0.0",
+          "sdk": { "min": 1, "max": 1 },
+          "targets": ["windows"],
+          "contributes": [{ "slot": "theme.tokens", "scope": "global", "tokens": "themes/a.json" }],
+          "permissions": ["ui.contribute"]
+        }
+      }
+    ]
+  }
+}

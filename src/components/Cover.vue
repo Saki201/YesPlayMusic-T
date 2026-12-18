@@ -48,6 +48,7 @@ export default {
     alwaysShowPlayButton: { type: Boolean, default: true },
     alwaysShowShadow: { type: Boolean, default: false },
     clickCoverToPlay: { type: Boolean, default: false },
+    playAction: Function,
     shadowMargin: { type: Number, default: 12 },
     radius: { type: Number, default: 12 },
   },
@@ -120,6 +121,7 @@ export default {
   },
   methods: {
     play() {
+      if (this.playAction) return this.playAction();
       const player = this.$store.state.player;
       const playActions = {
         album: player.playAlbumByID,

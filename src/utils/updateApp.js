@@ -54,12 +54,6 @@ const updateSetting = prevVersion => {
   localStorage.setItem('settings', JSON.stringify(settings));
 };
 
-const updatePlayer = prevVersion => {
-  if (prevVersion === '"0.2.5"') {
-    localStorage.setItem('player', JSON.stringify({}));
-  }
-};
-
 export default function () {
   const currentTag = JSON.stringify(pkg.version);
   const prevVersion = localStorage.getItem('appVersion');
@@ -67,7 +61,6 @@ export default function () {
     return;
   }
   updateSetting(prevVersion);
-  updatePlayer(prevVersion);
   if (!prevVersion || prevVersion < '"0.4.0"') {
     try {
       indexedDB.deleteDatabase('tracks');

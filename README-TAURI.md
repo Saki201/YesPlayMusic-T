@@ -47,7 +47,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 - `src-tauri/src/taskbar.rs` —— Win32 任务栏缩略图切歌按钮、实时播放进度条与 Win11 云母去重影子类化
 - `src-tauri/src/unm.rs` —— 解灰（默认音源 `ytdl / bilibili / pyncm / kugou`）
 - `src/utils/tauriBridge.js` —— 前端桥（必须保持为 `main.js` 第一个 import）
-- `public/osd-lyrics.html` —— 桌面歌词页面（随 `public/` 进 `dist`，由本地服务托管）
+- `osd-lyrics.html` —— 桌面歌词的 Vite 入口，编译后由本地服务托管，Android 构建排除
 - `vite.config.mjs` —— `TAURI_BUILD=1` 时注入 `IS_ELECTRON / IS_TAURI / process.platform` 编译期常量与开发代理
 
 ## 桌面歌词（Tauri 版新增）

@@ -1,0 +1,268 @@
+{
+  "contractVersion": 1,
+  "protocolVersion": 1,
+  "supportedProtocolVersions": [1],
+  "defaultClientId": "ui",
+  "storageSchemaVersion": 1,
+  "storageFileName": "command-results.json",
+  "storageKey": "ypm.playback.commandResults.v1",
+  "fingerprintAlgorithm": "md5",
+  "limits": {
+    "maxResults": 128,
+    "maxInFlight": 128,
+    "retryWindowMs": 60000,
+    "pageSizeLimit": 500,
+    "maxIdLength": 128,
+    "maxTypeLength": 64,
+    "maxErrorLength": 64,
+    "maxPayloadDepth": 16,
+    "maxPersistedBytes": 131072,
+    "maxSafeInteger": 9007199254740991
+  },
+  "statuses": ["accepted", "completed", "failed"],
+  "terminalStatuses": ["completed", "failed"],
+  "queueWriteTypes": [
+    "replaceQueue",
+    "enqueue",
+    "clearUpNext",
+    "moveEntry",
+    "removeEntry",
+    "setQueueMode",
+    "playEntry"
+  ],
+  "handoffControlTypes": [
+    "setPlaying",
+    "stop",
+    "setMuted",
+    "setVolume",
+    "clearRangeLoop"
+  ],
+  "snapshotGuardedTypes": ["seekTo", "setRangeLoop"],
+  "errorCodes": [
+    "INCOMPATIBLE_VERSION",
+    "STALE_SESSION",
+    "INVALID_ARGUMENT",
+    "COMMAND_CONFLICT",
+    "QUEUE_CONFLICT",
+    "STALE_SNAPSHOT",
+    "SWITCH_IN_PROGRESS",
+    "BUSY",
+    "SUPERSEDED",
+    "UNSUPPORTED",
+    "EMPTY_QUEUE",
+    "NOT_OWNER",
+    "SLEEP_TIMER_ACTIVE",
+    "FM_UNAVAILABLE",
+    "FORBIDDEN",
+    "UNKNOWN"
+  ],
+  "envelopeFields": [
+    "protocolVersion",
+    "sessionId",
+    "clientId",
+    "commandId",
+    "type",
+    "payload",
+    "revision",
+    "expectedRevision",
+    "expectedQueueRevision",
+    "expectedEntryId",
+    "expectedPlayId"
+  ],
+  "resultFields": [
+    "protocolVersion",
+    "sessionId",
+    "clientId",
+    "commandId",
+    "revision",
+    "queueRevision",
+    "status",
+    "error"
+  ],
+  "eventFields": [
+    "protocolVersion",
+    "sessionId",
+    "revision",
+    "type",
+    "payload",
+    "commandId"
+  ],
+  "ipcChannels": {
+    "getCommandResult": "playbackGetCommandResult",
+    "recordCommandResult": "playbackRecordCommandResult",
+    "listCommandResults": "playbackListCommandResults",
+    "clearCommandResults": "playbackClearCommandResults"
+  },
+  "fixtures": {
+    "equivalentEnvelopes": [
+      {
+        "name": "reordered-keys-and-int-float",
+        "expectedFingerprint": "md5:8447e03dce7cb8e79421fdec28921af2",
+        "left": {
+          "protocolVersion": 1,
+          "sessionId": "s-42",
+          "clientId": "desktop-main",
+          "commandId": "cmd-103",
+          "type": "setQueueMode",
+          "expectedQueueRevision": 6,
+          "payload": {
+            "shuffle": true,
+            "volume": 0.64,
+            "nested": { "b": 1, "a": "测试\n\"曲目\"" },
+            "list": [0, null, false]
+          }
+        },
+        "right": {
+          "commandId": "cmd-103",
+          "clientId": "desktop-main",
+          "sessionId": "s-42",
+          "protocolVersion": 1,
+          "expectedQueueRevision": 6.0,
+          "type": "setQueueMode",
+          "payload": {
+            "list": [-0.0, null, false],
+            "nested": { "a": "测试\n\"曲目\"", "b": 1.0 },
+            "volume": 0.64,
+            "shuffle": true
+          }
+        }
+      },
+      {
+        "name": "seek-with-null-guards",
+        "expectedFingerprint": "md5:fc554ff9e0e3a500c173b8f20d02ee28",
+        "left": {
+          "protocolVersion": 1,
+          "sessionId": "s-1",
+          "clientId": "ui",
+          "commandId": "ui-1",
+          "type": "seekTo",
+          "expectedEntryId": null,
+          "expectedPlayId": null,
+          "payload": { "positionMs": 20000 }
+        },
+        "right": {
+          "payload": { "positionMs": 20000 },
+          "expectedPlayId": null,
+          "expectedEntryId": null,
+          "type": "seekTo",
+          "commandId": "ui-1",
+          "clientId": "ui",
+          "sessionId": "s-1",
+          "protocolVersion": 1
+        }
+      }
+    ],
+    "invalidEnvelopes": [
+      {
+        "name": "wrong-version",
+        "envelope": {
+          "protocolVersion": 2,
+          "sessionId": "s-1",
+          "clientId": "main",
+          "commandId": "c-1",
+          "type": "stop",
+          "payload": {}
+        },
+        "error": "INCOMPATIBLE_VERSION"
+      },
+      {
+        "name": "missing-version",
+        "envelope": {
+          "sessionId": "s-1",
+          "clientId": "main",
+          "commandId": "c-1",
+          "type": "stop",
+          "payload": {}
+        },
+        "error": "INCOMPATIBLE_VERSION"
+      },
+      {
+        "name": "blank-command-id",
+        "envelope": {
+          "protocolVersion": 1,
+          "sessionId": "s-1",
+          "clientId": "main",
+          "commandId": "   ",
+          "type": "stop",
+          "payload": {}
+        },
+        "error": "INVALID_ARGUMENT"
+      },
+      {
+        "name": "padded-client-id",
+        "envelope": {
+          "protocolVersion": 1,
+          "sessionId": "s-1",
+          "clientId": " main ",
+          "commandId": "c-1",
+          "type": "stop",
+          "payload": {}
+        },
+        "error": "INVALID_ARGUMENT"
+      },
+      {
+        "name": "control-char-session-id",
+        "envelope": {
+          "protocolVersion": 1,
+          "sessionId": "s-1\n2",
+          "clientId": "main",
+          "commandId": "c-1",
+          "type": "stop",
+          "payload": {}
+        },
+        "error": "INVALID_ARGUMENT"
+      },
+      {
+        "name": "non-object-payload",
+        "envelope": {
+          "protocolVersion": 1,
+          "sessionId": "s-1",
+          "clientId": "main",
+          "commandId": "c-1",
+          "type": "stop",
+          "payload": []
+        },
+        "error": "INVALID_ARGUMENT"
+      },
+      {
+        "name": "negative-expected-queue-revision",
+        "envelope": {
+          "protocolVersion": 1,
+          "sessionId": "s-1",
+          "clientId": "main",
+          "commandId": "c-1",
+          "type": "enqueue",
+          "expectedQueueRevision": -1,
+          "payload": { "trackId": "local:a" }
+        },
+        "error": "INVALID_ARGUMENT"
+      },
+      {
+        "name": "fractional-revision",
+        "envelope": {
+          "protocolVersion": 1,
+          "sessionId": "s-1",
+          "clientId": "main",
+          "commandId": "c-1",
+          "type": "stop",
+          "revision": 1.5,
+          "payload": {}
+        },
+        "error": "INVALID_ARGUMENT"
+      },
+      {
+        "name": "numeric-expected-entry-id",
+        "envelope": {
+          "protocolVersion": 1,
+          "sessionId": "s-1",
+          "clientId": "main",
+          "commandId": "c-1",
+          "type": "seekTo",
+          "expectedEntryId": 1,
+          "payload": { "positionMs": 0 }
+        },
+        "error": "INVALID_ARGUMENT"
+      }
+    ]
+  }
+}

@@ -72,9 +72,14 @@ export function getPlaylistDetail(id, noCache = false) {
         tracks,
         Array.isArray(data.privileges) ? data.privileges : []
       );
-      if (!Array.isArray(data.playlist.trackIds)) {
-        data.playlist.trackIds = tracks.map(t => ({ id: t.id }));
-      }
+      const entries = data.playlist.trackIds?.length
+        ? data.playlist.trackIds
+        : tracks;
+      data.playlist.trackIds = Object.freeze(
+        entries
+          .filter(entry => entry?.id != null)
+          .map(entry => ({ id: entry.id }))
+      );
     }
     return data;
   });

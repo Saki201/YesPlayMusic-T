@@ -1,7 +1,8 @@
-import { isAccountLoggedIn } from './auth';
+import { authRevision, isAccountLoggedIn, setCookies } from './auth';
 import { refreshCookie } from '@/api/auth';
 import { refreshBackdropMask } from '@/utils/backdropMask';
 import { isAndroidEnv, syncAndroidStatusBar } from '@/utils/mobile';
+import { getPlatformAdapter } from '@/utils/platformAdapter';
 import store from '@/store';
 
 export function isTrackPlayable(track) {
@@ -60,8 +61,6 @@ export function mapTrackPlayableStatus(tracks, privileges = []) {
   });
 }
 
-export const trackCollator = new Intl.Collator('zh-Hans-CN');
-
 export function freezeTracks(tracks) {
   return Object.freeze(
     (Array.isArray(tracks) ? tracks : []).filter(Boolean).map(Object.freeze)
@@ -96,13 +95,17 @@ export function dailyTask() {
   const today = new Date().getDate();
   if (isAccountLoggedIn() && (lastDate === undefined || lastDate !== today)) {
     console.debug('[debug][common.js] execute dailyTask');
-    refreshCookie().then(() => {
-      console.debug('[debug][common.js] 刷新cookie');
-      store.commit('updateData', {
-        key: 'lastRefreshCookieDate',
-        value: new Date().getDate(),
-      });
-    });
+    const revision = authRevision.value;
+    refreshCookie()
+      .then(result => {
+        if (revision !== authRevision.value || result.code !== 200) return;
+        setCookies(result.cookie);
+        store.commit('updateData', {
+          key: 'lastRefreshCookieDate',
+          value: new Date().getDate(),
+        });
+      })
+      .catch(() => console.warn('[登录] 会话续期失败'));
   }
 }
 
@@ -230,14 +233,9 @@ export function applyWindowBackdrop(backdrop, appearance) {
       : 'light';
   }
   applyBackgroundAppearance({ windowBackdrop: mode });
-  if (process.env.IS_TAURI && window.require) {
-    try {
-      window
-        .require('electron')
-        .ipcRenderer.send('setWindowBackdrop', mode, resolvedTheme === 'dark');
-    } catch (_) {
-      /* ignore */
-    }
+  const adapter = getPlatformAdapter();
+  if (adapter.capabilities.isTauri && adapter.capabilities.hasIpc) {
+    adapter.ipc.send('setWindowBackdrop', mode, resolvedTheme === 'dark');
   }
 }
 

@@ -17,6 +17,13 @@ use std::{
 use tauri::Manager;
 use tokio::sync::Notify;
 
+pub(crate) fn current_proxy_uri(app: &tauri::AppHandle) -> Option<String> {
+    app.state::<Settings>()
+        .get_root("proxy")
+        .and_then(|v| v.as_str().map(String::from))
+        .filter(|s| !s.trim().is_empty())
+}
+
 /// 便携版数据目录探测：若可执行文件同级目录存在 `portable.flag` 文件或 `data` 文件夹，
 /// 则将所有配置、索引、自定义背景与 WebView2 数据目录统一落盘到 `<exe_dir>/data`，实现真绿色便携。
 pub fn portable_data_dir() -> Option<PathBuf> {

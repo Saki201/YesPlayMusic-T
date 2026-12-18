@@ -6,22 +6,14 @@
   "local": true,
   "remote": {
     "urls": [
-      "http://127.0.0.1:27232",
-      "http://localhost:20201",
-      "http://localhost:20202",
-      "http://localhost:20203",
-      "http://127.0.0.1:20201",
-      "http://127.0.0.1:20202",
-      "http://127.0.0.1:20203"
+      "http://127.0.0.1:(27232|2020[1-3])",
+      "http://localhost:(2020[1-3])"
     ]
   },
   "windows": ["main", "lyrics"],
   "permissions": [
     "core:default",
-    "core:event:default",
-    "core:window:default",
     "core:window:allow-start-dragging",
-    "core:window:allow-start-resize-dragging",
-    "core:webview:default"
+    "core:window:allow-start-resize-dragging"
   ]
 }
