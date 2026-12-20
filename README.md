@@ -1,19 +1,36 @@
 # YesPlayMusic-T
 
-YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌面运行时从 Electron 全面迁移至 **Tauri 2 + Rust + WebView2**，前端框架升级至 **Vue 3.5 + Vite 6**，在保留简洁高颜值体验的同时，大幅降低体积与内存占用，并补齐了真无损/Hi-Res 音质链路、下一首预加载、本地音乐、10 段均衡器、Windows 原生 SMTC 与任务栏控制、桌面歌词、Win11 云母材质等桌面端特性。
+YesPlayMusic-T 是基于 **Tauri 2、Rust 和 Vue 3** 的音乐播放器，支持 Windows 和 Android。你可以播放在线与本地音乐，管理歌单和下载，通过主题包重新编排界面。Windows 版集成桌面歌词、系统媒体控制和任务栏按钮，Android 版通过 Media3 接入后台播放与媒体控制。
 
-> 安装包下载：[GitHub Releases (Latest)](https://github.com/Saki201/YesPlayMusic-T/releases/latest)
->
-> 本仓库当前专注 Windows 10/11 x64 桌面体验；macOS Touch Bar / Dock、Linux MPRIS / osdlyrics 等旧跨平台特性不在当前发布范围内。
+[下载最新版](https://github.com/Saki201/YesPlayMusic-T/releases/latest) · [安装示例主题](#主题包) · [主题制作教程](docs/THEME-GUIDE.md) · [主题接口参考](docs/THEME-API.md)
 
-## 项目状态
+## 下载与升级
 
-- **当前版本**：[v1.4.1](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v1.4.1)
-- **桌面端主线**：Tauri 2 + Rust（axum + `ncm-api-rs`）+ WebView2
-- **前端主线**：Vue 3.5 + Vite 6 + Vuex 4 + Vue Router 4 + Vue I18n 9
-- **包管理器**：pnpm（Node.js >= 18）
-- **目标平台**：Windows 10 / 11 x64
-- **安装包格式**：NSIS 安装包（`YesPlayMusic-T_*_x64-setup.exe`）与绿色便携版（`YesPlayMusic-T_*_x64-portable.zip`）
+在 [v2.0.0 发布页](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v2.0.0) 的 **Assets** 中按设备选择文件。
+
+| 设备 | 安装版文件后缀 | 便携版文件后缀 |
+| --- | --- | --- |
+| Windows 10 / 11，Intel 或 AMD 64 位 | `_x64-setup.exe` | `_x64-portable.zip` |
+| Windows on ARM | `_arm64-setup.exe` | `_arm64-portable.zip` |
+| Android ARM64 | `_android-arm64.apk` | — |
+
+Windows 便携版请完整解压，升级前退出客户端，保留原有 `data` 目录。下载主题时选择 `.ypmplugin` 文件。
+
+> **Android 从 v1.4.7 升级**　两个版本使用不同的签名证书，无法覆盖安装。卸载会清除应用私有数据，请先备份能导出的数据，确认可以接受其余本地数据丢失后再卸载旧版、安装新版。首次安装不受影响。
+
+## 主题包
+
+打开 **设置 → 插件与外观 → 导入 .ypmplugin**，选中文件，核对权限后点「安装并应用」。已安装的主题可随时点「应用整套主题」。也可以单独切换某一页的来源，例如使用海岬的歌单布局和松墨的播放页。
+
+| 示例 | 适用界面 | 可以体验的变化 |
+| --- | --- | --- |
+| [海岬 · Cape](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.0/Cape.ypmplugin) | 桌面 | 歌单、专辑、搜索、音乐库、设置独立编排，内置字体、图标、背景、纹理和进度可视化 |
+| [余晖 · Ember](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.0/Ember.ypmplugin) | 桌面 | 暖色侧栏、横向唱片架、歌词和纯享封面切换 |
+| [松墨 · Pine](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.0/Pine.ypmplugin) | 桌面、移动 | 松绿与暖纸配色、深色模式、两端独立的播放栏和播放页 |
+
+想暂时停用所有扩展，可打开「安全模式」。要清空当前平台的槽位选择，点击「恢复默认界面」。制作自己的主题可从两份 JSON 文件开始，或解压示例修改。
+
+[从零制作主题](docs/THEME-GUIDE.md) · [查阅槽位、权限与字段](docs/THEME-API.md) · [示例包与布局片段](examples/themes/README.md)
 
 ## 功能亮点
 
@@ -29,12 +46,12 @@ YesPlayMusic-T 是面向 Windows 10/11 的 YesPlayMusic 现代化重构版。桌
 
 ![播放与音效页面中的优先播放音源设置](images/screenshots/v1.4.1/playback-settings.png)
 
-### v1.4.1 更新
+### v2.0.0 更新
 
-- 新增[优先播放音源设置](#播放音源)。
-- 歌词页评论滚动到底部会自动加载下一页。切歌或切换评论排序后，列表只显示当前选择的结果。
-- 桌面悬浮歌词切换长句时批量测量词宽，减少切句时的布局计算。拖动歌曲到歌单或播放队列边缘时，滚动速度按经过的时间计算，在不同刷新率下保持一致。
-- Windows 便携包附带任务栏播放控制图标。升级时解压覆盖同名文件，并保留原有的 `data` 目录。
+- 新增整套主题安装、分页面选择、权限管理与安全模式。桌面端支持五类组件的 15 种布局，播放界面可显示随播放进度变化的波形、柱条或圆环。
+- 播放会话统一处理命令结果、队列和存档，支持切换音频后端时的状态交接。
+- 下载队列支持增量进度通知与批量落盘。本地曲库用增量日志记录单曲更新。
+- 歌单、专辑和播放队列继续由客户端处理播放与数据操作，主题通过受控区域和节点调整界面。
 
 ### 播放、音质与预加载
 
@@ -79,7 +96,8 @@ Tauri 版复刻并增强了原桌面拓扑，让所有接口与静态资源同�
 
 - `vite.config.mjs`：Vite 6 配置，`TAURI_BUILD=1` 注入桌面编译常量与开发代理
 - `src/main.js`：前端入口（最先加载 `src/utils/tauriBridge.js`）
-- `src/utils/Player.js`：播放器核心、音质降级、下一首预加载、Crossfade、EQ 挂载与进度同步
+- `src/utils/Player.js` 与 `src/playback/client/`：兼容入口、播放会话、队列、音源、预加载和后端交接
+- `contracts/plugins/`、`src/extensions/` 与 `src-tauri/src/extensions/`：共享协议、主题渲染、归档校验、授权和资源加载
 - `src/utils/audioFormat.js`：音质档位映射、音频魔数/MIME 校验与真实胶囊格式化
 - `src/utils/audioEngine.js`：10 段 Web Audio 均衡器引擎
 - `src/components/VueSlider.vue`：轻量无回弹进度/音量滑块组件
@@ -91,10 +109,10 @@ Tauri 版复刻并增强了原桌面拓扑，让所有接口与静态资源同�
 
 ## 环境要求
 
-- Windows 10 / 11 x64
-- Node.js >= 18
+- Windows 10 / 11 x64 或 Windows on ARM
+- Node.js 22（与 CI 一致）
 - pnpm（推荐 10.x）
-- Rust stable（`x86_64-pc-windows-msvc` 工具链）
+- Rust stable（`x86_64-pc-windows-msvc` 或 `aarch64-pc-windows-msvc` 工具链）
 - Visual Studio C++ Build Tools
 - WebView2 Runtime（Windows 11 默认自带）
 
@@ -116,6 +134,7 @@ pnpm tauri:dev
 
 ```bash
 pnpm lint
+pnpm test
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
@@ -125,6 +144,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 pnpm tauri:build
 pnpm tauri:portable
 ```
+
+Windows ARM64 使用 `pnpm tauri:build:arm64` 和 `pnpm tauri:portable:arm64`。Android APK 由 [GitHub Actions 工作流](.github/workflows/android-build.yml) 构建、测试和签名。
 
 构建产物位置：
 
@@ -159,7 +180,7 @@ Tauri 开发与构建命令会设置 `TAURI_BUILD=1`，由 `vite.config.mjs` 自
 
 ## 已知差异与说明
 
-- 仅保证 Windows 10/11 端可用；macOS / Linux 专属特性未迁移。
+- 桌面歌词、任务栏和窗口材质属于 Windows 功能。移动端支持主题配色和独立播放视图，页面编排和组件模板限桌面端。
 - Last.fm 授权走系统浏览器并通过本地 `127.0.0.1:27232/lastfm/callback` 回调回主窗口。
 - API 请求代理即时生效；WebView2 媒体流量代理修改后需重启应用生效。
 - 默认解灰源为 `ytdl / bilibili / pyncm / kugou`，其中 `ytdl` 需本机已安装 `yt-dlp`。
@@ -171,10 +192,14 @@ Tauri 开发与构建命令会设置 `TAURI_BUILD=1`，由 `vite.config.mjs` 自
 src/                    Vue 3 前端源码
 src/api/                网易云 API 调用封装（含 /song/url/v1）
 src/components/         通用 UI 组件（Player、VueSlider、PlayQueueDrawer 等）
+src/extensions/         主题管理、声明式视图与资源装载
+src/playback/           播放会话、控制器与原生后端适配
+contracts/plugins/      插件协议和宿主能力清单
+examples/themes/        可导入的示例主题
 src/store/              Vuex 4 状态与本地持久化
 src/utils/              播放器、音质/MIME 校验、EQ 引擎、缓存与 Tauri 桥接
 src/views/              页面视图（首页、发现、音乐库、歌词/评论、设置等）
-src-tauri/              Tauri 2 Windows 桌面端与 Rust 本地服务
+src-tauri/              Tauri 2 宿主、Android 原生源码与 Rust 本地服务
 osd-lyrics.html         桌面歌词的 Vite 入口，Android 构建排除
 public/                 原样复制的静态资源
 scripts/                辅助构建脚本（任务栏图标生成等）
