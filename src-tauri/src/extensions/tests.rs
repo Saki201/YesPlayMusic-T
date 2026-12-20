@@ -72,6 +72,122 @@ fn v1_manifest() -> Value {
 }
 
 #[test]
+fn desktop_layout_can_be_replaced_and_cleared_by_another_theme() {
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    let profile = "guest";
+    for (bytes, has_layout) in [
+        (include_bytes!("../../../examples/themes/Ember.ypmplugin").as_slice(), true),
+        (include_bytes!("../../../examples/themes/Pine.ypmplugin").as_slice(), false),
+    ] {
+        let package = manifest::validate_archive(unpack_zip(bytes).unwrap()).unwrap();
+        let id = &package.manifest.id;
+        store.install_bytes(bytes, profile, &package.manifest.permissions, "local").unwrap();
+        let state = store.apply_theme("desktop", id, profile).unwrap();
+        for slot in ["client.navigation", "client.home"] {
+            assert_eq!(state.selections.desktop.get(slot), has_layout.then_some(id));
+            assert!(!state.selections.mobile.contains_key(slot));
+            assert!(store.select_slot("mobile", slot, Some(id), profile).is_err());
+        }
+    }
+    drop(store);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn cape_theme_installs_pages_and_reads_selected_resources() {
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    let bytes = include_bytes!("../../../examples/themes/Cape.ypmplugin");
+    let package = manifest::validate_archive(unpack_zip(bytes).unwrap()).unwrap();
+    let id = &package.manifest.id;
+    store
+        .install_bytes(bytes, "guest", &package.manifest.permissions, "local")
+        .unwrap();
+    let state = store.apply_theme("desktop", id, "guest").unwrap();
+    for page in ["playlist", "album", "search", "library", "settings"] {
+        let slot = format!("client.{page}");
+        assert_eq!(state.selections.desktop.get(&slot), Some(id));
+        assert!(!state.selections.mobile.contains_key(&slot));
+    }
+    let assets = store.read_theme_assets(id, "guest").unwrap();
+    assert_eq!(assets.len(), 4);
+    assert!(assets["assets/barlow.woff2"].starts_with("d09GMg"));
+    assert!(assets["assets/play.png"].starts_with("iVBOR"));
+    drop(store);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn client_theme_package_applies_only_granted_visual_slots() {
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    let bytes = include_bytes!("../../../examples/themes/Pine.ypmplugin");
+    let package = manifest::validate_archive(unpack_zip(bytes).unwrap()).unwrap();
+    assert_eq!(package.manifest.config.schema_version, 1);
+    let id = package.manifest.id.as_str();
+    let profile = "guest";
+    let preset = "builtin.editorial-studio";
+    store
+        .select_slot("desktop", "player.bar", Some(preset), profile)
+        .unwrap();
+    store
+        .select_slot("mobile", "player.page", Some(preset), profile)
+        .unwrap();
+    assert!(store
+        .select_slot("desktop", "policy.next", Some(preset), profile)
+        .is_err());
+    assert!(store
+        .select_slot("desktop", "player.bar", Some("builtin.spoof"), profile)
+        .is_err());
+    store
+        .install_bytes(bytes, profile, &package.manifest.permissions, "local")
+        .unwrap();
+    assert!(store.apply_theme("desktop", id, "account-9").is_err());
+    assert_eq!(
+        store.get_state(profile).unwrap().selections.desktop["player.bar"],
+        preset
+    );
+    let snap = store.apply_theme("desktop", id, profile).unwrap();
+    assert!(snap.packages[0].enabled);
+    for slot in ["player.page", "player.bar", "theme.tokens"] {
+        assert_eq!(snap.selections.desktop[slot], id);
+    }
+    assert_eq!(snap.selections.mobile["player.page"], preset);
+    assert_eq!(
+        snap.packages[0].themes["theme.json"]["layout.navigation"],
+        "rail"
+    );
+    store.mark_healthy().unwrap();
+    drop(store);
+    let store = ExtensionStore::open(root.clone());
+    assert_eq!(
+        store.get_state(profile).unwrap().selections.desktop["theme.tokens"],
+        id
+    );
+    store.set_safe_mode(true, profile).unwrap();
+    assert!(store.apply_theme("mobile", id, profile).is_err());
+    let snap = store.restore_defaults(Some("desktop"), profile).unwrap();
+    assert!(snap.selections.desktop.is_empty());
+    assert_eq!(snap.selections.mobile["player.page"], preset);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn client_theme_rejects_unsupported_values() {
+    for value in [
+        json!({"dark.layout.navigation": "fixed"}),
+        json!({"menu.radius": "49px"}),
+        json!({"card.background": "url(https://example.org)"}),
+        json!({"card.font": "system;display:none"}),
+        json!({"card.position": "fixed"}),
+        json!({"osd.start": "#abc"}),
+    ] {
+        assert!(manifest::validate_theme_tokens(&value).is_err());
+    }
+}
+
+#[test]
 fn embedded_slots_resolve_only_to_builtin_leaves() {
     let validate = |node: Value| {
         let zip = sample_zip_with_view(v1_manifest(), &serde_json::to_vec(&node).unwrap());

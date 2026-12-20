@@ -12,7 +12,7 @@
   >
     <DeclarativeNode
       v-for="(child, idx) in children"
-      :key="idx"
+      :key="child.type + ':' + idx"
       :node="child"
       :ctx="ctx"
       :depth="depth + 1"
@@ -22,13 +22,18 @@
   <div v-else-if="node.type === 'Card'" class="ext-card" :style="cardStyle">
     <DeclarativeNode
       v-for="(child, idx) in children"
-      :key="idx"
+      :key="child.type + ':' + idx"
       :node="child"
       :ctx="ctx"
       :depth="depth + 1"
     />
   </div>
 
+  <ThemeVisualizer
+    v-else-if="node.type === 'Visualizer' && ctx.canReadPlayback"
+    :node="node"
+    :ctx="ctx"
+  />
   <div v-else-if="node.type === 'Spacer'" class="ext-spacer" />
 
   <div v-else-if="node.type === 'Divider'" class="ext-divider" />
@@ -51,8 +56,13 @@
     class="ext-cover"
     :class="{ 'is-clickable': Boolean(node.clickable) }"
     :style="coverStyle"
-    :aria-label="node.clickable ? '打开全屏播放页' : '专辑封面'"
-    @click="node.clickable && ctx.runAction('ui.openPlayer')"
+    :aria-label="coverLabel"
+    @click="
+      node.clickable &&
+      ctx.runAction(
+        node.action === 'ui.toggleFocus' ? node.action : 'ui.openPlayer'
+      )
+    "
   >
     <img
       v-if="ctx.track.coverUrl"
@@ -224,6 +234,7 @@
 
   <div
     v-else-if="node.type === 'LyricsView'"
+    ref="lyricsViewport"
     class="ext-lyrics"
     :class="{ 'is-compact': Boolean(node.compact) }"
   >
@@ -280,6 +291,7 @@
 
 <script>
 import { PLUGIN_CONTRACT, resolveViewNode } from '@/extensions/contract';
+import ThemeVisualizer from './ThemeVisualizer.vue';
 
 const SAFE_ICONS = new Set([
   'list',
@@ -308,6 +320,7 @@ function safeCssLen(raw) {
 
 export default {
   name: 'DeclarativeNode',
+  components: { ThemeVisualizer },
   props: {
     node: { type: Object, required: true },
     ctx: { type: Object, required: true },
@@ -321,7 +334,21 @@ export default {
   computed: {
     children() {
       if (this.depth >= PLUGIN_CONTRACT.limits.maxTreeDepth) return [];
-      return this.node.children?.map(resolveViewNode) || [];
+      const mode = this.ctx.focused ? 'focus' : 'lyrics';
+      return (
+        this.node.children
+          ?.filter(
+            child =>
+              this.ctx.focused == null || !child.when || child.when === mode
+          )
+          .map(resolveViewNode) || []
+      );
+    },
+    coverLabel() {
+      if (!this.node.clickable) return '专辑封面';
+      if (this.node.action === 'ui.toggleFocus')
+        return this.ctx.focused ? '返回歌词' : '放大封面';
+      return '打开全屏播放页';
     },
     containerStyle() {
       const style = {};
@@ -331,6 +358,7 @@ export default {
       if (gap) style.gap = gap;
       if (width) style.width = width;
       if (padding) style.padding = padding;
+      if (this.node.grow === true) style.flex = '1 1 0';
       if (this.node.align === 'center') style.alignItems = 'center';
       else if (this.node.align === 'end') style.alignItems = 'flex-end';
       else if (this.node.align === 'start') style.alignItems = 'flex-start';
@@ -355,6 +383,12 @@ export default {
       if (size) {
         style.width = size;
         style.height = size;
+      }
+      if (this.node.size === 'adaptive' || this.node.size === 'focus') {
+        const dimension =
+          this.node.size === 'focus' ? 'min(54dvh, 72vw)' : 'min(42dvh, 32vw)';
+        style.width = dimension;
+        style.height = dimension;
       }
       if (radius) style.borderRadius = radius;
       return style;
@@ -418,7 +452,32 @@ export default {
       return out;
     },
   },
+  mounted() {
+    if (this.node.type !== 'LyricsView') return;
+    this.$watch(
+      () =>
+        this.node.follow === true &&
+        this.ctx.visible &&
+        this.ctx.lyrics.activeIndex,
+      this.centerLyric,
+      { immediate: true, flush: 'post' }
+    );
+  },
   methods: {
+    centerLyric(index) {
+      const viewport = this.$refs.lyricsViewport;
+      if (
+        index === false ||
+        index < 0 ||
+        !viewport ||
+        viewport.scrollHeight <= viewport.clientHeight
+      )
+        return;
+      const line = viewport.querySelector('.is-active');
+      if (line)
+        viewport.scrollTop =
+          line.offsetTop - (viewport.clientHeight - line.offsetHeight) / 2;
+    },
     safeClass(val) {
       return String(val || '').replace(/[^a-z0-9-]/gi, '');
     },
@@ -447,6 +506,7 @@ export default {
 <style lang="scss" scoped>
 .ext-container {
   display: flex;
+  gap: var(--ypm-plugin-gap, 0);
   min-width: 0;
   box-sizing: border-box;
 }
@@ -457,6 +517,54 @@ export default {
 .ext-dir-column,
 .ext-dir-stack {
   flex-direction: column;
+}
+.ext-var-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.ext-var-duet {
+  width: 100%;
+  max-width: 1180px;
+  margin: auto;
+  height: 100%;
+  min-height: 420px;
+  > .ext-container,
+  > .ext-lyrics {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  > .ext-lyrics {
+    max-height: 76dvh;
+    mask-image: linear-gradient(transparent, black 10%, black 90%, transparent);
+    :deep(.ext-lyrics-list) {
+      padding: 7dvh 0;
+    }
+  }
+  .ext-lyric-line.is-active {
+    background: none;
+  }
+  .ext-lyric-line.is-active .ext-lyric-main {
+    color: inherit;
+  }
+}
+.ext-var-focus {
+  margin: auto;
+  width: min(460px, 80vw);
+}
+.ext-var-capsule {
+  width: 100%;
+  > .ext-controls,
+  > .ext-action-btn,
+  > .ext-volume {
+    flex-shrink: 0;
+  }
+  @media (max-width: 840px) {
+    > .ext-volume {
+      display: none;
+    }
+  }
 }
 .ext-var-editorial-split {
   width: 100%;
@@ -512,13 +620,19 @@ export default {
 .ext-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--ypm-plugin-gap, 12px);
   min-width: 0;
   box-sizing: border-box;
   border-radius: var(--ypm-plugin-radius, 20px);
   background: var(--ypm-plugin-surface, rgba(255, 255, 255, 0.72));
   border: 1px solid var(--ypm-plugin-border, rgba(0, 0, 0, 0.08));
-  backdrop-filter: blur(18px) saturate(140%);
+  background: color-mix(
+    in srgb,
+    var(--ypm-plugin-surface, rgba(255, 255, 255, 0.72))
+      calc(clamp(0, var(--ypm-plugin-surface-opacity, 1), 1) * 100%),
+    transparent
+  );
+  backdrop-filter: blur(min(var(--ypm-plugin-blur, 18px), 40px)) saturate(140%);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
   overflow: hidden;
 }
@@ -687,7 +801,7 @@ export default {
   border: none;
   border-radius: 999px;
   background: var(--ypm-plugin-accent, var(--color-primary));
-  color: #ffffff;
+  color: var(--theme-on-accent, #ffffff);
   cursor: pointer;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
   transition: transform 0.15s;
@@ -765,6 +879,7 @@ export default {
 }
 
 .ext-lyrics {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

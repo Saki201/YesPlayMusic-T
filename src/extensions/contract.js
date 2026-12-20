@@ -1,5 +1,6 @@
 import CONTRACT from '../../contracts/plugins/v1.json';
 import HOST_CAPABILITIES from '../../contracts/plugins/host-capabilities.v1.json';
+import { assetEntries, encodeThemeAssets } from './themeAssets';
 
 export const PLUGIN_CONTRACT = Object.freeze(CONTRACT);
 export const HOST_SDK_VERSION = CONTRACT.hostSdkVersion;
@@ -32,6 +33,11 @@ const COLOR_FN_RE = /^(rgb|rgba|hsl|hsla)\([0-9,\s.%/-]+\)$/;
 const LENGTH_RE = /^(0|(\d+(?:\.\d+)?)(px|rem|em|%))$/;
 
 export const PERMISSION_META = Object.freeze({
+  'ui.layout.replace': {
+    label: '重排桌面页面与导航',
+    desc: '通过内置组件编排首页、导航、歌单、专辑、搜索、音乐库和设置页',
+    risk: 'medium',
+  },
   'ui.player.replace': {
     label: '替换播放界面',
     desc: '允许接管全屏播放页、底部播放栏或核心子区域',
@@ -148,6 +154,10 @@ export function capabilitySupportsManifest(
   );
   const hasScript = typeof manifest?.entry?.worker === 'string';
   return (
+    (capability.surfaces.includes('client-layout') &&
+      manifest?.contributes?.some(c =>
+        Object.hasOwn(CONTRACT.clientRegions, c.slot)
+      )) ||
     (hasDeclarativeView && capability.surfaces.includes('declarative-view')) ||
     (hasThemeTokens && capability.surfaces.includes('theme-tokens')) ||
     (hasScript && capability.surfaces.includes('script'))
@@ -282,7 +292,49 @@ export function isValidPluginId(id, allowBuiltin = false) {
   return id.split('.').every(seg => !seg.endsWith('-'));
 }
 
-export function validateThemeTokens(tokens) {
+// 包内只允许声明宿主提供的区域和属性，选择器与 CSS 属性由宿主生成。
+function validClientStyle(key, value) {
+  const { options, surfaces, properties, types } = CONTRACT.clientTheme;
+  let type = Object.hasOwn(options, key) ? options[key] : null;
+  if (!type) {
+    const [surface, prop, extra] = key.split('.');
+    if (
+      extra !== undefined ||
+      !surfaces.includes(surface) ||
+      !Object.hasOwn(properties, prop)
+    )
+      return false;
+    type = properties[prop];
+  }
+  if (Array.isArray(type)) return type.includes(value);
+  if (type === 'opacity')
+    return /^(0(\.[0-9]{1,3})?|1(\.0{1,3})?)$/.test(value);
+  if (type === 'duration') return /^[1-9][0-9]{1,2}ms$/.test(value);
+  if (type === 'curve') {
+    const coordinates = value.split(',');
+    return (
+      coordinates.length === 4 &&
+      coordinates.every(part =>
+        /^(0(\.[0-9]{1,3})?|1(\.0{1,3})?)$/.test(part.trim())
+      )
+    );
+  }
+  if (type === 'color')
+    return (
+      value.length <= 64 && (HEX_RE.test(value) || COLOR_FN_RE.test(value))
+    );
+  if (type === 'hex') return /^#[0-9a-fA-F]{6}$/.test(value);
+  if (type === 'radius') {
+    const match = value.match(LENGTH_RE);
+    return (
+      value === '0' ||
+      (match?.[3] === types.radius.unit && Number(match[2]) <= types.radius.max)
+    );
+  }
+  return types[type].includes(value);
+}
+
+export function validateThemeTokens(tokens, global = true) {
   if (!tokens || typeof tokens !== 'object' || Array.isArray(tokens)) {
     throw new Error('INVALID_MANIFEST: 主题文件必须是 JSON 对象');
   }
@@ -291,7 +343,8 @@ export function validateThemeTokens(tokens) {
     throw new Error('INVALID_MANIFEST: 主题变量数量超出上限');
   }
   const clean = {};
-  for (const [key, raw] of entries) {
+  for (const [name, raw] of entries) {
+    const key = global && name.startsWith('dark.') ? name.slice(5) : name;
     if (typeof raw !== 'string') {
       throw new Error(`INVALID_MANIFEST: 主题变量 ${key} 必须为字符串`);
     }
@@ -300,20 +353,22 @@ export function validateThemeTokens(tokens) {
       if (val.length > 64 || (!HEX_RE.test(val) && !COLOR_FN_RE.test(val))) {
         throw new Error(`INVALID_MANIFEST: 非法的颜色值 (${key}: ${val})`);
       }
-      clean[key] = val;
+      clean[name] = val;
     } else if (LENGTH_TOKENS.has(key)) {
       const m = val.match(LENGTH_RE);
       const num = m && m[2] !== undefined ? Number(m[2]) : 0;
       if (!m || !Number.isFinite(num) || num < 0 || num > 200) {
         throw new Error(`INVALID_MANIFEST: 非法的长度值 (${key}: ${val})`);
       }
-      clean[key] = val;
+      clean[name] = val;
     } else if (NUMBER_TOKENS.has(key)) {
       const num = Number(val);
       if (!Number.isFinite(num) || num < 0 || num > 3) {
         throw new Error(`INVALID_MANIFEST: 非法的数值 (${key}: ${val})`);
       }
-      clean[key] = String(num);
+      clean[name] = String(num);
+    } else if (global && validClientStyle(key, val)) {
+      clean[name] = val;
     } else {
       throw new Error(`INVALID_MANIFEST: 未允许的主题变量 (${key})`);
     }
@@ -339,6 +394,46 @@ export function resolveViewNode(node) {
     throw new Error('INVALID_MANIFEST: 只能嵌入内置播放子槽，且不能包含子节点');
   }
   return defaults[node.slot];
+}
+
+// 页面区域只引用宿主组件，既不接受脚本操作，也不将用户数据传给主题。
+export function validateClientLayout(slot, root) {
+  const regions = CONTRACT.clientRegions[slot];
+  const seen = new Set();
+  let count = 0;
+  function visit(node, depth) {
+    if (++count > LIMITS.maxNodes || depth > LIMITS.maxTreeDepth)
+      throw new Error('INVALID_MANIFEST: 页面布局超出上限');
+    if (node?.type === 'Region') {
+      if (
+        !regions?.includes(node.name) ||
+        (node.title !== undefined &&
+          (typeof node.title !== 'string' ||
+            Array.from(node.title).length > 80)) ||
+        seen.has(node.name) ||
+        node.children !== undefined ||
+        node.action !== undefined
+      )
+        throw new Error('INVALID_MANIFEST: 无效或重复的页面区域');
+      seen.add(node.name);
+      return;
+    }
+    if (
+      !['Row', 'Column', 'Card'].includes(node?.type) ||
+      node.action !== undefined ||
+      !Array.isArray(node.children) ||
+      !node.children.length
+    )
+      throw new Error('INVALID_MANIFEST: 无效的页面容器');
+    for (const child of node.children) visit(child, depth + 1);
+  }
+  visit(root, 1);
+  if (
+    slot === 'client.navigation' &&
+    !['home', 'explore', 'library', 'settings'].every(name => seen.has(name))
+  )
+    throw new Error('INVALID_MANIFEST: 导航缺少必要入口');
+  return true;
 }
 
 export function validateViewTree(node, depth = 1, counter = { count: 0 }) {
@@ -493,6 +588,15 @@ export function validateManifest(manifest, { allowBuiltin = false } = {}) {
         `INVALID_MANIFEST: 槽位 ${contrib.slot} 缺少 view 布局文件`
       );
     }
+  }
+  if (manifest.assets != null) {
+    if (
+      !manifest.contributes.some(
+        c => c.slot === 'theme.tokens' && (c.scope || 'global') === 'global'
+      )
+    )
+      throw new Error('INVALID_MANIFEST: 主题资源需声明全局主题');
+    assetEntries(manifest.assets);
   }
   if (
     manifest.config?.schemaVersion !== undefined &&
@@ -747,7 +851,9 @@ export async function validatePluginArchive(buffer) {
         throw new Error(`INVALID_MANIFEST: 缺少声明的视图文件 (${norm})`);
       }
       const parsed = JSON.parse(decoder.decode(files[norm]));
-      validateViewTree(parsed);
+      if (Object.hasOwn(CONTRACT.clientRegions, contrib.slot))
+        validateClientLayout(contrib.slot, parsed);
+      else validateViewTree(parsed);
       views[norm] = parsed;
     }
     if (contrib.tokens) {
@@ -756,7 +862,10 @@ export async function validatePluginArchive(buffer) {
         throw new Error(`INVALID_MANIFEST: 缺少声明的主题文件 (${norm})`);
       }
       const parsed = JSON.parse(decoder.decode(files[norm]));
-      themes[norm] = validateThemeTokens(parsed);
+      themes[norm] = validateThemeTokens(
+        parsed,
+        (contrib.scope || 'global') === 'global'
+      );
     }
   }
   const scripts = {};
@@ -779,6 +888,9 @@ export async function validatePluginArchive(buffer) {
   return {
     manifest,
     sha256,
+    assetData: manifest.assets
+      ? encodeThemeAssets(manifest.assets, files)
+      : undefined,
     views,
     themes,
     scripts,

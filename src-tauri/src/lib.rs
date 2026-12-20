@@ -576,6 +576,7 @@ pub fn run() {
         playback::cache::playback_cache,
         playback::cache::playback_cache_verify,
         extensions::ext_get_state,
+        extensions::ext_read_theme_assets,
         extensions::ext_pick_and_preview,
         extensions::ext_install_package,
         extensions::ext_set_enabled,

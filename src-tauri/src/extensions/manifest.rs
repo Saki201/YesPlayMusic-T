@@ -3,6 +3,7 @@
 //! 所有规则与 `contracts/plugins/v1.json` 保持严格一致。
 
 use crate::extensions::archive::{validate_entry_path, ArchiveContents};
+use crate::extensions::assets::ThemeAssets;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -12,7 +13,6 @@ use std::sync::OnceLock;
 pub const HOST_SDK_VERSION: u32 = 1;
 pub const MAX_TREE_DEPTH: usize = 8;
 pub const MAX_NODES: usize = 96;
-pub const MAX_TOKENS: usize = 48;
 pub const MAX_SCRIPT_BYTES: usize = 262_144;
 
 pub const ALLOWED_TARGETS: &[&str] = &["windows", "android", "web"];
@@ -67,7 +67,9 @@ pub fn capability_supports_manifest(
     capability["surfaces"]
         .as_array()
         .is_some_and(|surfaces| {
-            (has_view && surfaces.iter().any(|surface| surface == "declarative-view"))
+            (surfaces.iter().any(|surface| surface == "client-layout")
+                && manifest.contributes.iter().any(|c| c.slot.starts_with("client.")))
+                || (has_view && surfaces.iter().any(|surface| surface == "declarative-view"))
                 || (has_theme && surfaces.iter().any(|surface| surface == "theme-tokens"))
                 || (has_script && surfaces.iter().any(|surface| surface == "script"))
         })
@@ -154,39 +156,77 @@ pub const ALLOWED_NODE_TYPES: &[&str] = &[
     "VolumeControl",
     "LyricsView",
     "QueuePreview",
+    "Visualizer",
     "ActionButton",
     "SlotEmbed",
 ];
-pub const COLOR_TOKENS: &[&str] = &[
-    "--color-primary",
-    "--color-primary-bg",
-    "--color-primary-bg-for-transparent",
-    "--color-body-bg",
-    "--color-solid-bg",
-    "--color-secondary-bg",
-    "--color-text",
-    "--color-secondary",
-    "--color-navbar-bg",
-    "--color-drawer-bg",
-    "--color-popup-bg",
-    "--color-popup-border",
-    "--ypm-plugin-bg",
-    "--ypm-plugin-surface",
-    "--ypm-plugin-surface-alt",
-    "--ypm-plugin-border",
-    "--ypm-plugin-accent",
-    "--ypm-plugin-accent-soft",
-    "--ypm-plugin-text",
-    "--ypm-plugin-muted",
-];
-pub const LENGTH_TOKENS: &[&str] = &[
-    "--ypm-plugin-radius",
-    "--ypm-plugin-cover-radius",
-    "--ypm-plugin-blur",
-    "--ypm-plugin-gap",
-    "--ypm-plugin-lyric-size",
-];
-pub const NUMBER_TOKENS: &[&str] = &["--ypm-plugin-font-scale", "--ypm-plugin-surface-opacity"];
+// 与前端共用同一份主题白名单，包内不能声明选择器或任意 CSS。
+fn theme_contract() -> &'static Value {
+    static CONTRACT: OnceLock<Value> = OnceLock::new();
+    CONTRACT.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../contracts/plugins/v1.json"))
+            .expect("主题契约必须是合法 JSON")
+    })
+}
+
+fn contains_string(list: &Value, value: &str) -> bool {
+    list.as_array()
+        .is_some_and(|items| items.iter().any(|item| item == value))
+}
+
+pub fn builtin_slots(id: &str) -> Option<&'static Vec<Value>> {
+    theme_contract()["clientTheme"]["builtins"][id].as_array()
+}
+
+fn valid_fraction(value: &str) -> bool {
+    let Some((whole, decimals)) = value.split_once('.') else {
+        return matches!(value, "0" | "1");
+    };
+    (1..=3).contains(&decimals.len()) && match whole {
+        "0" => decimals.bytes().all(|b| b.is_ascii_digit()),
+        "1" => decimals.bytes().all(|b| b == b'0'),
+        _ => false,
+    }
+}
+
+fn valid_client_style(key: &str, value: &str) -> bool {
+    let schema = &theme_contract()["clientTheme"];
+    let kind = if let Some(option) = schema["options"].get(key) {
+        if option.is_array() {
+            return contains_string(option, value);
+        }
+        option
+    } else {
+        let Some((surface, property)) = key.split_once('.') else {
+            return false;
+        };
+        if !contains_string(&schema["surfaces"], surface) {
+            return false;
+        }
+        &schema["properties"][property]
+    };
+    match kind.as_str() {
+        Some("opacity") => valid_fraction(value),
+        Some("duration") => value.strip_suffix("ms").is_some_and(|ms| {
+            (2..=3).contains(&ms.len()) && !ms.starts_with('0') && ms.bytes().all(|b| b.is_ascii_digit())
+        }),
+        Some("curve") => value.split(',').count() == 4
+            && value.split(',').all(|part| valid_fraction(part.trim())),
+        Some("color") => safe_color_value(value),
+        Some("hex") => value.len() == 7 && value.starts_with('#') && safe_color_value(value),
+        Some("radius") => {
+            let spec = &schema["types"]["radius"];
+            value == "0"
+                || (safe_length_value(value)
+                    && value
+                        .strip_suffix(spec["unit"].as_str().unwrap())
+                        .and_then(|n| n.parse::<f64>().ok())
+                        .is_some_and(|n| n <= spec["max"].as_f64().unwrap()))
+        }
+        Some(name) => contains_string(&schema["types"][name], value),
+        None => false,
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,7 +264,7 @@ pub struct ConfigMigrationStep {
     pub require_keys: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigSpec {
     #[serde(default = "default_schema_version")]
@@ -233,6 +273,16 @@ pub struct ConfigSpec {
     pub defaults: Map<String, Value>,
     #[serde(default)]
     pub migrations: Vec<ConfigMigrationStep>,
+}
+
+impl Default for ConfigSpec {
+    fn default() -> Self {
+        Self {
+            schema_version: default_schema_version(),
+            defaults: Map::new(),
+            migrations: Vec::new(),
+        }
+    }
 }
 
 fn default_schema_version() -> u32 {
@@ -263,6 +313,8 @@ pub struct PluginManifest {
     pub targets: Vec<String>,
     #[serde(default)]
     pub entry: Option<PluginEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assets: Option<ThemeAssets>,
     pub contributes: Vec<Contribution>,
     #[serde(default)]
     pub permissions: Vec<String>,
@@ -274,12 +326,15 @@ pub struct PluginManifest {
 
 pub struct ValidatedPackage {
     pub manifest: PluginManifest,
+    pub asset_hashes: BTreeMap<String, String>,
     pub sha256: String,
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
 pub fn slot_required_permission(slot: &str) -> Option<&'static str> {
     match slot {
+        "client.navigation" | "client.home" | "client.playlist" | "client.album"
+        | "client.search" | "client.library" | "client.settings" => Some("ui.layout.replace"),
         "player.page" | "player.bar" | "player.cover" | "player.lyrics" | "player.progress"
         | "player.queue" => Some("ui.player.replace"),
         "player.background" | "player.actions" | "player.progress.markers" | "theme.tokens" => {
@@ -338,6 +393,9 @@ fn safe_length_value(raw: &str) -> bool {
         return s == "0";
     };
     let (num_str, unit) = s.split_at(unit_idx);
+    if num_str.starts_with('.') || num_str.ends_with('.') {
+        return false;
+    }
     let Ok(val) = num_str.parse::<f64>() else {
         return false;
     };
@@ -357,7 +415,9 @@ pub fn validate_theme_tokens(value: &Value) -> Result<BTreeMap<String, String>, 
     let obj = value
         .as_object()
         .ok_or("INVALID_MANIFEST: 主题文件必须是 JSON 对象")?;
-    if obj.len() > MAX_TOKENS {
+    let contract = theme_contract();
+    let tokens = &contract["themeTokens"];
+    if obj.len() > contract["limits"]["maxTokens"].as_u64().unwrap() as usize {
         return Err("INVALID_MANIFEST: 主题变量数量超出上限".into());
     }
     let mut out = BTreeMap::new();
@@ -366,14 +426,15 @@ pub fn validate_theme_tokens(value: &Value) -> Result<BTreeMap<String, String>, 
             .as_str()
             .ok_or_else(|| format!("INVALID_MANIFEST: 主题变量 {k} 必须为字符串"))?
             .trim();
-        let valid = if COLOR_TOKENS.contains(&k.as_str()) {
+        let key = k.strip_prefix("dark.").unwrap_or(k);
+        let valid = if contains_string(&tokens["color"], key) {
             safe_color_value(val)
-        } else if LENGTH_TOKENS.contains(&k.as_str()) {
+        } else if contains_string(&tokens["length"], key) {
             safe_length_value(val)
-        } else if NUMBER_TOKENS.contains(&k.as_str()) {
+        } else if contains_string(&tokens["number"], key) {
             safe_number_value(val)
         } else {
-            return Err(format!("INVALID_MANIFEST: 未允许的主题变量 ({k})"));
+            valid_client_style(key, val)
         };
         if !valid {
             return Err(format!("INVALID_MANIFEST: 非法的主题变量值 ({k}: {val})"));
@@ -393,7 +454,8 @@ fn action_permission(action: &str) -> Option<Option<&'static str>> {
         | "playback.like"
         | "playback.cycleRepeat"
         | "playback.toggleShuffle" => Some(Some("playback.control")),
-        "ui.closePlayer" | "ui.openPlayer" | "ui.toggleQueue" | "ui.restoreDefault" => Some(None),
+        "ui.closePlayer" | "ui.openPlayer" | "ui.toggleQueue" | "ui.restoreDefault"
+        | "ui.toggleFocus" => Some(None),
         "lyrics.toggleSubline" => Some(Some("lyrics.read")),
         _ => None,
     }
@@ -407,6 +469,49 @@ fn is_valid_plugin_action(action: &str) -> bool {
         && cmd
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn validate_client_layout(slot: &str, root: &Value) -> Result<(), String> {
+    let regions = theme_contract()["clientRegions"][slot]
+        .as_array()
+        .ok_or("INVALID_MANIFEST: 未知页面布局")?;
+    let mut seen = HashSet::new();
+    let mut pending = vec![(root, 1)];
+    let mut count = 0;
+    while let Some((node, depth)) = pending.pop() {
+        count += 1;
+        if depth > MAX_TREE_DEPTH || count > MAX_NODES || node.get("action").is_some() {
+            return Err("INVALID_MANIFEST: 页面布局超出上限或含有脚本操作".into());
+        }
+        match node["type"].as_str() {
+            Some("Region") => {
+                let name = node["name"].as_str().unwrap_or_default();
+                if !regions.iter().any(|id| id == name)
+                    || node.get("title").is_some_and(|title| {
+                        !title.as_str().is_some_and(|s| s.chars().count() <= 80)
+                    })
+                    || !seen.insert(name)
+                    || node.get("children").is_some()
+                {
+                    return Err("INVALID_MANIFEST: 无效或重复的页面区域".into());
+                }
+            }
+            Some("Row" | "Column" | "Card") => {
+                let children = node["children"]
+                    .as_array()
+                    .filter(|list| !list.is_empty() && list.len() <= MAX_NODES - count)
+                    .ok_or("INVALID_MANIFEST: 无效的页面容器")?;
+                pending.extend(children.iter().map(|child| (child, depth + 1)));
+            }
+            _ => return Err("INVALID_MANIFEST: 未知页面组件".into()),
+        }
+    }
+    if slot == "client.navigation"
+        && !["home", "explore", "library", "settings"].iter().all(|id| seen.contains(*id))
+    {
+        return Err("INVALID_MANIFEST: 导航缺少必要入口".into());
+    }
+    Ok(())
 }
 
 fn validate_view_node(node: &Value, depth: usize, count: &mut usize) -> Result<(), String> {
@@ -549,6 +654,14 @@ pub fn validate_manifest_json(manifest: &PluginManifest) -> Result<(), String> {
             ));
         }
     }
+    if let Some(assets) = &manifest.assets {
+        if !manifest.contributes.iter().any(|c| {
+            c.slot == "theme.tokens" && c.scope.as_deref().unwrap_or("global") == "global"
+        }) {
+            return Err("INVALID_MANIFEST: 主题资源需声明全局主题".into());
+        }
+        assets.entries()?;
+    }
     if manifest.config.schema_version == 0 {
         return Err("INVALID_MANIFEST: config.schemaVersion 必须 >= 1".into());
     }
@@ -563,6 +676,10 @@ pub fn validate_archive(archive: ArchiveContents) -> Result<ValidatedPackage, St
     let manifest: PluginManifest = serde_json::from_slice(manifest_bytes)
         .map_err(|e| format!("INVALID_MANIFEST: manifest.json 解析失败 ({e})"))?;
     validate_manifest_json(&manifest)?;
+    let asset_hashes = match &manifest.assets {
+        Some(assets) => assets.validate_files(&archive.files)?,
+        None => BTreeMap::new(),
+    };
 
     for contrib in &manifest.contributes {
         if let Some(view_path) = &contrib.view {
@@ -573,8 +690,11 @@ pub fn validate_archive(archive: ArchiveContents) -> Result<ValidatedPackage, St
                 .ok_or_else(|| format!("INVALID_MANIFEST: 缺少声明的视图文件 ({norm})"))?;
             let parsed: Value = serde_json::from_slice(raw)
                 .map_err(|e| format!("INVALID_MANIFEST: 视图 JSON 无效 ({norm}: {e})"))?;
-            let mut count = 0;
-            validate_view_node(&parsed, 1, &mut count)?;
+            if contrib.slot.starts_with("client.") {
+                validate_client_layout(&contrib.slot, &parsed)?;
+            } else {
+                validate_view_node(&parsed, 1, &mut 0)?;
+            }
         }
         if let Some(token_path) = &contrib.tokens {
             let norm = validate_entry_path(token_path)?;
@@ -584,7 +704,12 @@ pub fn validate_archive(archive: ArchiveContents) -> Result<ValidatedPackage, St
                 .ok_or_else(|| format!("INVALID_MANIFEST: 缺少声明的主题文件 ({norm})"))?;
             let parsed: Value = serde_json::from_slice(raw)
                 .map_err(|e| format!("INVALID_MANIFEST: 主题 JSON 无效 ({norm}: {e})"))?;
-            let _ = validate_theme_tokens(&parsed)?;
+            let tokens = validate_theme_tokens(&parsed)?;
+            if contrib.scope.as_deref().unwrap_or("global") != "global"
+                && tokens.keys().any(|key| !key.starts_with("--"))
+            {
+                return Err("INVALID_MANIFEST: 整体外观规则仅适用于全局主题".into());
+            }
         }
     }
 
@@ -603,6 +728,7 @@ pub fn validate_archive(archive: ArchiveContents) -> Result<ValidatedPackage, St
 
     Ok(ValidatedPackage {
         manifest,
+        asset_hashes,
         sha256: archive.sha256,
         files: archive.files,
     })

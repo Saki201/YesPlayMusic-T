@@ -4,7 +4,7 @@
       <div>
         <div class="ext-panel-title">插件与外观</div>
         <p class="ext-subtitle">
-          通过受校验的声明式插件替换全屏播放页、底部播放栏与主题变量。新装插件默认停用且绝不抢占现有界面。
+          整套主题可更换当前平台的导航、页面布局、配色和播放界面。也可以单独选择下方的组件。
         </p>
       </div>
       <div class="ext-header-actions">
@@ -15,7 +15,11 @@
         >
           导入 .ypmplugin
         </button>
-        <button type="button" class="ext-btn" @click="onRestoreDefaults">
+        <button
+          type="button"
+          class="ext-btn ext-restore"
+          @click="onRestoreDefaults"
+        >
           恢复默认界面
         </button>
         <input
@@ -235,8 +239,24 @@
             </span>
           </div>
 
-          <div v-if="!pkg.builtin" class="ext-pkg-footer">
+          <div v-if="!pkg.builtin || hasTheme(pkg)" class="ext-pkg-footer">
             <button
+              v-if="hasTheme(pkg)"
+              type="button"
+              class="ext-btn ext-btn-sm ext-btn-primary"
+              :disabled="
+                busy ||
+                extState.safeMode ||
+                pkg.quarantined ||
+                pkg.runnable === false ||
+                pkg.pendingPermissionReview
+              "
+              @click="applyTheme(pkg)"
+            >
+              应用整套主题
+            </button>
+            <button
+              v-if="!pkg.builtin"
               type="button"
               class="ext-btn ext-btn-sm"
               @click="openPermModal(pkg)"
@@ -244,6 +264,7 @@
               管理权限
             </button>
             <button
+              v-if="!pkg.builtin"
               type="button"
               class="ext-btn ext-btn-sm ext-btn-danger"
               @click="openUninstallModal(pkg)"
@@ -384,11 +405,28 @@
             </button>
             <button
               type="button"
-              class="ext-btn ext-btn-primary"
-              :disabled="previewCapabilityBlockers(preview).length > 0"
-              @click="confirmInstall"
+              class="ext-btn"
+              :class="{ 'ext-btn-primary': !hasTheme(preview.manifest) }"
+              :disabled="busy || previewCapabilityBlockers(preview).length > 0"
+              @click="confirmInstall(false)"
             >
               {{ preview.isUpdate ? '确认更新' : '导入（默认停用）' }}
+            </button>
+            <button
+              v-if="hasTheme(preview.manifest)"
+              type="button"
+              class="ext-btn ext-btn-primary"
+              :disabled="
+                busy ||
+                extState.safeMode ||
+                previewCapabilityBlockers(preview).length > 0 ||
+                !preview.manifest.permissions.every(p =>
+                  previewGrants.includes(p)
+                )
+              "
+              @click="confirmInstall(true)"
+            >
+              {{ preview.isUpdate ? '更新并应用' : '安装并应用' }}
             </button>
           </div>
         </div>
@@ -510,6 +548,7 @@ export default {
   data() {
     return {
       feedback: null,
+      busy: false,
       preview: null,
       previewGrants: [],
       editingPkg: null,
@@ -522,7 +561,8 @@ export default {
     slots() {
       return BUILTIN_SLOTS.filter(
         slot =>
-          !Object.hasOwn(PLUGIN_CAPABILITIES.embeddedSlots, slot.id) ||
+          (!slot.id.startsWith('client.') &&
+            !Object.hasOwn(PLUGIN_CAPABILITIES.embeddedSlots, slot.id)) ||
           this.candidatesFor(slot.id).length > 0
       );
     },
@@ -672,17 +712,44 @@ export default {
         p => !revoked.has(p) && this.permissionSupported(preview.manifest, p)
       );
     },
-    async confirmInstall() {
-      if (!this.preview) return;
+    hasTheme(pkg) {
+      return extensionManager.supportsTheme(pkg, this.platform);
+    },
+    async applyTheme(pkg) {
+      if (this.busy) return;
+      this.busy = true;
       try {
-        const current = this.preview;
+        await extensionManager.applyTheme(this.platform, pkg.id);
+        this.notify('success', '已应用 ' + pkg.name);
+      } catch (err) {
+        this.notify('error', String(err?.message || err));
+      } finally {
+        this.busy = false;
+      }
+    },
+    async confirmInstall(apply = false) {
+      if (!this.preview || this.busy) return;
+      this.busy = true;
+      const current = this.preview;
+      const platform = this.platform;
+      const profile = this.extState.profile;
+      let installed = false;
+      try {
         await extensionManager.installPackage({
           path: current.path,
           pluginId: current.manifest.id,
+          expectedSha256: current.sha256,
           bytes: current.bytes,
           grantedPermissions: [...this.previewGrants],
         });
         this.preview = null;
+        if (profile !== this.extState.profile) return;
+        installed = true;
+        if (apply) {
+          await extensionManager.applyTheme(platform, current.manifest.id);
+          this.notify('success', '已安装并应用 ' + current.manifest.name);
+          return;
+        }
         this.notify(
           'success',
           current.isUpdate
@@ -690,7 +757,13 @@ export default {
             : `已导入 ${current.manifest.name}（默认处于停用状态）`
         );
       } catch (err) {
-        this.notify('error', String(err?.message || err));
+        const reason = String(err?.message || err);
+        this.notify(
+          'error',
+          installed ? '已安装，应用失败。' + reason : reason
+        );
+      } finally {
+        this.busy = false;
       }
     },
     openPermModal(pkg) {
@@ -954,6 +1027,7 @@ export default {
 }
 .ext-pkg-footer {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
 }
@@ -1018,7 +1092,7 @@ export default {
   &.ext-btn-primary {
     background: var(--color-primary);
     border-color: var(--color-primary);
-    color: #ffffff;
+    color: var(--theme-on-accent, #ffffff);
   }
   &.ext-btn-danger {
     color: #dc2626;
@@ -1071,6 +1145,14 @@ export default {
   }
 }
 
+// 即使导入的前景与背景同色，也要保留可见的恢复入口。
+.ext-btn.ext-restore {
+  color: ButtonText;
+  background: ButtonFace;
+  border: 1px solid ButtonBorder;
+  color-scheme: light dark;
+}
+
 html[data-mobile='true'] .ext-panel {
   .ext-panel-title {
     font-size: 18px;
@@ -1088,6 +1170,15 @@ html[data-mobile='true'] .ext-panel {
 
 <style lang="scss">
 .ext-modal-backdrop {
+  // 权限核对窗口沿用宿主独立配色。
+  --color-text: #17201e;
+  --color-secondary: #525e5c;
+  --color-primary: #2457cb;
+  --color-primary-bg: #e4ebfc;
+  --color-secondary-bg: #f2f4f7;
+  --color-popup-bg: #fff;
+  --color-popup-border: #d4d8de;
+  --theme-on-accent: #fff;
   position: fixed;
   inset: 0;
   z-index: 1050;
@@ -1210,6 +1301,7 @@ html[data-mobile='true'] .ext-panel {
   }
   .ext-modal-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 10px;
     padding-top: 4px;
@@ -1226,7 +1318,7 @@ html[data-mobile='true'] .ext-panel {
     &.ext-btn-primary {
       background: var(--color-primary);
       border-color: var(--color-primary);
-      color: #ffffff;
+      color: var(--theme-on-accent, #ffffff);
     }
     &.ext-btn-danger {
       color: #ef4444;
@@ -1243,6 +1335,14 @@ html[data-mobile='true']
 }
 
 [data-theme='dark'] .ext-modal-backdrop {
+  --color-text: #f5f7fa;
+  --color-secondary: #ced2d7;
+  --color-primary: #315dd4;
+  --color-primary-bg: #dce5ff;
+  --color-secondary-bg: #30343e;
+  --color-popup-bg: #1c2029;
+  --color-popup-border: #424955;
+  --color-solid-bg: #fff;
   .ext-tag.is-warn {
     background: rgba(245, 158, 11, 0.22);
     color: #fbbf24;

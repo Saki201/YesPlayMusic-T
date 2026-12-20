@@ -5,6 +5,25 @@ export const BUILTIN_DEFAULT_ID = 'builtin';
 
 export const BUILTIN_SLOTS = Object.freeze([
   {
+    id: 'client.playlist',
+    label: '歌单详情',
+    desc: '使用主题包提供的页面布局',
+  },
+  { id: 'client.album', label: '专辑详情', desc: '使用主题包提供的页面布局' },
+  { id: 'client.search', label: '搜索结果', desc: '使用主题包提供的页面布局' },
+  { id: 'client.library', label: '音乐库', desc: '使用主题包提供的页面布局' },
+  { id: 'client.settings', label: '设置页', desc: '使用主题包提供的页面布局' },
+  {
+    id: 'client.navigation',
+    label: '桌面导航',
+    desc: '自定义侧栏位置、菜单和个人歌单分组',
+  },
+  {
+    id: 'client.home',
+    label: '桌面首页',
+    desc: '重组首页分区、推荐内容和封面展示方式',
+  },
+  {
     id: 'player.page',
     label: '全屏播放页',
     desc: '替换整张全屏歌词与播放页面，保留宿主安全退出与恢复入口',
@@ -36,8 +55,8 @@ export const BUILTIN_SLOTS = Object.freeze([
   },
   {
     id: 'theme.tokens',
-    label: '主题配色与圆角',
-    desc: '在当前平台作用域内应用经过安全校验的主题变量',
+    label: '全局主题与布局',
+    desc: '只切换页面样式和布局，保留播放组件的选择',
   },
   {
     id: 'policy.next',

@@ -5,6 +5,9 @@
       {
         'ext-shell-page': slotName === 'player.page',
         'ext-shell-bar': slotName === 'player.bar',
+        'is-capsule':
+          slotName === 'player.bar' && rootNode.variant === 'capsule',
+        'is-ambient': ambient,
         'ext-shell-component':
           slotName !== 'player.page' && slotName !== 'player.bar',
       },
@@ -14,6 +17,12 @@
     :data-ext-plugin="plugin.id"
     :data-ext-slot="slotName"
   >
+    <img
+      v-if="ambient && currentTrackMeta.coverUrl"
+      :src="currentTrackMeta.coverUrl"
+      alt=""
+      class="ambient-cover"
+    />
     <!-- 宿主常驻退出与恢复栏：第三方全屏布局永远无法劫持返回或恢复入口 -->
     <header v-if="slotName === 'player.page'" class="ext-host-bar">
       <button
@@ -25,7 +34,16 @@
         <svg-icon icon-class="arrow-down" />
         <span>返回</span>
       </button>
-      <div class="ext-host-meta">
+      <button
+        v-if="rootNode.focusMode === true"
+        class="ext-host-pill"
+        type="button"
+        :aria-pressed="focused"
+        @click="focused = !focused"
+      >
+        {{ focused ? '显示歌词' : '纯享封面' }}
+      </button>
+      <div v-else class="ext-host-meta">
         <span class="ext-host-dot" />
         <span class="ext-host-name">{{ plugin.name }}</span>
         <span class="ext-host-ver">v{{ plugin.version }}</span>
@@ -101,6 +119,7 @@ export default {
       unsubscribe: null,
       keydownBound: null,
       lastVolumeBeforeMute: 0.8,
+      focused: false,
     };
   },
   computed: {
@@ -122,6 +141,11 @@ export default {
     rootNode() {
       return resolveViewNode(this.view);
     },
+    ambient() {
+      return (
+        this.slotName === 'player.page' && this.rootNode.backdrop === 'cover'
+      );
+    },
     lyricsTrackId() {
       return this.grantedSet.has('lyrics.read') &&
         hasNode(this.view, 'LyricsView')
@@ -131,7 +155,9 @@ export default {
     needsPosition() {
       return (
         this.grantedSet.has('playback.read') &&
-        (this.lyricsTrackId != null || hasNode(this.view, 'ProgressBar'))
+        (this.lyricsTrackId != null ||
+          hasNode(this.view, 'ProgressBar') ||
+          hasNode(this.view, 'Visualizer'))
       );
     },
     localTokenStyle() {
@@ -189,6 +215,8 @@ export default {
         snapshot: canReadPlayback ? this.snapshot : EMPTY_PLAYBACK_SNAPSHOT,
         positionMs: canReadPlayback ? this.positionMs : 0,
         track: this.currentTrackMeta,
+        focused: this.view.focusMode === true ? this.focused : null,
+        visible: this.visible,
         pluginState: this.manager.getPluginViewState(this.plugin.id),
         rangeLoop: canReadPlayback ? this.snapshot.rangeLoop || null : null,
         canReadPlayback,
@@ -216,6 +244,7 @@ export default {
       },
     },
     visible(val) {
+      if (!val) this.focused = false;
       this.syncTicker();
       if (val) this.refreshSnapshot();
     },
@@ -257,7 +286,8 @@ export default {
           this.$store.state.showLyrics
         ) {
           e.preventDefault();
-          this.runAction('ui.closePlayer');
+          if (this.focused) this.focused = false;
+          else this.runAction('ui.closePlayer');
         }
       };
       window.addEventListener('keydown', this.keydownBound);
@@ -376,6 +406,13 @@ export default {
         case 'playback.toggleShuffle':
           session.send('setQueueMode', { shuffle: !this.snapshot.shuffle });
           break;
+        case 'ui.toggleFocus':
+          if (
+            this.slotName === 'player.page' &&
+            this.rootNode.focusMode === true
+          )
+            this.focused = !this.focused;
+          break;
         case 'ui.closePlayer':
           if (this.$store.state.showLyrics) this.$store.commit('toggleLyrics');
           this.$store.commit('setLyricsOverlayActive', false);
@@ -419,6 +456,39 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.ext-shell-page.is-ambient {
+  isolation: isolate;
+  background: var(--ypm-plugin-bg, #121520);
+  .ambient-cover {
+    position: absolute;
+    pointer-events: none;
+    inset: -10%;
+    width: 120%;
+    height: 120%;
+    object-fit: cover;
+    filter: blur(64px) saturate(1.35);
+    opacity: 0.36;
+    z-index: -1;
+  }
+  .ext-host-bar {
+    border: none;
+    margin: 0;
+  }
+  .ext-host-pill {
+    color: inherit;
+  }
+}
+.ext-shell-bar.is-desktop.is-capsule {
+  left: var(--dock-left, 0px);
+  right: var(--dock-right, 0px);
+  margin-inline: auto;
+  max-width: 920px;
+  padding: 10px 20px;
+  margin-bottom: 6px;
+  width: calc(100% - var(--dock-left, 0px) - var(--dock-right, 0px) - 48px);
+  border-radius: 48px;
+  overflow: hidden;
+}
 .ext-shell-page {
   position: fixed;
   inset: 0;
@@ -557,18 +627,21 @@ export default {
 
 [data-theme='dark'] {
   .ext-shell-page {
-    --ypm-plugin-bg: #141519;
-    --ypm-plugin-surface: rgba(34, 36, 44, 0.82);
-    --ypm-plugin-surface-alt: rgba(255, 255, 255, 0.08);
-    --ypm-plugin-border: rgba(255, 255, 255, 0.12);
-    --ypm-plugin-text: #eef1f6;
-    --ypm-plugin-muted: rgba(238, 241, 246, 0.72);
+    --ypm-plugin-bg: var(--theme-bg, #141519);
+    --ypm-plugin-surface: var(--theme-surface, rgba(34, 36, 44, 0.82));
+    --ypm-plugin-surface-alt: var(
+      --theme-surface-alt,
+      rgba(255, 255, 255, 0.08)
+    );
+    --ypm-plugin-border: var(--theme-border, rgba(255, 255, 255, 0.12));
+    --ypm-plugin-text: var(--theme-text, #eef1f6);
+    --ypm-plugin-muted: var(--theme-muted, rgba(238, 241, 246, 0.72));
   }
   .ext-shell-bar {
-    --ypm-plugin-surface: rgba(26, 28, 34, 0.94);
-    --ypm-plugin-border: rgba(255, 255, 255, 0.14);
-    --ypm-plugin-text: #eef1f6;
-    --ypm-plugin-muted: rgba(238, 241, 246, 0.74);
+    --ypm-plugin-surface: var(--theme-surface, rgba(26, 28, 34, 0.94));
+    --ypm-plugin-border: var(--theme-border, rgba(255, 255, 255, 0.14));
+    --ypm-plugin-text: var(--theme-text, #eef1f6);
+    --ypm-plugin-muted: var(--theme-muted, rgba(238, 241, 246, 0.74));
   }
 }
 </style>

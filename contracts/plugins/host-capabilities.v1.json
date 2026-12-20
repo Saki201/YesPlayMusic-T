@@ -12,6 +12,13 @@
     "player.queue": { "type": "QueuePreview" }
   },
   "slots": {
+    "client.playlist": { "status": "implemented", "surfaces": ["desktop"] },
+    "client.album": { "status": "implemented", "surfaces": ["desktop"] },
+    "client.search": { "status": "implemented", "surfaces": ["desktop"] },
+    "client.library": { "status": "implemented", "surfaces": ["desktop"] },
+    "client.settings": { "status": "implemented", "surfaces": ["desktop"] },
+    "client.navigation": { "status": "implemented", "surfaces": ["desktop"] },
+    "client.home": { "status": "implemented", "surfaces": ["desktop"] },
     "player.page": { "status": "implemented", "surfaces": ["desktop", "mobile"] },
     "player.bar": { "status": "implemented", "surfaces": ["desktop", "mobile"] },
     "theme.tokens": { "status": "implemented", "surfaces": ["desktop", "mobile"] },
@@ -25,7 +32,8 @@
     "player.progress.markers": { "status": "planned", "surfaces": [] }
   },
   "permissions": {
-    "playback.read": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
+    "ui.layout.replace": { "status": "implemented", "surfaces": ["client-layout"] },
+    "playback.read": { "status": "implemented", "surfaces": ["declarative-view", "script", "client-layout"] },
     "queue.read": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
     "lyrics.read": { "status": "implemented", "surfaces": ["declarative-view", "script"] },
     "playback.control": { "status": "implemented", "surfaces": ["declarative-view", "script"] },

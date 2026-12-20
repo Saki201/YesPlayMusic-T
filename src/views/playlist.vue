@@ -1,7 +1,14 @@
 <template>
-  <div class="playlist">
+  <PageLayout
+    v-slot="{ regions }"
+    class="playlist"
+    name="client.playlist"
+    :inactive="pages?.total ? '' : 'toolbar'"
+    @reflow="$refs.trackList?.syncVirtualWindow?.(true)"
+  >
     <div
       v-if="specialPlaylistInfo === undefined && !isLikeSongsPage"
+      v-bind="regions.hero"
       class="playlist-info"
     >
       <Cover
@@ -86,7 +93,11 @@
         </div>
       </div>
     </div>
-    <div v-if="specialPlaylistInfo !== undefined" class="special-playlist">
+    <div
+      v-if="specialPlaylistInfo !== undefined"
+      v-bind="regions.hero"
+      class="special-playlist"
+    >
       <div
         class="title"
         :class="specialPlaylistInfo.gradient"
@@ -140,7 +151,7 @@
       </div>
     </div>
 
-    <div v-if="isLikeSongsPage" class="user-info">
+    <div v-if="isLikeSongsPage" v-bind="regions.hero" class="user-info">
       <h1>
         <img
           class="avatar"
@@ -152,7 +163,7 @@
     </div>
 
     <!-- 歌单内快捷过滤与排序工具栏 -->
-    <div v-if="pages?.total" class="playlist-toolbar">
+    <div v-if="pages?.total" v-bind="regions.toolbar" class="playlist-toolbar">
       <div class="toolbar-search" :class="{ active: inputFocus }">
         <svg-icon icon-class="search" />
         <input
@@ -206,56 +217,57 @@
       </div>
     </div>
 
-    <TrackList
-      :id="playlist.id"
-      ref="trackList"
-      :tracks="filteredTracks"
-      :play-action="playPlaylistByID"
-      type="playlist"
-      :list-name="playlistDownloadName"
-      :sortable="canReorderTracks && !selectionMode"
-      :selection-mode="selectionMode"
-      :selected-ids="selectedTrackIds"
-      :allow-quick-select="true"
-      :extra-context-menu-item="
-        isUserOwnPlaylist && !savingOrder && !removingSelected
-          ? ['removeTrackFromPlaylist']
-          : []
-      "
-      @update:selected-ids="selectedTrackIds = $event"
-      @enter-selection="selectionMode = true"
-      @remove-track="removeSelectedFromPlaylist($event)"
-      @reorder="onReorderTrack"
-    />
+    <div v-bind="regions.tracks">
+      <TrackList
+        :id="playlist.id"
+        ref="trackList"
+        :tracks="filteredTracks"
+        :play-action="playPlaylistByID"
+        type="playlist"
+        :list-name="playlistDownloadName"
+        :sortable="canReorderTracks && !selectionMode"
+        :selection-mode="selectionMode"
+        :selected-ids="selectedTrackIds"
+        :allow-quick-select="true"
+        :extra-context-menu-item="
+          isUserOwnPlaylist && !savingOrder && !removingSelected
+            ? ['removeTrackFromPlaylist']
+            : []
+        "
+        @update:selected-ids="selectedTrackIds = $event"
+        @enter-selection="selectionMode = true"
+        @remove-track="removeSelectedFromPlaylist($event)"
+        @reorder="onReorderTrack"
+      />
 
-    <MultiSelectBar
-      :show="selectionMode"
-      :selected-count="selectedTrackObjects.length"
-      :total-count="downloadableFilteredTracks.length"
-      :all-selected="allFilteredSelected"
-      :can-download="isTauri"
-      :can-add-to-playlist="true"
-      :can-remove-from-playlist="canRemoveFromCurrentPlaylist"
-      :removing="removingSelected"
-      @select-all="selectAllFiltered"
-      @clear="clearSelection"
-      @add-to-playlist="addSelectedToPlaylist"
-      @remove-from-playlist="removeSelectedFromPlaylist()"
-      @download="downloadSelectedTracks"
-      @cancel="exitSelectionMode"
-    />
+      <MultiSelectBar
+        :show="selectionMode"
+        :selected-count="selectedTrackObjects.length"
+        :total-count="downloadableFilteredTracks.length"
+        :all-selected="allFilteredSelected"
+        :can-download="isTauri"
+        :can-add-to-playlist="true"
+        :can-remove-from-playlist="canRemoveFromCurrentPlaylist"
+        :removing="removingSelected"
+        @select-all="selectAllFiltered"
+        @clear="clearSelection"
+        @add-to-playlist="addSelectedToPlaylist"
+        @remove-from-playlist="removeSelectedFromPlaylist()"
+        @download="downloadSelectedTracks"
+        @cancel="exitSelectionMode"
+      />
 
-    <div v-if="loadError || (pages && !pages.complete)" class="load-more">
-      <ButtonTwoTone
-        color="grey"
-        :loading="pages?.loading"
-        @click="loadError ? loadData(targetId) : pages.load(scanning)"
-        >{{
-          loadError || pages.error ? '加载失败，重试' : $t('explore.loadMore')
-        }}</ButtonTwoTone
-      >
+      <div v-if="loadError || (pages && !pages.complete)" class="load-more">
+        <ButtonTwoTone
+          color="grey"
+          :loading="pages?.loading"
+          @click="loadError ? loadData(targetId) : pages.load(scanning)"
+          >{{
+            loadError || pages.error ? '加载失败，重试' : $t('explore.loadMore')
+          }}</ButtonTwoTone
+        >
+      </div>
     </div>
-
     <Modal
       :show="showFullDescription"
       :close="toggleFullDescription"
@@ -331,10 +343,11 @@
         >删除歌单</div
       >
     </ContextMenu>
-  </div>
+  </PageLayout>
 </template>
 
 <script>
+import PageLayout from '@/extensions/PageLayout.vue';
 import { mapActions, mapState } from 'vuex';
 import NProgress from 'nprogress';
 import {
@@ -458,6 +471,7 @@ const specialPlaylist = {
 export default {
   name: 'Playlist',
   components: {
+    PageLayout,
     Cover,
     ButtonTwoTone,
     TrackList,

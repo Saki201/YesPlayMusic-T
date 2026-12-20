@@ -1,6 +1,11 @@
 <template>
-  <div class="settings-page" @click="clickOutside">
-    <aside class="settings-sidebar">
+  <PageLayout
+    v-slot="{ regions }"
+    class="settings-page"
+    name="client.settings"
+    @click="clickOutside"
+  >
+    <aside v-bind="regions.navigation" class="settings-sidebar">
       <h2 class="sidebar-title">设置</h2>
       <nav ref="sidebarNav" class="sidebar-nav">
         <button
@@ -15,7 +20,7 @@
       </nav>
     </aside>
 
-    <div class="container">
+    <div v-bind="regions.content" class="container">
       <!-- 用户信息卡片 -->
       <div v-if="showUserInfo && activeSection === 'general'" class="user">
         <div class="left">
@@ -1769,10 +1774,11 @@
         </div>
       </section>
     </div>
-  </div>
+  </PageLayout>
 </template>
 
 <script>
+import PageLayout from '@/extensions/PageLayout.vue';
 import { mapState, mapActions } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
 import { auth as lastfmAuth } from '@/api/lastfm';
@@ -1840,6 +1846,7 @@ const APP_FONT_PRESETS = [
 export default {
   name: 'Settings',
   components: {
+    PageLayout,
     ExtensionManagerPanel,
     AudioSignalPanel,
   },

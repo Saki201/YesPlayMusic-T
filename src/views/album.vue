@@ -1,6 +1,13 @@
 <template>
-  <div v-show="show" class="album-page">
-    <div class="playlist-info">
+  <PageLayout
+    v-show="show"
+    v-slot="{ regions }"
+    class="album-page"
+    name="client.album"
+    :inactive="filteredMoreAlbums.length ? '' : 'related'"
+    @reflow="syncTrackLists"
+  >
+    <div v-bind="regions.hero" class="playlist-info">
       <Cover
         :id="album.id"
         :image-url="$filters.resizeImage(album.picUrl, 512)"
@@ -78,7 +85,7 @@
         </div>
       </div>
     </div>
-    <div v-if="tracksByDisc.length > 1">
+    <div v-if="tracksByDisc.length > 1" v-bind="regions.tracks">
       <div v-for="item in tracksByDisc" :key="item.disc">
         <h2 class="disc">Disc {{ item.disc }}</h2>
         <TrackList
@@ -96,7 +103,7 @@
         />
       </div>
     </div>
-    <div v-else>
+    <div v-else v-bind="regions.tracks">
       <TrackList
         :id="album.id"
         ref="trackList"
@@ -125,7 +132,7 @@
       @download="downloadSelectedTracks"
       @cancel="exitSelectionMode"
     />
-    <div class="extra-info">
+    <div v-bind="regions.credits" class="extra-info">
       <div class="album-time"></div>
       <div class="release-date">
         {{ $t('album.released') }}
@@ -133,7 +140,11 @@
       </div>
       <div v-if="album.company" class="copyright"> © {{ album.company }} </div>
     </div>
-    <div v-if="filteredMoreAlbums.length !== 0" class="more-by">
+    <div
+      v-if="filteredMoreAlbums.length !== 0"
+      v-bind="regions.related"
+      class="more-by"
+    >
       <div class="section-title">
         More by
         <router-link :to="`/artist/${album.artist.id}`"
@@ -176,10 +187,11 @@
         $t('contextMenu.openInBrowser')
       }}</div>
     </ContextMenu>
-  </div>
+  </PageLayout>
 </template>
 
 <script>
+import PageLayout from '@/extensions/PageLayout.vue';
 import { mapActions, mapState } from 'vuex';
 import { getArtistAlbum } from '@/api/artist';
 import { getTrackDetail } from '@/api/track';
@@ -210,6 +222,7 @@ import Modal from '@/components/Modal.vue';
 export default {
   name: 'Album',
   components: {
+    PageLayout,
     Cover,
     ButtonTwoTone,
     TrackList,
@@ -311,12 +324,7 @@ export default {
   activated() {
     this.$nextTick(() => {
       this.$root?.$refs?.scrollbar?.restorePosition();
-      const lists = this.$refs.trackList;
-      if (Array.isArray(lists)) {
-        lists.forEach(list => list?.syncVirtualWindow?.(true));
-      } else {
-        lists?.syncVirtualWindow?.(true);
-      }
+      this.syncTrackLists();
     });
   },
   deactivated() {
@@ -330,6 +338,14 @@ export default {
     this.loadData(this.$route.params.id);
   },
   methods: {
+    syncTrackLists() {
+      const lists = this.$refs.trackList;
+      if (Array.isArray(lists)) {
+        lists.forEach(list => list?.syncVirtualWindow?.(true));
+      } else {
+        lists?.syncVirtualWindow?.(true);
+      }
+    },
     ...mapActions(['showToast']),
     playAlbumByID(id, trackID = 'first') {
       this.$store.state.player.playAlbumByID(id, trackID);

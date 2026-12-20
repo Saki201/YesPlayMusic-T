@@ -1,5 +1,37 @@
 <template>
-  <div v-show="show" class="home">
+  <div v-if="layout" class="home theme-home">
+    <RegionLayout v-slot="{ region }" :node="layout">
+      <h1 v-if="region.name === 'greeting'"
+        >{{ region.title || $t('nav.home')
+        }}<span v-if="userName">，{{ userName }}</span></h1
+      >
+      <router-link
+        v-else-if="region.name === 'featured' && featured"
+        class="spotlight"
+        :to="'/playlist/' + featured.id"
+      >
+        <img
+          :src="
+            $filters.resizeImage(featured.picUrl || featured.coverImgUrl, 512)
+          "
+          alt=""
+        />
+        <div>
+          <strong>{{ region.title || $t('home.recommendPlaylist') }}</strong>
+          <h2>{{ featured.name }}</h2>
+          <span>打开歌单 <svg-icon icon-class="arrow-right" /></span>
+        </div>
+      </router-link>
+      <DailyTracksCard v-else-if="region.name === 'daily'" :active="active" />
+      <FMCard v-else-if="region.name === 'fm'" />
+      <ThemeShelf
+        v-else-if="feeds[region.name]"
+        :region="region"
+        :feed="feeds[region.name]"
+      />
+    </RegionLayout>
+  </div>
+  <div v-else v-show="show" class="home">
     <div
       v-if="settings.showPlaylistsByAppleMusic !== false"
       class="index-row first-row"
@@ -79,10 +111,13 @@ import { mapState } from 'vuex';
 import CoverRow from '@/components/CoverRow.vue';
 import FMCard from '@/components/FMCard.vue';
 import DailyTracksCard from '@/components/DailyTracksCard.vue';
+import RegionLayout from '@/extensions/RegionLayout.vue';
+import ThemeShelf from '@/extensions/ThemeShelf.vue';
+import { extensionManager } from '@/extensions/manager';
 
 export default {
   name: 'Home',
-  components: { CoverRow, FMCard, DailyTracksCard },
+  components: { CoverRow, FMCard, DailyTracksCard, RegionLayout, ThemeShelf },
   props: {
     active: { type: Boolean, default: true },
   },
@@ -104,6 +139,50 @@ export default {
   },
   computed: {
     ...mapState(['settings']),
+    layout() {
+      return extensionManager.resolveSlot('desktop', 'client.home').view;
+    },
+    userName() {
+      return this.$store.state.data.user?.nickname;
+    },
+    featured() {
+      return this.recommendPlaylist.items?.[0];
+    },
+    feeds() {
+      return {
+        playlists: {
+          title: this.$t('home.recommendPlaylist'),
+          type: 'playlist',
+          items: this.recommendPlaylist.items,
+        },
+        albums: {
+          title: this.$t('home.newAlbum'),
+          type: 'album',
+          items: this.newReleasesAlbum.items,
+          subtitle: 'artist',
+        },
+        charts: {
+          title: this.$t('home.charts'),
+          type: 'playlist',
+          items: this.topList.items,
+          subtitle: 'updateFrequency',
+        },
+        artists: {
+          title: this.$t('home.recommendArtist'),
+          type: 'artist',
+          items: this.recommendArtists.items,
+        },
+        editorial: {
+          title: 'Apple Music',
+          type: 'playlist',
+          items:
+            this.settings.showPlaylistsByAppleMusic === false
+              ? []
+              : this.byAppleMusic,
+          subtitle: 'appleMusic',
+        },
+      };
+    },
     byAppleMusic() {
       return byAppleMusic;
     },
@@ -201,6 +280,71 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.theme-home {
+  padding: 24px 0 36px;
+  color: var(--color-text);
+  .daily-recommend-card {
+    flex: 1;
+    min-height: 198px;
+    border-radius: var(--ypm-plugin-radius, 18px);
+    :deep(.container) {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(100deg, #15111d80, #15111d0d);
+    }
+    :deep(img) {
+      min-height: 100%;
+      object-fit: cover;
+    }
+  }
+  h1 {
+    font-size: 28px;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .spotlight {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 22px;
+    padding: 20px;
+    border-radius: var(--ypm-plugin-radius, 18px);
+    background: linear-gradient(
+      110deg,
+      var(--color-primary-bg),
+      var(--ypm-plugin-surface, var(--color-secondary-bg))
+    );
+    img {
+      width: min(38%, 158px);
+      aspect-ratio: 1;
+      border-radius: 14px;
+      box-shadow: 0 10px 22px #0002;
+    }
+    div {
+      min-width: 0;
+    }
+    strong {
+      font-size: 13px;
+      color: var(--color-primary);
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      font-size: clamp(18px, 2vw, 30px);
+      margin: 12px 0 20px;
+      overflow-wrap: anywhere;
+    }
+    span {
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .svg-icon {
+      width: 14px;
+      height: 14px;
+    }
+  }
+}
 .index-row {
   margin-top: 54px;
 }

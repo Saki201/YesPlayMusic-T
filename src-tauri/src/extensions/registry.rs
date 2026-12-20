@@ -1,6 +1,7 @@
 //! 插件注册表数据结构、持久化、冷启动安全模式恢复与无锁快照水合。
 
 use crate::extensions::archive::validate_entry_path;
+use crate::extensions::assets::ThemeAssets;
 use crate::extensions::config::{self, ConfigRecord};
 use crate::extensions::manifest::{self, Contribution, PluginEntry, PluginManifest};
 use crate::extensions::permissions::{effective_grant, has_missing_required, PermissionGrant};
@@ -20,6 +21,8 @@ pub struct InstalledRecord {
     pub version: String,
     pub sha256: String,
     pub manifest: PluginManifest,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub asset_hashes: BTreeMap<String, String>,
     pub enabled: bool,
     pub generation: u64,
     pub installed_at: u64,
@@ -63,6 +66,53 @@ pub(crate) struct Registry {
     pub permissions: BTreeMap<String, BTreeMap<String, PermissionGrant>>,
 }
 
+impl Registry {
+    /// 只重选当前平台的外观，脚本策略由用户独立管理。
+    pub fn select_theme(&mut self, platform: &str, id: &str) -> Result<(), String> {
+        if self.safe_mode || self.quarantined.contains(id) {
+            return Err("PLUGIN_DENIED: 安全模式或隔离状态下无法应用主题".into());
+        }
+        let (target, selections) = match platform {
+            "desktop" => ("windows", &mut self.selections.desktop),
+            "mobile" => ("android", &mut self.selections.mobile),
+            _ => return Err("INVALID_ARGUMENT: 无效平台".into()),
+        };
+        let slots: Vec<&str> = if let Some(slots) = manifest::builtin_slots(id) {
+            slots.iter().filter_map(Value::as_str).collect()
+        } else {
+            let record = self
+                .packages
+                .get(id)
+                .ok_or("INVALID_ARGUMENT: 插件不存在")?;
+            if !record.manifest.targets.iter().any(|name| name == target) {
+                return Err("UNSUPPORTED_CAPABILITY: 主题与当前平台不匹配".into());
+            }
+            record
+                .manifest
+                .contributes
+                .iter()
+                .filter(|c| c.platform.as_deref().is_none_or(|p| p == platform))
+                .filter(|c| match c.slot.as_str() {
+                    "theme.tokens" => c.scope.as_deref().unwrap_or("global") == "global",
+                    slot => {
+                        (slot.starts_with("player.") || slot.starts_with("client."))
+                            && manifest::supports_slot_surface(slot, platform)
+                    }
+                })
+                .map(|c| c.slot.as_str())
+                .collect()
+        };
+        if !slots.contains(&"theme.tokens") {
+            return Err("INVALID_ARGUMENT: 缺少当前平台的全局主题".into());
+        }
+        selections.retain(|slot, _| !slot.starts_with("player.") && !slot.starts_with("client."));
+        for slot in slots {
+            selections.insert(slot.to_owned(), id.to_owned());
+        }
+        Ok(())
+    }
+}
+
 impl Default for Registry {
     fn default() -> Self {
         Self {
@@ -103,6 +153,8 @@ pub struct HydratedPackage {
     pub sha256: String,
     pub targets: Vec<String>,
     pub entry: Option<PluginEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assets: Option<ThemeAssets>,
     pub contributes: Vec<Contribution>,
     pub permissions: Vec<String>,
     pub optional_permissions: Vec<String>,
@@ -242,6 +294,7 @@ pub(crate) fn hydrate_package(
         sha256: rec.sha256.clone(),
         targets: rec.manifest.targets.clone(),
         entry: rec.manifest.entry.clone(),
+        assets: rec.manifest.assets.clone(),
         contributes: rec.manifest.contributes.clone(),
         permissions: rec.manifest.permissions.clone(),
         optional_permissions: rec.manifest.optional_permissions.clone(),

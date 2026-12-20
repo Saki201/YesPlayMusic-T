@@ -1,14 +1,25 @@
 <template>
-  <div v-show="show" ref="library">
-    <h1>
+  <PageLayout
+    v-show="show"
+    v-slot="{ regions }"
+    ref="library"
+    class="library-page"
+    name="client.library"
+    @reflow="syncTrackLists"
+  >
+    <h1 v-bind="regions.profile">
       <img
         class="avatar"
         :src="$filters.resizeImage(data.user.avatarUrl, 128)"
         loading="lazy"
       />{{ data.user.nickname }}{{ $t('library.sLibrary') }}
     </h1>
-    <div class="section-one">
-      <div class="liked-songs" @click="goToLikedSongsList">
+    <div class="section-one page-group">
+      <div
+        class="liked-songs"
+        v-bind="regions.liked"
+        @click="goToLikedSongsList"
+      >
         <div class="top">
           <p>
             <span
@@ -31,9 +42,10 @@
           </button>
         </div>
       </div>
-      <div class="songs">
+      <div class="songs" v-bind="regions.songs">
         <TrackList
           :id="liked.playlists.length > 0 ? liked.playlists[0].id : 0"
+          ref="likedTracks"
           :tracks="liked.songsWithDetails"
           :column-number="3"
           type="tracklist"
@@ -42,8 +54,8 @@
       </div>
     </div>
 
-    <div class="section-two">
-      <div class="tabs-row">
+    <div class="section-two page-group">
+      <div ref="tabs" v-bind="regions.tabs" class="tabs-row">
         <div class="tabs">
           <div
             class="tab dropdown"
@@ -139,7 +151,7 @@
         </div>
       </div>
 
-      <div v-show="currentTab === 'playlists'">
+      <div v-show="currentTab === 'playlists'" v-bind="regions.collections">
         <div v-if="liked.playlists.length > 1">
           <CoverRow
             :items="filterPlaylists"
@@ -150,7 +162,11 @@
         </div>
       </div>
 
-      <div v-if="visitedTabs.albums" v-show="currentTab === 'albums'">
+      <div
+        v-if="visitedTabs.albums"
+        v-show="currentTab === 'albums'"
+        v-bind="regions.collections"
+      >
         <CoverRow
           :items="liked.albums"
           type="album"
@@ -159,7 +175,11 @@
         />
       </div>
 
-      <div v-if="visitedTabs.artists" v-show="currentTab === 'artists'">
+      <div
+        v-if="visitedTabs.artists"
+        v-show="currentTab === 'artists'"
+        v-bind="regions.collections"
+      >
         <CoverRow
           :items="liked.artists"
           type="artist"
@@ -167,7 +187,11 @@
         />
       </div>
 
-      <div v-if="visitedTabs.mvs" v-show="currentTab === 'mvs'">
+      <div
+        v-if="visitedTabs.mvs"
+        v-show="currentTab === 'mvs'"
+        v-bind="regions.collections"
+      >
         <MvRow :mvs="liked.mvs" />
       </div>
 
@@ -175,10 +199,15 @@
         v-if="visitedTabs.cloudDisk"
         v-show="currentTab === 'cloudDisk'"
         ref="cloud"
+        v-bind="regions.collections"
         :active="active && currentTab === 'cloudDisk'"
       />
 
-      <div v-if="visitedTabs.playHistory" v-show="currentTab === 'playHistory'">
+      <div
+        v-if="visitedTabs.playHistory"
+        v-show="currentTab === 'playHistory'"
+        v-bind="regions.collections"
+      >
         <button
           :class="{
             'playHistory-button': true,
@@ -198,6 +227,7 @@
           {{ $t('library.playHistory.all') }}
         </button>
         <TrackList
+          ref="historyTracks"
           :tracks="playHistoryList"
           :column-number="1"
           type="tracklist"
@@ -207,6 +237,7 @@
       <div
         v-if="isTauri && visitedTabs.localMusic"
         v-show="currentTab === 'localMusic'"
+        v-bind="regions.collections"
       >
         <div v-if="localMusic.dirs.length" class="local-dirs-bar">
           <span
@@ -230,6 +261,7 @@
         </div>
         <TrackList
           v-else
+          ref="localTracks"
           :tracks="localMusic.tracks"
           type="playlist"
           dbclick-track-func="playLocalMusic"
@@ -266,10 +298,11 @@
         $t('contextMenu.cardiacMode')
       }}</div>
     </ContextMenu>
-  </div>
+  </PageLayout>
 </template>
 
 <script>
+import PageLayout from '@/extensions/PageLayout.vue';
 import { mapActions, mapMutations, mapState } from 'vuex';
 import { randomNum, dailyTask } from '@/utils/common';
 import { isAccountLoggedIn } from '@/utils/auth';
@@ -303,6 +336,7 @@ function extractLyricPart(rawLyric) {
 export default {
   name: 'Library',
   components: {
+    PageLayout,
     SvgIcon,
     CoverRow,
     TrackList,
@@ -492,6 +526,13 @@ export default {
         this.loadLocalMusic();
       }
     },
+    syncTrackLists() {
+      this.$refs.likedTracks?.syncVirtualWindow(true);
+      if (this.currentTab === 'playHistory')
+        this.$refs.historyTracks?.syncVirtualWindow(true);
+      if (this.currentTab === 'localMusic')
+        this.$refs.localTracks?.syncVirtualWindow(true);
+    },
     updateCurrentTab(tab) {
       if (!isAccountLoggedIn() && tab !== 'playlists' && tab !== 'localMusic') {
         this.showToast(locale.t('toast.needToLogin'));
@@ -508,7 +549,31 @@ export default {
         this.$el?.closest?.('.tab-scroller') ||
         this.$root?.getActiveScroller?.() ||
         this.$root?.$refs?.main;
-      scroller?.scrollTo({ top: 375, behavior: 'smooth' });
+      if (!this.$el.hasAttribute('data-page-layout')) {
+        scroller?.scrollTo({ top: 375, behavior: 'smooth' });
+        return;
+      }
+      this.$nextTick(() => {
+        const content = Array.from(
+          this.$el.querySelectorAll('[data-page-region="collections"]')
+        ).find(el => el.getClientRects().length > 0);
+        const anchor = content || this.$refs.tabs;
+        if (!scroller || !anchor) return;
+        const contentTop = anchor.getBoundingClientRect().top;
+        const tabsTop = this.$refs.tabs.getBoundingClientRect().top;
+        const top =
+          Math.abs(tabsTop - contentTop) < scroller.clientHeight / 2
+            ? Math.min(tabsTop, contentTop)
+            : contentTop;
+        const offset = top - scroller.getBoundingClientRect().top;
+        scroller.scrollTo({
+          top: scroller.scrollTop + offset - 88,
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)')
+            .matches
+            ? 'auto'
+            : 'smooth',
+        });
+      });
     },
     async loadLocalMusic() {
       if (!this.isTauri) return;

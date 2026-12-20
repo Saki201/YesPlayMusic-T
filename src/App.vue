@@ -1,11 +1,19 @@
 <template>
   <div
     id="app"
+    data-theme-surface
     :class="{
       'user-select-none': userSelectNone,
       'has-player': enablePlayer && showPlayer,
+      'has-theme-dock': dockLayout && !dockCollapsed,
+      'has-dock-layout': !!dockLayout,
+      'dock-right': dockLayout?.edge === 'right',
+      'dock-search': dockLayout?.search === 'dock',
     }"
   >
+    <div v-if="themeCover" class="app-bg-layer" aria-hidden="true">
+      <img class="theme-cover" :src="themeCover" alt="" />
+    </div>
     <div
       v-if="hasCustomBackground || hasWindowBackdrop"
       class="app-bg-layer"
@@ -28,7 +36,15 @@
           : null
       "
     />
-    <Navbar v-if="!isMobile" v-show="showNavbar" ref="navbar" />
+    <Navbar
+      v-if="!isMobile"
+      v-show="showNavbar"
+      ref="navbar"
+      :has-dock="Boolean(dockLayout)"
+      :dock-collapsed="dockCollapsed"
+      @toggle-dock="dockCollapsed = !dockCollapsed"
+    />
+    <ThemeDock v-if="dockLayout && !dockCollapsed" :layout="dockLayout" />
     <MobileTopBar v-if="isMobile" v-show="showNavbar" />
     <MobileSearchOverlay v-if="isMobile" />
     <main
@@ -173,6 +189,9 @@ import {
 } from '@/shells/activeShell';
 
 // 默认关闭的抽屉与弹窗改为首次打开时再按需异步加载，避免启动期编译/挂载冗余组件
+const ThemeDock = defineAsyncComponent(
+  () => import('@/extensions/ThemeDock.vue')
+);
 const PlayQueueDrawer = defineAsyncComponent(
   () => import('./components/PlayQueueDrawer.vue')
 );
@@ -216,6 +235,7 @@ export default {
   name: 'App',
   components: {
     Navbar,
+    ThemeDock,
     MobileTabBar,
     MobileTopBar,
     MobileSearchOverlay,
@@ -242,6 +262,7 @@ export default {
     return {
       isElectron: process.env.IS_ELECTRON, // true || undefined
       userSelectNone: false,
+      dockCollapsed: false,
       visitedTabs: {
         home: false,
         explore: false,
@@ -312,6 +333,29 @@ export default {
     showNavbar() {
       return this.$route.name !== 'lastfmCallback';
     },
+    dockSelection() {
+      if (this.isMobile || !this.showNavbar) return null;
+      return extensionManager.resolveSlot('desktop', 'client.navigation');
+    },
+    dockLayout() {
+      return this.dockSelection?.view;
+    },
+    themeCover() {
+      if (
+        this.dockLayout?.backdrop !== 'cover' ||
+        !this.enablePlayer ||
+        !this.showPlayer ||
+        this.hasCustomBackground ||
+        this.hasWindowBackdrop ||
+        !this.dockSelection.plugin.grantedPermissions.includes('playback.read')
+      )
+        return '';
+      const track = this.player.currentTrack;
+      const pic = track?.al?.picUrl || track?.album?.picUrl;
+      if (!pic || pic.startsWith('/') || pic.startsWith('data:'))
+        return pic || '';
+      return this.$filters.resizeImage(pic, 512);
+    },
     isMobile() {
       return mobileState.isMobile;
     },
@@ -349,6 +393,9 @@ export default {
     },
   },
   watch: {
+    dockLayout() {
+      this.dockCollapsed = false;
+    },
     '$route.name': {
       immediate: true,
       handler(name) {
@@ -585,6 +632,15 @@ export default {
   overflow: hidden;
   contain: strict;
 
+  .theme-cover {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(80px) saturate(1.6);
+    transform: scale(1.25);
+    opacity: 0.21;
+  }
+
   .app-bg-image {
     position: absolute;
     inset: -48px;
@@ -647,6 +703,68 @@ main.main-stage {
 
 .secondary-route-pane.is-inactive {
   display: none;
+}
+
+.theme-dock {
+  display: none;
+}
+@media (min-width: 1050px) {
+  #app.has-theme-dock {
+    --dock-space: clamp(224px, 18vw, 284px);
+    --dock-left: var(--dock-space);
+    --dock-right: 0px;
+    &.dock-right {
+      --dock-left: 0px;
+      --dock-right: var(--dock-space);
+    }
+    .theme-dock {
+      display: block;
+      left: 16px;
+    }
+    &.dock-right .theme-dock {
+      left: auto;
+      right: 16px;
+    }
+    &.dock-search {
+      .theme-dock {
+        top: 126px;
+      }
+      nav .search-box {
+        position: fixed;
+        left: 16px;
+        top: 78px;
+        width: calc(var(--dock-space) - 24px);
+        .container {
+          width: 100%;
+          height: 38px;
+          background: var(--ypm-plugin-surface, var(--color-navbar-bg));
+        }
+        .search-suggest-panel {
+          left: 0;
+          right: auto;
+          max-height: min(440px, 65dvh);
+        }
+      }
+      &.dock-right nav .search-box {
+        left: auto;
+        right: 16px;
+        .search-suggest-panel {
+          left: auto;
+          right: 0;
+        }
+      }
+    }
+    > main.main-stage {
+      left: var(--dock-left) !important;
+      right: var(--dock-right);
+    }
+    > main > .tab-scroller {
+      padding-inline: 3vw !important;
+    }
+    &.has-player:not(:has(.ext-shell-bar.is-capsule)) .theme-dock {
+      bottom: 98px;
+    }
+  }
 }
 
 main.main-stage.scroll-locked .tab-scroller {

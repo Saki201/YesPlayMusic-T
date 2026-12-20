@@ -74,15 +74,15 @@ jobs:
           # 幂等复检：重复注入后应零异常且不引入重复项
           node scripts/patch-android-project.mjs
 
-      - name: 运行 Android Media3 协调器单元测试
-        run: |
-          cd src-tauri/gen/android
-          ./gradlew testDebugUnitTest --no-daemon
-
       - name: 编译 Android arm64-v8a Release APK
         env:
           TAURI_ANDROID: '1'
         run: pnpm tauri android build --apk --target aarch64
+
+      # Tauri 在首次构建时生成 tauri.settings.gradle 和插件依赖。
+      - name: 运行 Android Media3 协调器单元测试
+        working-directory: src-tauri/gen/android
+        run: ./gradlew :app:testUniversalReleaseUnitTest --no-daemon
 
       - name: 对齐并签名可安装 APK
         env:

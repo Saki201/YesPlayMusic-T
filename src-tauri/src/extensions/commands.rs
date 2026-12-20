@@ -9,6 +9,7 @@ use crate::extensions::runtime::{self, PluginRuntimeManager, RuntimeDispatchResu
 use crate::extensions::ExtensionStore;
 use crate::settings;
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -28,6 +29,24 @@ pub async fn ext_get_state(
     tokio::task::spawn_blocking(move || app.state::<ExtensionStore>().get_state(&profile))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn ext_read_theme_assets(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    plugin_id: String,
+    profile: String,
+) -> Result<BTreeMap<String, String>, String> {
+    if window.label() != "main" {
+        return Err("FORBIDDEN".into());
+    }
+    tokio::task::spawn_blocking(move || {
+        app.state::<ExtensionStore>()
+            .read_theme_assets(&plugin_id, &profile)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -64,6 +83,7 @@ pub async fn ext_install_package(
     profile: String,
     granted_permissions: Vec<String>,
     plugin_id: Option<String>,
+    expected_sha256: Option<String>,
 ) -> Result<ExtensionStateSnapshot, String> {
     let package = tokio::task::spawn_blocking(move || {
         let bytes = read_archive_file_bounded(Path::new(&path))?;
@@ -78,6 +98,12 @@ pub async fn ext_install_package(
         return Err("STALE_PREVIEW: 插件包标识与预览不一致".into());
     }
 
+    if expected_sha256
+        .as_deref()
+        .is_some_and(|hash| hash != package.sha256)
+    {
+        return Err("STALE_PREVIEW: 文件内容已变化，请重新导入".into());
+    }
     let package_id = package.manifest.id.clone();
     tokio::task::spawn_blocking(move || {
         let store = app.state::<ExtensionStore>();
@@ -98,12 +124,19 @@ pub async fn ext_set_enabled(
     enabled: bool,
     profile: String,
     granted_permissions: Option<Vec<String>>,
+    theme_platform: Option<String>,
 ) -> Result<ExtensionStateSnapshot, String> {
     tokio::task::spawn_blocking(move || {
         let store = app.state::<ExtensionStore>();
         let runtime = app.state::<PluginRuntimeManager>();
         let coordinator = app.state::<RuntimeCoordinator>();
         coordinator.change_runtime(&runtime, RuntimeUpdate::Plugin(&plugin_id), || {
+            if let Some(platform) = theme_platform {
+                if !enabled || granted_permissions.is_some() {
+                    return Err("INVALID_ARGUMENT: 应用主题须使用已确认的权限".into());
+                }
+                return store.apply_theme(&platform, &plugin_id, &profile);
+            }
             store.set_enabled(
                 &plugin_id,
                 enabled,

@@ -10,11 +10,26 @@
     "maxEntryBytes": 2097152,
     "maxTreeDepth": 8,
     "maxNodes": 96,
-    "maxTokens": 48,
+    "maxTokens": 512,
     "maxConfigBytes": 65536,
     "maxScriptBytes": 262144
   },
   "slots": {
+    "client.playlist": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
+    "client.album": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
+    "client.search": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
+    "client.library": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
+    "client.settings": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
+    "client.navigation": {
+      "mode": "single",
+      "platforms": ["desktop"],
+      "requiredPermission": "ui.layout.replace"
+    },
+    "client.home": {
+      "mode": "single",
+      "platforms": ["desktop"],
+      "requiredPermission": "ui.layout.replace"
+    },
     "player.page": {
       "mode": "single",
       "platforms": ["desktop", "mobile"],
@@ -81,12 +96,22 @@
     "queue.write",
     "policy.next",
     "ui.player.replace",
+    "ui.layout.replace",
     "ui.contribute",
     "storage.own",
     "visualization.read",
     "network.fetch",
     "files.selected"
   ],
+  "clientRegions": {
+    "client.playlist": ["hero", "toolbar", "tracks"],
+    "client.album": ["hero", "tracks", "credits", "related"],
+    "client.search": ["artists", "albums", "tracks", "videos", "playlists"],
+    "client.library": ["profile", "liked", "songs", "tabs", "collections"],
+    "client.settings": ["navigation", "content"],
+    "client.navigation": ["home", "explore", "library", "daily", "liked", "playlists", "settings", "albums"],
+    "client.home": ["greeting", "featured", "daily", "fm", "playlists", "albums", "artists", "charts", "editorial"]
+  },
   "nodeTypes": [
     "Stack",
     "Row",
@@ -103,6 +128,7 @@
     "VolumeControl",
     "LyricsView",
     "QueuePreview",
+    "Visualizer",
     "ActionButton",
     "SlotEmbed"
   ],
@@ -117,6 +143,7 @@
     "playback.toggleShuffle": "playback.control",
     "ui.closePlayer": null,
     "ui.openPlayer": null,
+    "ui.toggleFocus": null,
     "ui.toggleQueue": null,
     "ui.restoreDefault": null,
     "lyrics.toggleSubline": "lyrics.read"
@@ -135,6 +162,13 @@
       "--color-drawer-bg",
       "--color-popup-bg",
       "--color-popup-border",
+      "--color-popup-highlight",
+      "--color-secondary-bg-for-transparent",
+      "--color-track-playing-bg",
+      "--color-track-playing-hover-bg",
+      "--color-track-playing-border",
+      "--color-track-playing-highlight",
+      "--color-track-hover-bg",
       "--ypm-plugin-bg",
       "--ypm-plugin-surface",
       "--ypm-plugin-surface-alt",
@@ -155,6 +189,51 @@
       "--ypm-plugin-font-scale",
       "--ypm-plugin-surface-opacity"
     ]
+  },
+  "clientTheme": {
+    "surfaces": [
+      "canvas", "navigation", "navItem", "navActive", "searchBox", "home",
+      "explore", "library", "search", "playlist", "album", "artist", "hero",
+      "heading", "card", "cover", "toolbar", "button", "track", "playing",
+      "settings", "sidebar", "panel", "drawer", "menu", "dialog", "toast",
+      "player", "playerBar", "lyrics", "queue", "icon"
+    ],
+    "properties": {
+      "background": "color", "tint": "color", "color": "color", "outline": "color",
+      "radius": "radius", "shadow": "shadow", "font": "font", "weight": "weight",
+      "tracking": "tracking"
+    },
+    "options": {
+      "layout.navigation": ["top", "rail"],
+      "layout.content": ["wide", "inset"],
+      "layout.cards": ["grid", "list"],
+      "layout.hero": ["leading", "trailing"],
+      "layout.settings": ["left", "right"],
+      "layout.tabs": ["full", "floating"],
+      "layout.motion": ["still", "lift"],
+      "motion.page": ["none", "fade", "rise", "slide", "zoom"],
+      "motion.hover": ["none", "lift", "glow", "scale"],
+      "motion.lyrics": ["none", "rise", "focus", "slide"],
+      "motion.duration": "duration",
+      "motion.curve": "curve",
+      "motion.lyricCurve": "curve",
+      "asset.backgroundOpacity": "opacity",
+      "asset.textureOpacity": "opacity",
+      "template.track": ["actions-first", "cover-end", "split"],
+      "template.cover": ["caption-top", "overlay", "side"],
+      "template.button": ["icon-end", "stacked", "leading"],
+      "template.progress": ["times-below", "times-above", "times-end"],
+      "template.dialog": ["close-start", "actions-top", "side"],
+      "osd.start": "hex", "osd.end": "hex", "osd.font": "font"
+    },
+    "types": {
+      "font": ["system", "serif", "sans", "mono", "rounded"],
+      "shadow": ["none", "soft", "high", "block"],
+      "weight": ["400", "500", "600", "700", "800", "900"],
+      "tracking": ["tight", "normal", "wide"],
+      "radius": { "unit": "px", "max": 48 }
+    },
+    "builtins": { "builtin.editorial-studio": ["theme.tokens", "player.page", "player.bar"] }
   },
   "fixtures": {
     "validManifest": {

@@ -18,6 +18,14 @@
         />
       </button-icon>
       <div class="navigation-buttons" data-tauri-drag-region>
+        <button-icon
+          v-if="hasDock"
+          class="dock-toggle"
+          :title="dockCollapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-expanded="!dockCollapsed"
+          @click="$emit('toggle-dock')"
+          ><svg-icon icon-class="list"
+        /></button-icon>
         <button-icon class="nav-back-btn" @click="go('back')"
           ><svg-icon icon-class="arrow-left"
         /></button-icon>
@@ -25,7 +33,10 @@
           ><svg-icon icon-class="arrow-right"
         /></button-icon>
       </div>
-      <div class="navigation-links">
+      <div
+        class="navigation-links"
+        :class="{ 'dock-active': hasDock && !dockCollapsed }"
+      >
         <router-link
           to="/"
           :class="{ active: $route.name === 'home' }"
@@ -269,6 +280,8 @@ export default {
     ButtonIcon,
     ContextMenu,
   },
+  props: { hasDock: Boolean, dockCollapsed: Boolean },
+  emits: ['toggle-dock'],
   data() {
     return {
       inputFocus: false,
@@ -794,6 +807,28 @@ nav.has-win-controls .right-part {
   }
 }
 
+@media (max-width: 1049px) {
+  .navigation-buttons .dock-toggle {
+    display: none;
+  }
+}
+@media (min-width: 1050px) {
+  nav:has(.dock-toggle) {
+    .navigation-buttons {
+      padding-left: 64px;
+    }
+    .navigation-links.dock-active {
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .right-part {
+      padding-right: 20px;
+    }
+    &.has-win-controls .right-part {
+      padding-right: 0;
+    }
+  }
+}
 .navigation-links {
   justify-self: center;
   display: flex;

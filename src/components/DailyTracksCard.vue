@@ -68,6 +68,7 @@ export default {
         this.showToast(locale.t('toast.needToLogin'));
         return;
       }
+      if (!this.dailyTracks.length) return this.goToDailyTracks();
       let trackIDs = this.dailyTracks.map(t => t.id);
       this.$store.state.player.replacePlaylist(
         trackIDs,

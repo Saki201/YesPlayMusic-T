@@ -83,7 +83,7 @@ console.log(
   `[android-patch] 已写入 ${path.join(bridgeDir, 'NativeRustBridge.kt')}`
 );
 
-// 2.2 写入纯 JVM 协调器单元测试（供 CI 运行 ./gradlew testDebugUnitTest）
+// 2.2 写入协调器 JVM 单测，CI 在 Tauri 生成 Gradle 配置后运行。
 const testPkgDir = path.join(
   genAndroidDir,
   'app',

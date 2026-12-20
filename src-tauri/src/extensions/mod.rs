@@ -10,6 +10,7 @@
 //!   所有文件 I/O 与水合均在状态读锁之外完成，权限写入期间仍可读取已提交的状态。
 
 pub mod archive;
+mod assets;
 mod commands;
 mod config;
 mod coordinator;
@@ -279,10 +280,36 @@ impl ExtensionStore {
         profile: &str,
         granted_permissions: Option<&[String]>,
     ) -> Result<ExtensionStateSnapshot, String> {
+        self.change_enabled(plugin_id, enabled, profile, granted_permissions, None)
+    }
+
+    pub fn apply_theme(
+        &self,
+        platform: &str,
+        plugin_id: &str,
+        profile: &str,
+    ) -> Result<ExtensionStateSnapshot, String> {
+        self.change_enabled(plugin_id, true, profile, None, Some(platform))
+    }
+
+    fn change_enabled(
+        &self,
+        plugin_id: &str,
+        enabled: bool,
+        profile: &str,
+        granted_permissions: Option<&[String]>,
+        theme_platform: Option<&str>,
+    ) -> Result<ExtensionStateSnapshot, String> {
         if !valid_profile(profile) {
             return Err("INVALID_ARGUMENT: 无效档案标识".into());
         }
         self.commit_registry_mutation(|reg| {
+            if let Some(platform) = theme_platform {
+                reg.select_theme(platform, plugin_id)?;
+                if manifest::builtin_slots(plugin_id).is_some() {
+                    return Ok(true);
+                }
+            }
             let rec = reg
                 .packages
                 .get(plugin_id)
@@ -399,7 +426,9 @@ impl ExtensionStore {
             ));
         }
         let value = plugin_id.unwrap_or("builtin").trim();
-        if !value.is_empty() && value != "builtin" && !manifest::valid_plugin_id(value) {
+        let preset = manifest::builtin_slots(value)
+            .is_some_and(|slots| slots.iter().any(|id| id == slot));
+        if !value.is_empty() && value != "builtin" && !preset && !manifest::valid_plugin_id(value) {
             return Err("INVALID_ARGUMENT: 插件标识非法".into());
         }
         self.commit_registry_mutation(|reg| {

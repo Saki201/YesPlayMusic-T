@@ -6,30 +6,38 @@
       }}"
     </h1>
 
-    <div v-if="type === 'artists'">
-      <CoverRow type="artist" :items="result" :column-number="6" />
-    </div>
-    <div v-if="type === 'albums'">
-      <CoverRow
-        type="album"
-        :items="result"
-        sub-text="artist"
-        sub-text-font-size="14px"
-      />
-    </div>
-    <div v-if="type === 'tracks'">
-      <TrackList
-        :tracks="result"
-        type="playlist"
-        dbclick-track-func="playAList"
-      />
-    </div>
-    <div v-if="type === 'musicVideos'">
-      <MvRow :mvs="result" />
-    </div>
-    <div v-if="type === 'playlists'">
-      <CoverRow type="playlist" :items="result" sub-text="title" />
-    </div>
+    <PageLayout
+      v-slot="{ regions }"
+      name="client.search"
+      :inactive="inactiveSections"
+      @reflow="$refs.trackList?.syncVirtualWindow?.(true)"
+    >
+      <div v-if="type === 'artists'" v-bind="regions.artists">
+        <CoverRow type="artist" :items="result" :column-number="6" />
+      </div>
+      <div v-if="type === 'albums'" v-bind="regions.albums">
+        <CoverRow
+          type="album"
+          :items="result"
+          sub-text="artist"
+          sub-text-font-size="14px"
+        />
+      </div>
+      <div v-if="type === 'tracks'" v-bind="regions.tracks">
+        <TrackList
+          ref="trackList"
+          :tracks="result"
+          type="playlist"
+          dbclick-track-func="playAList"
+        />
+      </div>
+      <div v-if="type === 'musicVideos'" v-bind="regions.videos">
+        <MvRow :mvs="result" />
+      </div>
+      <div v-if="type === 'playlists'" v-bind="regions.playlists">
+        <CoverRow type="playlist" :items="result" sub-text="title" />
+      </div>
+    </PageLayout>
 
     <div class="load-more">
       <ButtonTwoTone v-show="hasMore" color="grey" @click="fetchData">{{
@@ -40,6 +48,8 @@
 </template>
 
 <script>
+import PageLayout from '@/extensions/PageLayout.vue';
+import { PLUGIN_CONTRACT } from '@/extensions/contract';
 import { getTrackDetail } from '@/api/track';
 import { search } from '@/api/others';
 import locale from '@/locale';
@@ -56,6 +66,7 @@ import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
 export default {
   name: 'SearchType',
   components: {
+    PageLayout,
     TrackList,
     MvRow,
     CoverRow,
@@ -70,6 +81,12 @@ export default {
     };
   },
   computed: {
+    inactiveSections() {
+      const active = this.type === 'musicVideos' ? 'videos' : this.type;
+      return PLUGIN_CONTRACT.clientRegions['client.search'].filter(
+        name => name !== active
+      );
+    },
     keywords() {
       return this.$route.params.keywords;
     },

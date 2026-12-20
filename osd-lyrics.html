@@ -370,6 +370,7 @@
 
     <script type="module">
       import { activeLyricIndex } from './src/utils/lyrics.js';
+      import { receiveOsdTheme } from './src/extensions/osdTheme.js';
       (function () {
         var PLAY_D = 'M8 5v14l11-7z';
         var PAUSE_D = 'M6 19h4V5H6zm8-14v14h4V5z';
@@ -410,6 +411,8 @@
         var fontColor2 = '#7aa2ff';
         var showWordProgress = true;
         var fontFamily = '';
+        var themeColors = [];
+        var themeFont = '';
         var alignMode = 'center'; // left | center | right
         var layoutMode = 'double'; // single | double
         var strokeWidth = 0.6;
@@ -501,6 +504,7 @@
         }
 
         function activeColorList() {
+          if (themeColors.length) return themeColors;
           if (colorMode === 'cover' && coverColors && coverColors.length) {
             return coverColors.slice();
           }
@@ -1667,9 +1671,9 @@
         function applyFont(forceHeight) {
           elLine.style.fontSize = fontSize + 'px';
           elTline.style.fontSize = Math.round(fontSize * 0.55) + 'px';
-          document.body.style.fontFamily = fontFamily
+          document.body.style.fontFamily = themeFont || (fontFamily
             ? fontFamily + ", 'Microsoft YaHei', system-ui, sans-serif"
-            : "'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif";
+            : "'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif");
           document.documentElement.style.setProperty(
             '--stroke-w',
             Math.max(0, Math.min(2.5, Number(strokeWidth) || 0)) + 'px'
@@ -1901,6 +1905,12 @@
         });
 
         // ---- 初始化 ----
+        receiveOsdTheme(function (colors, font) {
+          themeColors = colors;
+          themeFont = font;
+          applyColors();
+          applyFont();
+        });
         applyColors();
         setPlainLine('等待播放…', '');
         invoke('osdGetConfig')

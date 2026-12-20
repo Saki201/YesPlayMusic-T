@@ -1,5 +1,9 @@
 <template>
-  <button :style="buttonStyle" :class="color">
+  <button
+    :style="buttonStyle"
+    :class="color"
+    :data-theme-button="iconClass && !iconButton ? 'label' : undefined"
+  >
     <svg-icon
       v-if="iconClass !== null"
       :icon-class="iconClass"

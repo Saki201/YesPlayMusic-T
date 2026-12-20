@@ -2,13 +2,16 @@ import { reactive, watch } from 'vue';
 import { isLoggedIn } from '@/utils/auth';
 import { mobileState } from '@/utils/mobile';
 import { BUILTIN_DEFAULT_ID, BUILTIN_PRESETS } from '@/extensions/builtins';
+import { compileClientTheme, themeRoot } from './clientTheme';
+import { mountThemeAssets } from './themeAssets';
+import { startOsdTheme } from './osdTheme';
 import {
   capabilityAvailable,
   filterSupportedPermissions,
   migrateConfigCopy,
   manifestCapabilityIssues,
+  validateClientLayout,
   validatePluginArchive,
-  validateThemeTokens,
 } from '@/extensions/contract';
 import { ExtensionRuntimeProxy } from '@/extensions/runtimeProxy';
 
@@ -122,6 +125,7 @@ export class ExtensionManager {
     this._invoke = null;
     this._webStore = null;
     this._styleElements = new Map();
+    this._assetScopes = new Map();
     this._resources = {
       slotMounts: 0,
       subscriptions: 0,
@@ -227,6 +231,12 @@ export class ExtensionManager {
           : null;
 
     this.state.profile = profileScopeFromStore(store);
+    if (
+      this._invoke &&
+      process.env.IS_ANDROID !== true &&
+      this.currentPlatform === 'desktop'
+    )
+      this._osdTheme = startOsdTheme();
 
     if (store?.state?.data) {
       this._stops.push(
@@ -235,6 +245,7 @@ export class ExtensionManager {
           nextProfile => {
             if (nextProfile === this.state.profile) return;
             this.state.profile = nextProfile;
+            this._clearAllThemeStyles();
             this.state.slotErrors = {};
             this.state.runtimeDiagnostics = {};
             this.state.packages = this.state.packages.filter(
@@ -286,6 +297,7 @@ export class ExtensionManager {
     this._stops.push(
       watch(
         () => [
+          this.currentPlatform,
           this.state.safeMode,
           this.state.selections.desktop['theme.tokens'],
           this.state.selections.mobile['theme.tokens'],
@@ -313,6 +325,8 @@ export class ExtensionManager {
     this.state.runtimeDiagnostics = {};
     this.state.packages = BUILTIN_PRESETS.map(p => clonePreset(p));
     this._clearAllThemeStyles();
+    this._osdTheme?.dispose();
+    this._osdTheme = null;
     this.state.slotErrors = {};
     this.state.ready = false;
     this.state.runtimeCapabilities = { available: false, backend: null };
@@ -477,6 +491,7 @@ export class ExtensionManager {
         sha256: rec.sha256,
         targets: rec.manifest.targets,
         entry: rec.manifest.entry || null,
+        assets: rec.manifest.assets,
         contributes: rec.manifest.contributes,
         permissions: rec.manifest.permissions || [],
         optionalPermissions: rec.manifest.optionalPermissions || [],
@@ -517,6 +532,18 @@ export class ExtensionManager {
       slotId,
       slotId === 'policy.next' ? this._target(platform) : platform,
       this.state.runtimeCapabilities.available
+    );
+  }
+
+  supportsTheme(pkg, platform) {
+    return (
+      this._supportsTarget(pkg, platform) &&
+      pkg.contributes.some(
+        c =>
+          c.slot === 'theme.tokens' &&
+          (!c.platform || c.platform === platform) &&
+          (c.scope || 'global') === 'global'
+      )
     );
   }
 
@@ -582,6 +609,15 @@ export class ExtensionManager {
     if (!contrib) return { mode: 'builtin', reason: 'no-contribution' };
 
     const view = contrib.view ? pkg.views?.[contrib.view] : null;
+    if (slotId.startsWith('client.')) {
+      if (!pkg.grantedPermissions.includes('ui.layout.replace'))
+        return { mode: 'builtin', reason: 'permission' };
+      try {
+        validateClientLayout(slotId, view);
+      } catch {
+        return { mode: 'builtin', reason: 'invalid-layout' };
+      }
+    }
     if (slotId !== 'theme.tokens' && slotId !== 'policy.next' && !view) {
       return { mode: 'builtin', reason: 'missing-view' };
     }
@@ -635,75 +671,105 @@ export class ExtensionManager {
   // ── 作用域主题变量引擎（桌面与移动互不串扰，卸载归零） ──
 
   _clearAllThemeStyles() {
+    for (const scope of this._assetScopes.values()) scope.dispose?.();
+    this._assetScopes.clear();
     for (const el of this._styleElements.values()) {
       el.remove();
     }
     this._styleElements.clear();
   }
 
+  _themeTokens(pkg, platform) {
+    const tokens = {};
+    for (const c of pkg.contributes) {
+      if (
+        c.slot !== 'theme.tokens' ||
+        (c.platform && c.platform !== platform) ||
+        (c.scope || 'global') !== 'global'
+      )
+        continue;
+      const file = pkg.themes?.[c.tokens];
+      if (!file) throw new Error('主题文件丢失或已损坏');
+      Object.assign(tokens, file);
+    }
+    return tokens;
+  }
+
+  async _updateThemeAssets(platform, pkg) {
+    const previous = this._assetScopes.get(platform);
+    const profile = this.state.profile;
+    const key =
+      pkg?.assets && platform === this.currentPlatform
+        ? [profile, pkg.id, pkg.generation, pkg.sha256].join(':')
+        : undefined;
+    if (previous?.key === key) return;
+    previous?.dispose?.();
+    this._assetScopes.delete(platform);
+    if (!key) return;
+    const scope = { key };
+    this._assetScopes.set(platform, scope);
+    try {
+      const packed = this._invoke
+        ? await this._invoke('ext_read_theme_assets', {
+            pluginId: pkg.id,
+            profile,
+          })
+        : this._webStore.packages[pkg.id].assetData;
+      // 旧账号或旧版本的资源可能晚于下一次切换完成。
+      if (this._assetScopes.get(platform) !== scope) return;
+      scope.dispose = mountThemeAssets(
+        themeRoot(platform),
+        platform,
+        pkg.assets,
+        packed
+      );
+    } catch (error) {
+      if (this._assetScopes.get(platform) !== scope) return;
+      this._assetScopes.delete(platform);
+      this.state.lastError =
+        '主题资源加载失败：' + String(error?.message || error);
+    }
+  }
+
   _applyPlatformTheme(platform) {
     if (typeof document === 'undefined') return;
-    const existing = this._styleElements.get(platform);
-    if (this.state.safeMode) {
-      if (existing) {
-        existing.remove();
-        this._styleElements.delete(platform);
-      }
-      return;
-    }
     const selectedId = this.getSelectedPluginId(platform, 'theme.tokens');
-    const tokens = {};
-    if (selectedId && selectedId !== BUILTIN_DEFAULT_ID) {
-      const pkg = this.getPlugin(selectedId);
+    const pkg = this.getPlugin(selectedId);
+    let css = '';
+    let tokens = {};
+    let active = null;
+    try {
       if (
+        !this.state.safeMode &&
         pkg?.enabled &&
         !pkg.quarantined &&
-        this._supportsTarget(pkg, platform)
+        this.supportsTheme(pkg, platform)
       ) {
-        for (const c of pkg.contributes) {
-          if (
-            c.slot === 'theme.tokens' &&
-            (!c.platform || c.platform === platform) &&
-            (c.scope || 'global') === 'global' &&
-            c.tokens
-          ) {
-            Object.assign(tokens, pkg.themes?.[c.tokens] || {});
-          }
-        }
+        tokens = this._themeTokens(pkg, platform);
+        Object.assign(tokens, this.state.userTokenOverrides.global || {});
+        css = compileClientTheme(platform, tokens);
+        active = pkg;
       }
+      this.clearSlotFailure(platform, 'theme.tokens');
+    } catch (error) {
+      tokens = {};
+      this.reportSlotFailure(platform, 'theme.tokens', selectedId, error);
     }
-    Object.assign(tokens, this.state.userTokenOverrides.global || {});
-    const entries = Object.entries(tokens);
-    if (entries.length === 0) {
-      if (existing) {
-        existing.remove();
-        this._styleElements.delete(platform);
-      }
+    void this._updateThemeAssets(platform, active);
+    if (platform === 'desktop') this._osdTheme?.update(tokens);
+    let el = this._styleElements.get(platform);
+    if (!css) {
+      el?.remove();
+      this._styleElements.delete(platform);
       return;
     }
-    const safe = validateThemeTokens(tokens);
-    if (platform === 'mobile') {
-      if (safe['--color-primary']) safe['--m-accent'] = safe['--color-primary'];
-      if (safe['--color-primary-bg']) {
-        safe['--m-accent-soft'] = safe['--color-primary-bg'];
-      }
-    }
-    const selector =
-      platform === 'mobile'
-        ? "html[data-mobile='true'], html[data-mobile='true'] body, html[data-mobile='true'] body[data-theme='dark']"
-        : "html[data-mobile='false'], html[data-mobile='false'] body, html[data-mobile='false'] body[data-theme='dark'], html:not([data-mobile]), html:not([data-mobile]) body, html:not([data-mobile]) body[data-theme='dark']";
-    const decls = Object.entries(safe)
-      .map(([k, v]) => `  ${k}: ${v};`)
-      .join('\n');
-    const cssText = `${selector} {\n${decls}\n}`;
-    let el = existing;
     if (!el) {
       el = document.createElement('style');
       el.setAttribute('data-ypm-ext-theme', platform);
       document.head.appendChild(el);
       this._styleElements.set(platform, el);
     }
-    el.textContent = cssText;
+    if (el.textContent !== css) el.textContent = css;
   }
 
   applyGlobalThemeTokens() {
@@ -770,6 +836,7 @@ export class ExtensionManager {
   async installPackage({
     path,
     pluginId = null,
+    expectedSha256,
     bytes,
     grantedPermissions = [],
   }) {
@@ -783,6 +850,7 @@ export class ExtensionManager {
         return await this._nativeChange('ext_install_package', {
           path,
           pluginId,
+          expectedSha256,
           grantedPermissions,
         });
       } catch (err) {
@@ -792,6 +860,8 @@ export class ExtensionManager {
     }
     const profile = this.state.profile;
     const validated = await validatePluginArchive(bytes);
+    if (expectedSha256 && validated.sha256 !== expectedSha256)
+      throw new Error('STALE_PREVIEW: 文件内容已变化，请重新导入');
     const capabilities = packageCapabilities(
       validated.manifest,
       this.state.runtimeCapabilities.available
@@ -800,7 +870,19 @@ export class ExtensionManager {
       throw new Error('UNSUPPORTED_CAPABILITY: 插件必需能力当前不可用');
     }
     if (profile !== this.state.profile) throw new Error('STALE_INSTANCE');
-    const ws = this._webStore || readWebState();
+    const previous = this._webStore || readWebState();
+    const ws = {
+      ...previous,
+      packages: { ...previous.packages },
+      permissions: {
+        ...previous.permissions,
+        [profile]: { ...previous.permissions[profile] },
+      },
+      configs: {
+        ...previous.configs,
+        [profile]: { ...previous.configs[profile] },
+      },
+    };
     const id = validated.manifest.id;
     const prev = ws.packages[id];
     const existingGrant = ws.permissions?.[profile]?.[id];
@@ -836,7 +918,6 @@ export class ExtensionManager {
         missingRequired.length > 0 ||
         (expandedRequired && grantedPermissions.length === 0);
 
-      ws.configs[profile] ||= {};
       ws.configs[profile][id] = nextCfg;
       ws.packages[id] = {
         id,
@@ -845,6 +926,7 @@ export class ExtensionManager {
         manifest: validated.manifest,
         views: validated.views,
         themes: validated.themes,
+        assetData: validated.assetData,
         scripts: validated.scripts || {},
         enabled: Boolean(prev.enabled) && !pendingReview,
         generation: (prev.generation || 1) + 1,
@@ -853,7 +935,6 @@ export class ExtensionManager {
       };
       for (const g of effectiveGranted) prevRevoked.delete(g);
       if (grantedPermissions.length > 0 || !existingGrant) {
-        ws.permissions[profile] ||= {};
         ws.permissions[profile][id] = {
           publisher: validated.manifest.publisher || '',
           granted: effectiveGranted,
@@ -869,18 +950,17 @@ export class ExtensionManager {
         manifest: validated.manifest,
         views: validated.views,
         themes: validated.themes,
+        assetData: validated.assetData,
         scripts: validated.scripts || {},
         enabled: false,
         generation: 1,
         pendingPermissionReview: missingRequired.length > 0,
         source: 'local-file',
       };
-      ws.configs[profile] ||= {};
       ws.configs[profile][id] = {
         schemaVersion: validated.manifest.config?.schemaVersion || 1,
         values: { ...(validated.manifest.config?.defaults || {}) },
       };
-      ws.permissions[profile] ||= {};
       ws.permissions[profile][id] = {
         publisher: validated.manifest.publisher || '',
         granted: effectiveGranted,
@@ -888,9 +968,87 @@ export class ExtensionManager {
       };
     }
 
-    writeWebState(ws);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(ws));
     this._webStore = ws;
     this._syncFromWeb();
+    return this.state;
+  }
+
+  async applyTheme(platform, pluginId) {
+    if (this.state.safeMode) throw new Error('请先退出安全模式');
+    const pkg = this.getPlugin(pluginId);
+    if (
+      !['desktop', 'mobile'].includes(platform) ||
+      !pkg ||
+      pkg.quarantined ||
+      pkg.runnable === false ||
+      !this.supportsTheme(pkg, platform)
+    ) {
+      throw new Error('该主题在当前平台不可用');
+    }
+    if (
+      pkg.permissions.some(
+        id =>
+          !pkg.grantedPermissions.includes(id) ||
+          pkg.revokedPermissions.includes(id)
+      )
+    ) {
+      throw new Error('请先在管理权限中确认主题所需权限');
+    }
+    compileClientTheme(platform, this._themeTokens(pkg, platform));
+    const slots = new Set(['theme.tokens']);
+    for (const c of pkg.contributes) {
+      if (
+        !(c.slot.startsWith('player.') || c.slot.startsWith('client.')) ||
+        (c.platform && c.platform !== platform) ||
+        !this._slotAvailable(platform, c.slot)
+      )
+        continue;
+      if (!pkg.views?.[c.view]) throw new Error('主题布局文件丢失，请重新安装');
+      slots.add(c.slot);
+    }
+    if (this._invoke) {
+      const enablePreset = pkg.builtin && !pkg.enabled;
+      if (enablePreset) await this.setEnabled(pluginId, true);
+      try {
+        await this._nativeChange(
+          'ext_set_enabled',
+          { pluginId, enabled: true, themePlatform: platform },
+          'enabled:' + pluginId
+        );
+      } catch (error) {
+        if (enablePreset) await this.setEnabled(pluginId, false);
+        throw error;
+      }
+    } else {
+      // 先写入副本，存储配额不足时保留之前的外观和权限。
+      const ws = { ...(this._webStore || readWebState()) };
+      if (pkg.builtin) {
+        ws.builtinEnabled = { ...ws.builtinEnabled, [pluginId]: true };
+      } else {
+        const record = ws.packages[pluginId];
+        ws.packages = {
+          ...ws.packages,
+          [pluginId]: {
+            ...record,
+            enabled: true,
+            pendingPermissionReview: false,
+            generation: (record.generation || 1) + 1,
+          },
+        };
+      }
+      const selections = { ...ws.selections[platform] };
+      for (const key of Object.keys(selections)) {
+        if (key.startsWith('player.') || key.startsWith('client.'))
+          delete selections[key];
+      }
+      for (const slot of slots) selections[slot] = pluginId;
+      ws.selections = { ...ws.selections, [platform]: selections };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(ws));
+      this._webStore = ws;
+      this._syncFromWeb();
+    }
+    for (const slot of slots) this.clearSlotFailure(platform, slot);
     return this.state;
   }
 
@@ -903,10 +1061,15 @@ export class ExtensionManager {
       );
     }
     if (pkg.builtin) {
-      const ws = this._webStore || readWebState();
-      ws.builtinEnabled ||= {};
-      ws.builtinEnabled[pluginId] = Boolean(enabled);
-      writeWebState(ws);
+      const prev = this._webStore || readWebState();
+      const ws = {
+        ...prev,
+        builtinEnabled: {
+          ...prev.builtinEnabled,
+          [pluginId]: Boolean(enabled),
+        },
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(ws));
       this._webStore = ws;
       pkg.enabled = Boolean(enabled);
       pkg.generation += 1;
