@@ -1,172 +1,294 @@
 <template>
   <div v-show="show" class="artist-page">
-    <div class="artist-info">
-      <div class="head">
-        <img
-          :src="$filters.resizeImage(artist.img1v1Url, 512)"
-          loading="lazy"
-        />
-      </div>
-      <div>
-        <div class="name">{{ artist.name }}</div>
-        <div class="artist">{{ $t('artist.artist') }}</div>
-        <div class="statistics">
-          <a @click="scrollTo('popularTracks')"
-            >{{ artist.musicSize }} {{ $t('common.songs') }}</a
-          >
-          ·
-          <a @click="scrollTo('seeMore', 'start')"
-            >{{ artist.albumSize }} {{ $t('artist.withAlbums') }}</a
-          >
-          ·
-          <a @click="scrollTo('mvs')"
-            >{{ artist.mvSize }} {{ $t('artist.videos') }}</a
-          >
-        </div>
-        <div class="description" @click="toggleFullDescription">
-          {{ artist.briefDesc }}
-        </div>
-        <div class="buttons">
-          <ButtonTwoTone icon-class="play" @click="playPopularSongs()">
-            {{ $t('common.play') }}
-          </ButtonTwoTone>
-          <ButtonTwoTone color="grey" @click="followArtist">
-            <span v-if="artist.followed">{{ $t('artist.following') }}</span>
-            <span v-else>{{ $t('artist.follow') }}</span>
-          </ButtonTwoTone>
-          <ButtonTwoTone
-            icon-class="more"
-            :icon-button="true"
-            :horizontal-padding="0"
-            color="grey"
-            @click="openMenu"
-          >
-          </ButtonTwoTone>
-        </div>
-      </div>
-    </div>
-    <div v-if="latestRelease !== undefined" class="latest-release">
-      <div class="section-title">{{ $t('artist.latestRelease') }}</div>
-      <div class="release">
-        <div class="container">
-          <Cover
-            :id="latestRelease.id"
-            :image-url="$filters.resizeImage(latestRelease.picUrl)"
-            type="album"
-            :fixed-size="128"
-            :play-button-size="30"
-          />
-          <div class="info">
-            <div class="name">
-              <router-link :to="`/album/${latestRelease.id}`">{{
-                latestRelease.name
-              }}</router-link>
-            </div>
-            <div class="date">
-              {{ $filters.formatDate(latestRelease.publishTime) }}
-            </div>
-            <div class="type">
-              {{ $filters.formatAlbumType(latestRelease.type, latestRelease) }}
-              · {{ latestRelease.size }} {{ $t('common.songs') }}
-            </div>
-          </div>
-        </div>
-        <div v-if="latestMV.id" class="container latest-mv">
-          <div
-            class="cover"
-            @mouseover="mvHover = true"
-            @mouseleave="mvHover = false"
-            @click="goToMv(latestMV.id)"
-          >
-            <img :src="latestMV.coverUrl" loading="lazy" />
-            <transition name="fade">
-              <div
-                v-show="mvHover"
-                class="shadow"
-                :style="{
-                  background: 'url(' + latestMV.coverUrl + ')',
-                }"
-              ></div>
-            </transition>
-          </div>
-          <div class="info">
-            <div class="name">
-              <router-link :to="'/mv/' + latestMV.id">{{
-                latestMV.name
-              }}</router-link>
-            </div>
-            <div class="date">
-              {{ $filters.formatDate(latestMV.publishTime) }}
-            </div>
-            <div class="type">{{ $t('artist.latestMV') }}</div>
-          </div>
-        </div>
-        <div v-show="!latestMV.id"></div>
-      </div>
-    </div>
-    <div id="popularTracks" class="popular-tracks">
-      <div class="section-title">{{ $t('artist.popularSongs') }}</div>
-      <TrackList
-        :tracks="popularTracks.slice(0, showMorePopTracks ? 24 : 12)"
-        :type="'tracklist'"
-      />
-
-      <div id="seeMore" class="show-more">
-        <button @click="showMorePopTracks = !showMorePopTracks">
-          <span v-show="!showMorePopTracks">{{ $t('artist.showMore') }}</span>
-          <span v-show="showMorePopTracks">{{ $t('artist.showLess') }}</span>
-        </button>
-      </div>
-    </div>
-    <div v-if="albums.length !== 0" id="albums" class="albums">
-      <div class="section-title">{{ $t('artist.albums') }}</div>
-      <CoverRow
-        :type="'album'"
-        :items="albums"
-        :sub-text="'releaseYear'"
-        :show-play-button="true"
-      />
-    </div>
-    <div v-if="mvs.length !== 0" id="mvs" class="mvs">
-      <div class="section-title"
-        >MVs
-        <router-link v-show="hasMoreMV" :to="`/artist/${artist.id}/mv`">{{
-          $t('home.seeMore')
-        }}</router-link>
-      </div>
-      <MvRow :mvs="mvs" subtitle="publishTime" />
-    </div>
-    <div v-if="eps.length !== 0" class="eps">
-      <div class="section-title">{{ $t('artist.EPsSingles') }}</div>
-      <CoverRow
-        :type="'album'"
-        :items="eps"
-        :sub-text="'albumType+releaseYear'"
-        :show-play-button="true"
-      />
-    </div>
-
-    <div v-if="similarArtists.length !== 0" class="similar-artists">
-      <div class="section-title">{{ $t('artist.similarArtists') }}</div>
-      <CoverRow
-        type="artist"
-        :column-number="6"
-        gap="36px 28px"
-        :items="similarArtists.slice(0, 12)"
-      />
-    </div>
-
-    <Modal
-      :show="showFullDescription"
-      :close="toggleFullDescription"
-      :show-footer="false"
-      :click-outside-hide="true"
-      :title="$t('artist.artistDesc')"
+    <InterfaceLayout
+      name="page.artist"
+      :values="{
+        name: artist.name ?? '',
+        songCount: artist.musicSize ?? 0,
+        albumCount: artist.albumSize ?? 0,
+        videoCount: artist.mvSize ?? 0,
+      }"
+      :actions="{ showDescription: toggleFullDescription }"
     >
-      <p class="description-fulltext">
-        {{ artist.briefDesc }}
-      </p>
-    </Modal>
+      <template #hero>
+        <div class="artist-info">
+          <InterfaceLayout name="page.artistHero">
+            <template #portrait>
+              <div class="head">
+                <img
+                  :src="$filters.resizeImage(artist.img1v1Url, 512)"
+                  loading="lazy"
+                />
+              </div>
+            </template>
+            <template #info>
+              <div>
+                <InterfaceLayout
+                  name="page.artistInfo"
+                  :values="{ name: artist.name ?? '' }"
+                  :actions="{ showDescription: toggleFullDescription }"
+                >
+                  <template #name>
+                    <div class="name">{{ artist.name }}</div>
+                  </template>
+                  <template #category>
+                    <div class="artist">{{ $t('artist.artist') }}</div>
+                  </template>
+                  <template #statistics>
+                    <div class="statistics">
+                      <a @click="scrollTo('popularTracks')"
+                        >{{ artist.musicSize }} {{ $t('common.songs') }}</a
+                      >
+                      ·
+                      <a @click="scrollTo('seeMore', 'start')"
+                        >{{ artist.albumSize }} {{ $t('artist.withAlbums') }}</a
+                      >
+                      ·
+                      <a @click="scrollTo('mvs')"
+                        >{{ artist.mvSize }} {{ $t('artist.videos') }}</a
+                      >
+                    </div>
+                  </template>
+                  <template #description>
+                    <div class="description" @click="toggleFullDescription">
+                      {{ artist.briefDesc }}
+                    </div>
+                  </template>
+                  <template #actions>
+                    <div class="buttons">
+                      <InterfaceLayout name="page.artistActions">
+                        <template #play>
+                          <ButtonTwoTone
+                            icon-class="play"
+                            @click="playPopularSongs()"
+                          >
+                            {{ $t('common.play') }}
+                          </ButtonTwoTone>
+                        </template>
+                        <template #follow>
+                          <ButtonTwoTone color="grey" @click="followArtist">
+                            <span v-if="artist.followed">{{
+                              $t('artist.following')
+                            }}</span>
+                            <span v-else>{{ $t('artist.follow') }}</span>
+                          </ButtonTwoTone>
+                        </template>
+                        <template #more>
+                          <ButtonTwoTone
+                            icon-class="more"
+                            :icon-button="true"
+                            :horizontal-padding="0"
+                            color="grey"
+                            @click="openMenu"
+                          >
+                          </ButtonTwoTone>
+                        </template>
+                      </InterfaceLayout>
+                    </div>
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #latest>
+        <div v-if="latestRelease !== undefined" class="latest-release">
+          <div class="section-title">{{ $t('artist.latestRelease') }}</div>
+          <div class="release">
+            <InterfaceLayout name="page.artistLatest">
+              <template #album>
+                <div class="container">
+                  <Cover
+                    :id="latestRelease.id"
+                    :image-url="$filters.resizeImage(latestRelease.picUrl)"
+                    type="album"
+                    :fixed-size="128"
+                    :play-button-size="30"
+                  />
+                  <div class="info">
+                    <div class="name">
+                      <router-link :to="`/album/${latestRelease.id}`">{{
+                        latestRelease.name
+                      }}</router-link>
+                    </div>
+                    <div class="date">
+                      {{ $filters.formatDate(latestRelease.publishTime) }}
+                    </div>
+                    <div class="type">
+                      {{
+                        $filters.formatAlbumType(
+                          latestRelease.type,
+                          latestRelease
+                        )
+                      }}
+                      · {{ latestRelease.size }} {{ $t('common.songs') }}
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #video>
+                <div v-if="latestMV.id" class="container latest-mv">
+                  <div
+                    class="cover"
+                    @mouseover="mvHover = true"
+                    @mouseleave="mvHover = false"
+                    @click="goToMv(latestMV.id)"
+                  >
+                    <img :src="latestMV.coverUrl" loading="lazy" />
+                    <transition name="fade">
+                      <div
+                        v-show="mvHover"
+                        class="shadow"
+                        :style="{
+                          background: 'url(' + latestMV.coverUrl + ')',
+                        }"
+                      ></div>
+                    </transition>
+                  </div>
+                  <div class="info">
+                    <div class="name">
+                      <router-link :to="'/mv/' + latestMV.id">{{
+                        latestMV.name
+                      }}</router-link>
+                    </div>
+                    <div class="date">
+                      {{ $filters.formatDate(latestMV.publishTime) }}
+                    </div>
+                    <div class="type">{{ $t('artist.latestMV') }}</div>
+                  </div>
+                </div>
+                <div v-show="!latestMV.id"></div>
+              </template>
+            </InterfaceLayout>
+          </div>
+        </div>
+      </template>
+      <template #popular>
+        <div id="popularTracks" class="popular-tracks">
+          <InterfaceLayout
+            name="page.artistPopular"
+            :values="{
+              expanded: showMorePopTracks,
+              count: popularTracks.length,
+            }"
+            :actions="{
+              toggleExpanded: () => (showMorePopTracks = !showMorePopTracks),
+            }"
+          >
+            <template #heading>
+              <div class="section-title">{{ $t('artist.popularSongs') }}</div>
+            </template>
+            <template #tracks>
+              <TrackList
+                :tracks="popularTracks.slice(0, showMorePopTracks ? 24 : 12)"
+                :type="'tracklist'"
+              />
+            </template>
+            <template #expand>
+              <div id="seeMore" class="show-more">
+                <button @click="showMorePopTracks = !showMorePopTracks">
+                  <span v-show="!showMorePopTracks">{{
+                    $t('artist.showMore')
+                  }}</span>
+                  <span v-show="showMorePopTracks">{{
+                    $t('artist.showLess')
+                  }}</span>
+                </button>
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #albums>
+        <div v-if="albums.length !== 0" id="albums" class="albums">
+          <InterfaceLayout name="page.artistAlbums">
+            <template #heading>
+              <div class="section-title">{{ $t('artist.albums') }}</div>
+            </template>
+            <template #albums>
+              <CoverRow
+                :type="'album'"
+                :items="albums"
+                :sub-text="'releaseYear'"
+                :show-play-button="true"
+              />
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #videos>
+        <div v-if="mvs.length !== 0" id="mvs" class="mvs">
+          <InterfaceLayout name="page.artistVideos">
+            <template #heading>
+              <div class="section-title"
+                >MVs
+                <router-link
+                  v-show="hasMoreMV"
+                  :to="`/artist/${artist.id}/mv`"
+                  >{{ $t('home.seeMore') }}</router-link
+                >
+              </div>
+            </template>
+            <template #videos>
+              <MvRow
+                :read-autoplay="() => player?.playing"
+                :mvs="mvs"
+                subtitle="publishTime"
+              />
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #singles>
+        <div v-if="eps.length !== 0" class="eps">
+          <InterfaceLayout name="page.artistSingles">
+            <template #heading>
+              <div class="section-title">{{ $t('artist.EPsSingles') }}</div>
+            </template>
+            <template #albums>
+              <CoverRow
+                :type="'album'"
+                :items="eps"
+                :sub-text="'albumType+releaseYear'"
+                :show-play-button="true"
+              />
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #related>
+        <div v-if="similarArtists.length !== 0" class="similar-artists">
+          <InterfaceLayout name="page.artistRelated">
+            <template #heading>
+              <div class="section-title">{{ $t('artist.similarArtists') }}</div>
+            </template>
+            <template #artists>
+              <CoverRow
+                type="artist"
+                :column-number="6"
+                gap="36px 28px"
+                :items="similarArtists.slice(0, 12)"
+              />
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+    </InterfaceLayout>
+
+    <Teleport v-if="showFullDescription" to="[data-theme-surface]">
+      <Modal
+        show
+        :close="toggleFullDescription"
+        :show-footer="false"
+        :click-outside-hide="true"
+        :title="$t('artist.artistDesc')"
+      >
+        <p class="description-fulltext">
+          {{ artist.briefDesc }}
+        </p>
+      </Modal>
+    </Teleport>
 
     <ContextMenu ref="artistMenu">
       <div class="item" @click="copyUrl(artist.id)">{{
@@ -180,6 +302,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapActions, mapState } from 'vuex';
 import {
   getArtist,
@@ -204,6 +327,7 @@ import Modal from '@/components/Modal.vue';
 export default {
   name: 'Artist',
   components: {
+    InterfaceLayout,
     Cover,
     ButtonTwoTone,
     TrackList,
@@ -272,12 +396,14 @@ export default {
     }
   },
   deactivated() {
+    if (this.showFullDescription) this.toggleFullDescription();
     if (this._progressTimer) {
       clearTimeout(this._progressTimer);
       this._progressTimer = null;
     }
   },
   beforeUnmount() {
+    if (this.showFullDescription) this.toggleFullDescription();
     if (this._progressTimer) {
       clearTimeout(this._progressTimer);
       this._progressTimer = null;
@@ -360,7 +486,7 @@ export default {
       });
     },
     scrollTo(div, block = 'center') {
-      document.getElementById(div).scrollIntoView({
+      document.getElementById(div)?.scrollIntoView({
         behavior: 'smooth',
         block,
       });

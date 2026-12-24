@@ -661,6 +661,11 @@ export class NativeAudioSlot {
     this.onDeviceLost?.();
   }
 
+  readSpectrum() {
+    if (!this.playing() || !this._slotId) return null;
+    return this._invoke('audio_read_spectrum', { slotId: this._slotId });
+  }
+
   state() {
     return this._state;
   }

@@ -608,6 +608,7 @@ pub fn run() {
         audio::audio_configure_dsp,
         audio::audio_select_device,
         audio::audio_read_clock,
+        audio::audio_read_spectrum,
         audio::audio_dispose,
     ]);
 

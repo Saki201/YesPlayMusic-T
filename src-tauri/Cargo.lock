@@ -6661,7 +6661,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "yesplaymusic-t"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "aes",
  "axum",
@@ -6679,10 +6679,12 @@ dependencies = [
  "mime_guess",
  "ncm-api-rs",
  "rand 0.8.6",
+ "regex",
  "reqwest 0.12.28",
  "rquickjs",
  "rsa",
  "rust-embed",
+ "rustfft",
  "rustix",
  "semver",
  "serde",

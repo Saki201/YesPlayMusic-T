@@ -1,7 +1,17 @@
 <template>
   <div v-if="layout" class="home theme-home">
     <RegionLayout v-slot="{ region }" :node="layout">
-      <h1 v-if="region.name === 'greeting'"
+      <div
+        v-if="region.name === 'greeting' && presentation?.calendar"
+        class="daily-heading"
+      >
+        <span>{{ dateLabel }}</span>
+        <h1
+          >{{ greeting
+          }}<template v-if="userName">，{{ userName }}</template></h1
+        >
+      </div>
+      <h1 v-else-if="region.name === 'greeting'"
         >{{ region.title || $t('nav.home')
         }}<span v-if="userName">，{{ userName }}</span></h1
       >
@@ -22,86 +32,123 @@
           <span>打开歌单 <svg-icon icon-class="arrow-right" /></span>
         </div>
       </router-link>
-      <DailyTracksCard v-else-if="region.name === 'daily'" :active="active" />
+      <DailyTracksCard
+        v-else-if="region.name === 'daily'"
+        :active="active"
+        :banner="!!presentation?.banner"
+        :date="today"
+      />
       <FMCard v-else-if="region.name === 'fm'" />
       <ThemeShelf
         v-else-if="feeds[region.name]"
         :region="region"
         :feed="feeds[region.name]"
+        :counts="!!presentation?.counts"
+        @refresh="refreshCurated"
       />
     </RegionLayout>
   </div>
   <div v-else v-show="show" class="home">
-    <div
-      v-if="settings.showPlaylistsByAppleMusic !== false"
-      class="index-row first-row"
+    <InterfaceLayout
+      name="page.home"
+      :values="{
+        date: dateLabel,
+        recommendations: recommendationTitles,
+        greeting,
+        active,
+        showEditorial: settings.showPlaylistsByAppleMusic !== false,
+      }"
     >
-      <div class="title"> by Apple Music </div>
-      <CoverRow
-        :type="'playlist'"
-        :items="byAppleMusic"
-        sub-text="appleMusic"
-        :image-size="512"
-      />
-    </div>
-    <div class="index-row">
-      <div class="title">
-        {{ $t('home.recommendPlaylist') }}
-        <router-link to="/explore?category=推荐歌单">{{
-          $t('home.seeMore')
-        }}</router-link>
-      </div>
-      <CoverRow
-        :type="'playlist'"
-        :items="recommendPlaylist.items"
-        sub-text="copywriter"
-      />
-    </div>
-    <div class="index-row">
-      <div class="title"> For You </div>
-      <div class="for-you-row">
-        <DailyTracksCard ref="DailyTracksCard" :active="active" />
-        <FMCard />
-      </div>
-    </div>
-    <div class="index-row">
-      <div class="title">{{ $t('home.recommendArtist') }}</div>
-      <CoverRow
-        type="artist"
-        :column-number="6"
-        :items="recommendArtists.items"
-      />
-    </div>
-    <div class="index-row">
-      <div class="title">
-        {{ $t('home.newAlbum') }}
-        <router-link to="/new-album">{{ $t('home.seeMore') }}</router-link>
-      </div>
-      <CoverRow
-        type="album"
-        :items="newReleasesAlbum.items"
-        sub-text="artist"
-      />
-    </div>
-    <div class="index-row">
-      <div class="title">
-        {{ $t('home.charts') }}
-        <router-link to="/explore?category=排行榜">{{
-          $t('home.seeMore')
-        }}</router-link>
-      </div>
-      <CoverRow
-        type="playlist"
-        :items="topList.items"
-        sub-text="updateFrequency"
-        :image-size="512"
-      />
-    </div>
+      <template #editorial>
+        <div
+          v-if="settings.showPlaylistsByAppleMusic !== false"
+          class="index-row first-row"
+        >
+          <div class="title"> by Apple Music </div>
+          <CoverRow
+            :type="'playlist'"
+            :items="byAppleMusic"
+            sub-text="appleMusic"
+            :image-size="512"
+          />
+        </div>
+      </template>
+      <template #playlists>
+        <div class="index-row">
+          <div class="title">
+            {{ $t('home.recommendPlaylist') }}
+            <router-link to="/explore?category=推荐歌单">{{
+              $t('home.seeMore')
+            }}</router-link>
+          </div>
+          <CoverRow
+            :type="'playlist'"
+            :items="recommendPlaylist.items"
+            sub-text="copywriter"
+          />
+        </div>
+      </template>
+      <template #forYou>
+        <div class="index-row">
+          <div class="title"> For You </div>
+          <div class="for-you-row">
+            <InterfaceLayout name="page.forYou">
+              <template #daily>
+                <DailyTracksCard ref="DailyTracksCard" :active="active" />
+              </template>
+              <template #fm>
+                <FMCard />
+              </template>
+            </InterfaceLayout>
+          </div>
+        </div>
+      </template>
+      <template #artists>
+        <div class="index-row">
+          <div class="title">{{ $t('home.recommendArtist') }}</div>
+          <CoverRow
+            type="artist"
+            :column-number="6"
+            :items="recommendArtists.items"
+          />
+        </div>
+      </template>
+      <template #albums>
+        <div class="index-row">
+          <div class="title">
+            {{ $t('home.newAlbum') }}
+            <router-link to="/new-album">{{ $t('home.seeMore') }}</router-link>
+          </div>
+          <CoverRow
+            type="album"
+            :items="newReleasesAlbum.items"
+            sub-text="artist"
+          />
+        </div>
+      </template>
+      <template #charts>
+        <div class="index-row">
+          <div class="title">
+            {{ $t('home.charts') }}
+            <router-link to="/explore?category=排行榜">{{
+              $t('home.seeMore')
+            }}</router-link>
+          </div>
+          <CoverRow
+            type="playlist"
+            :items="topList.items"
+            sub-text="updateFrequency"
+            :image-size="512"
+          />
+        </div>
+      </template>
+    </InterfaceLayout>
   </div>
 </template>
 
 <script>
-import { toplists } from '@/api/playlist';
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
+import { toplists, highQualityPlaylist } from '@/api/playlist';
 import { toplistOfArtists } from '@/api/artist';
 import { newAlbums } from '@/api/album';
 import { byAppleMusic } from '@/utils/staticData';
@@ -117,13 +164,24 @@ import { extensionManager } from '@/extensions/manager';
 
 export default {
   name: 'Home',
-  components: { CoverRow, FMCard, DailyTracksCard, RegionLayout, ThemeShelf },
+  components: {
+    InterfaceLayout,
+    CoverRow,
+    FMCard,
+    DailyTracksCard,
+    RegionLayout,
+    ThemeShelf,
+  },
   props: {
+    presentation: { type: Object, default: null },
     active: { type: Boolean, default: true },
   },
   data() {
     return {
       show: false,
+      today: new Date(),
+      curated: [],
+      refreshing: false,
       recommendPlaylist: { items: [] },
       newReleasesAlbum: { items: [] },
       topList: {
@@ -141,6 +199,33 @@ export default {
     ...mapState(['settings']),
     layout() {
       return extensionManager.resolveSlot('desktop', 'client.home').view;
+    },
+    useCurated() {
+      return this.layout && this.presentation?.curated;
+    },
+    recommendationTitles() {
+      return (this.recommendPlaylist.items || [])
+        .slice(0, 32)
+        .map(item => item.name);
+    },
+    dateLabel() {
+      return this.today.toLocaleDateString('zh-CN', {
+        month: 'long',
+        day: 'numeric',
+        weekday: 'long',
+      });
+    },
+    greeting() {
+      const h = this.today.getHours();
+      return h < 6
+        ? '夜深了'
+        : h < 11
+          ? '早上好'
+          : h < 14
+            ? '中午好'
+            : h < 18
+              ? '下午好'
+              : '晚上好';
     },
     userName() {
       return this.$store.state.data.user?.nickname;
@@ -172,15 +257,22 @@ export default {
           type: 'artist',
           items: this.recommendArtists.items,
         },
-        editorial: {
-          title: 'Apple Music',
-          type: 'playlist',
-          items:
-            this.settings.showPlaylistsByAppleMusic === false
-              ? []
-              : this.byAppleMusic,
-          subtitle: 'appleMusic',
-        },
+        editorial: this.useCurated
+          ? {
+              title: '精选好歌单',
+              type: 'playlist',
+              items: this.curated,
+              refreshable: true,
+            }
+          : {
+              title: 'Apple Music',
+              type: 'playlist',
+              items:
+                this.settings.showPlaylistsByAppleMusic === false
+                  ? []
+                  : this.byAppleMusic,
+              subtitle: 'appleMusic',
+            },
       };
     },
     byAppleMusic() {
@@ -188,6 +280,9 @@ export default {
     },
   },
   watch: {
+    useCurated(enabled) {
+      if (enabled && this.active && !this.curated.length) this.refreshCurated();
+    },
     active(val) {
       if (val) this.onActivate();
     },
@@ -205,7 +300,31 @@ export default {
     }
   },
   methods: {
+    async refreshCurated() {
+      if (!this.useCurated || this.refreshing) return;
+      this.refreshing = true;
+      try {
+        const before = this.curated.at(-1)?.updateTime;
+        const result = await highQualityPlaylist({
+          limit: 12,
+          ...(before ? { before } : {}),
+        });
+        if (result?.playlists?.length) this.curated = result.playlists;
+        else if (this.curated.length)
+          this.curated = [
+            ...this.curated.slice(4),
+            ...this.curated.slice(0, 4),
+          ];
+      } catch {
+        if (this.curated.length)
+          this.$store.dispatch('showToast', '暂时无法刷新歌单');
+      } finally {
+        this.refreshing = false;
+      }
+    },
     onActivate() {
+      this.today = new Date();
+      if (this.useCurated && !this.curated.length) this.refreshCurated();
       this.$nextTick(() => {
         this.$root?.$refs?.scrollbar?.restorePosition();
       });

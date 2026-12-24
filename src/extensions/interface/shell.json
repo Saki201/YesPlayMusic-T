@@ -1,0 +1,42 @@
+{
+  "shell.navigation": [
+    {
+      "type": "Part",
+      "name": "scrollbar"
+    },
+    {
+      "type": "Part",
+      "name": "navbar"
+    },
+    {
+      "type": "Part",
+      "name": "dock"
+    }
+  ],
+  "shell.overlays": [
+    {
+      "type": "Part",
+      "name": "queue"
+    },
+    {
+      "type": "Part",
+      "name": "download"
+    },
+    {
+      "type": "Part",
+      "name": "batch"
+    },
+    {
+      "type": "Part",
+      "name": "toast"
+    },
+    {
+      "type": "Part",
+      "name": "addTrack"
+    },
+    {
+      "type": "Part",
+      "name": "newPlaylist"
+    }
+  ]
+}

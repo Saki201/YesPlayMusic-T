@@ -1,0 +1,280 @@
+{
+  "track.row": [
+    {
+      "type": "Part",
+      "name": "selection"
+    },
+    {
+      "type": "Part",
+      "name": "cover"
+    },
+    {
+      "type": "Part",
+      "name": "number"
+    },
+    {
+      "type": "Part",
+      "name": "metadata"
+    },
+    {
+      "type": "Part",
+      "name": "album"
+    },
+    {
+      "type": "Part",
+      "name": "like"
+    },
+    {
+      "type": "Part",
+      "name": "duration"
+    },
+    {
+      "type": "Part",
+      "name": "count"
+    },
+    {
+      "type": "Part",
+      "name": "mobileMore"
+    }
+  ],
+  "track.metadata": [
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "artist"
+    }
+  ],
+  "track.menu": [
+    {
+      "type": "Part",
+      "name": "summary"
+    },
+    {
+      "type": "Part",
+      "name": "summaryDivider"
+    },
+    {
+      "type": "Part",
+      "name": "play"
+    },
+    {
+      "type": "Part",
+      "name": "enqueue"
+    },
+    {
+      "type": "Part",
+      "name": "removeFromQueue"
+    },
+    {
+      "type": "Part",
+      "name": "actionsDivider"
+    },
+    {
+      "type": "Part",
+      "name": "like"
+    },
+    {
+      "type": "Part",
+      "name": "removeFromPlaylist"
+    },
+    {
+      "type": "Part",
+      "name": "addToPlaylist"
+    },
+    {
+      "type": "Part",
+      "name": "copyLink"
+    },
+    {
+      "type": "Part",
+      "name": "download"
+    },
+    {
+      "type": "Part",
+      "name": "removeFromCloud"
+    }
+  ],
+  "cover.art": [
+    {
+      "type": "Part",
+      "name": "shade"
+    },
+    {
+      "type": "Part",
+      "name": "image"
+    },
+    {
+      "type": "Part",
+      "name": "shadow"
+    }
+  ],
+  "cover.card": [
+    {
+      "type": "Part",
+      "name": "art"
+    },
+    {
+      "type": "Part",
+      "name": "caption"
+    }
+  ],
+  "cover.caption": [
+    {
+      "type": "Part",
+      "name": "count"
+    },
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "subtitle"
+    }
+  ],
+  "cover.menu": [
+    {
+      "type": "Part",
+      "name": "summary"
+    },
+    {
+      "type": "Part",
+      "name": "summaryDivider"
+    },
+    {
+      "type": "Part",
+      "name": "play"
+    },
+    {
+      "type": "Part",
+      "name": "enqueue"
+    },
+    {
+      "type": "Part",
+      "name": "details"
+    },
+    {
+      "type": "Part",
+      "name": "actionsDivider"
+    },
+    {
+      "type": "Part",
+      "name": "like"
+    },
+    {
+      "type": "Part",
+      "name": "copyLink"
+    },
+    {
+      "type": "Part",
+      "name": "deletePlaylist"
+    }
+  ],
+  "queue.panel": [
+    {
+      "type": "Part",
+      "name": "header"
+    },
+    {
+      "type": "Part",
+      "name": "body"
+    }
+  ],
+  "queue.header": [
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "actions"
+    }
+  ],
+  "queue.actions": [
+    {
+      "type": "Part",
+      "name": "locate"
+    },
+    {
+      "type": "Part",
+      "name": "clear"
+    },
+    {
+      "type": "Part",
+      "name": "close"
+    }
+  ],
+  "queue.sections": [
+    {
+      "type": "Part",
+      "name": "upNext"
+    },
+    {
+      "type": "Part",
+      "name": "playlist"
+    }
+  ],
+  "queue.row": [
+    {
+      "type": "Part",
+      "name": "grip"
+    },
+    {
+      "type": "Part",
+      "name": "cover"
+    },
+    {
+      "type": "Part",
+      "name": "metadata"
+    },
+    {
+      "type": "Part",
+      "name": "duration"
+    },
+    {
+      "type": "Part",
+      "name": "remove"
+    }
+  ],
+  "queue.list": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "empty"
+    },
+    {
+      "type": "Part",
+      "name": "rows"
+    },
+    {
+      "type": "Part",
+      "name": "loadMore"
+    }
+  ],
+  "queue.ghost": [
+    {
+      "type": "Part",
+      "name": "grip"
+    },
+    {
+      "type": "Part",
+      "name": "cover"
+    },
+    {
+      "type": "Part",
+      "name": "metadata"
+    }
+  ],
+  "menu.content": [
+    {
+      "type": "Part",
+      "name": "items"
+    }
+  ]
+}

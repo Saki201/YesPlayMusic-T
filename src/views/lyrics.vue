@@ -14,579 +14,879 @@
     :data-theme="theme"
     @transitionend.self="onSheetTransitionEnd"
   >
-    <div
-      v-if="
-        settings.lyricsBackground === 'blur' ||
-        settings.lyricsBackground === 'dynamic'
-      "
-      class="lyrics-background-stack"
+    <InterfaceLayout
+      name="player.page"
+      :values="{
+        playing: player.playing,
+        title: currentTrack?.name,
+        panel: rightPanel,
+        hasLyrics: !noLyric,
+      }"
+      :actions="{
+        toggle: playOrPause,
+        comments: toggleComments,
+        close: toggleLyrics,
+      }"
     >
-      <div
-        v-if="bgLayerA"
-        class="lyrics-background"
-        :class="{
-          'is-preblurred': bgLayerAPreblurred,
-          'dynamic-background': settings.lyricsBackground === 'dynamic',
-          'is-paused':
-            !player.playing || sheetState !== 'open' || sheetAnimating,
-          'is-visible': activeBgLayer === 'a',
-        }"
-      >
-        <template v-if="bgLayerAPreblurred">
-          <img class="bg-base" :src="bgLayerA" alt="" decoding="async" />
-          <template v-if="settings.lyricsBackground === 'dynamic' && bgOrbA">
-            <img
-              class="top-right bg-orb"
-              :src="bgOrbA"
-              alt=""
-              decoding="async"
-            />
-            <img
-              class="bottom-left bg-orb"
-              :src="bgOrbA"
-              alt=""
-              decoding="async"
-            />
-          </template>
-        </template>
-        <template v-else>
-          <div
-            class="top-right"
-            :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
-          />
-          <div
-            class="bottom-left"
-            :style="{ backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none' }"
-          />
-        </template>
-      </div>
-      <div
-        v-if="bgLayerB"
-        class="lyrics-background"
-        :class="{
-          'is-preblurred': bgLayerBPreblurred,
-          'dynamic-background': settings.lyricsBackground === 'dynamic',
-          'is-paused':
-            !player.playing || sheetState !== 'open' || sheetAnimating,
-          'is-visible': activeBgLayer === 'b',
-        }"
-      >
-        <template v-if="bgLayerBPreblurred">
-          <img class="bg-base" :src="bgLayerB" alt="" decoding="async" />
-          <template v-if="settings.lyricsBackground === 'dynamic' && bgOrbB">
-            <img
-              class="top-right bg-orb"
-              :src="bgOrbB"
-              alt=""
-              decoding="async"
-            />
-            <img
-              class="bottom-left bg-orb"
-              :src="bgOrbB"
-              alt=""
-              decoding="async"
-            />
-          </template>
-        </template>
-        <template v-else>
-          <div
-            class="top-right"
-            :style="{ backgroundImage: `url(${bgLayerB})` }"
-          />
-          <div
-            class="bottom-left"
-            :style="{ backgroundImage: `url(${bgLayerB})` }"
-          />
-        </template>
-      </div>
-    </div>
-    <div
-      v-if="settings.lyricsBackground === true"
-      class="gradient-background"
-      :style="{ background }"
-    ></div>
-
-    <div class="left-side">
-      <div>
-        <div v-if="settings.showLyricsTime" class="date">
-          {{ date }}
-        </div>
-        <div class="cover">
-          <PluginSlot
-            v-if="customCover"
-            name="player.cover"
-            platform="desktop"
-            :visible="showLyrics"
-          />
-          <div
-            v-else
-            class="cover-container"
-            :style="
-              thumbImageUrl ? { backgroundImage: `url(${thumbImageUrl})` } : {}
-            "
-          >
-            <img
-              v-if="imageUrl"
-              :src="imageUrl"
-              loading="eager"
-              decoding="async"
-            />
-            <div
-              v-if="player.loading"
-              class="lyrics-cover-loading"
-              :title="player.loadingStage || '正在加载音源…'"
-            >
-              <span class="lyrics-cover-spinner"></span>
-              <span class="lyrics-cover-loading-text">{{
-                player.loadingStage || '正在加载…'
-              }}</span>
-            </div>
-            <div
-              class="shadow"
-              :class="{ 'is-preblurred': Boolean(shadowBlurredUrl) }"
-              :style="{
-                backgroundImage: shadowBlurredUrl
-                  ? `url(${shadowBlurredUrl})`
-                  : thumbImageUrl
-                    ? `url(${thumbImageUrl})`
-                    : 'none',
-              }"
-            ></div>
-          </div>
-        </div>
-        <div class="controls">
-          <div class="top-part">
-            <div class="track-info">
-              <div class="title" :title="currentTrack.name">
-                <router-link
-                  v-if="hasList()"
-                  :to="`${getListPath()}`"
-                  @click="toggleLyrics"
-                  >{{ currentTrack.name }}
-                </router-link>
-                <span v-else>
-                  {{ currentTrack.name }}
-                </span>
-              </div>
-              <div class="subtitle">
-                <router-link
-                  v-if="artist.id !== 0"
-                  :to="`/artist/${artist.id}`"
-                  @click="toggleLyrics"
-                  >{{ artist.name }}
-                </router-link>
-                <span v-else>
-                  {{ artist.name }}
-                </span>
-                <span v-if="album.id !== 0">
-                  -
-                  <router-link
-                    :to="`/album/${album.id}`"
-                    :title="album.name"
-                    @click="toggleLyrics"
-                    >{{ album.name }}
-                  </router-link>
-                </span>
-              </div>
-            </div>
-            <div class="top-right">
-              <div class="volume-control">
-                <button-icon :title="$t('player.mute')" @click="mute">
-                  <svg-icon v-show="volume > 0.5" icon-class="volume" />
-                  <svg-icon v-show="volume === 0" icon-class="volume-mute" />
-                  <svg-icon
-                    v-show="volume <= 0.5 && volume !== 0"
-                    icon-class="volume-half"
-                  />
-                </button-icon>
-                <div class="volume-bar">
-                  <vue-slider
-                    v-model="volume"
-                    :min="0"
-                    :max="1"
-                    :interval="0.01"
-                    :drag-on-click="true"
-                    :duration="0"
-                    tooltip="none"
-                    :dot-size="12"
-                  ></vue-slider>
-                </div>
-              </div>
-              <div class="buttons">
-                <button-icon
-                  class="lyrics-like-btn"
-                  :class="{ 'is-liked': player.isCurrentTrackLiked }"
-                  :title="$t('player.like')"
-                  @click="likeATrack(player.currentTrack.id)"
-                >
-                  <svg-icon
-                    :icon-class="
-                      player.isCurrentTrackLiked ? 'heart-solid' : 'heart'
-                    "
-                  />
-                </button-icon>
-                <button-icon
-                  :title="$t('contextMenu.addToPlaylist')"
-                  @click="addToPlaylist"
-                >
-                  <svg-icon icon-class="plus" />
-                </button-icon>
-                <!-- <button-icon @click="openMenu" title="Menu"
-                    ><svg-icon icon-class="more"
-                  /></button-icon> -->
-              </div>
-            </div>
-          </div>
-          <PluginSlot
-            v-if="customProgress"
-            name="player.progress"
-            platform="desktop"
-            :visible="showLyrics"
-          />
-          <div v-else class="progress-bar">
-            <span>{{ formatTrackTime(displayProgress) || '0:00' }}</span>
-            <div class="slider">
-              <vue-slider
-                v-model="displayProgress"
-                :min="0"
-                :max="player.currentTrackDuration"
-                :interval="1"
-                :drag-on-click="true"
-                :duration="0"
-                :dot-size="12"
-                :height="2"
-                :tooltip-formatter="formatTrackTime"
-                :lazy="true"
-                :silent="true"
-              ></vue-slider>
-            </div>
-            <span>{{ formatTrackTime(player.currentTrackDuration) }}</span>
-          </div>
-          <div class="media-controls">
-            <button-icon
-              v-show="!player.isPersonalFM"
-              :title="
-                player.repeatMode === 'one'
-                  ? $t('player.repeatTrack')
-                  : $t('player.repeat')
-              "
-              :class="{ active: player.repeatMode !== 'off' }"
-              @click="switchRepeatMode"
-            >
-              <svg-icon
-                v-show="player.repeatMode !== 'one'"
-                icon-class="repeat"
-              />
-              <svg-icon
-                v-show="player.repeatMode === 'one'"
-                icon-class="repeat-1"
-              />
-            </button-icon>
-            <div class="middle">
-              <button-icon
-                v-show="!player.isPersonalFM"
-                :title="$t('player.previous')"
-                @click="playPrevTrack"
-              >
-                <svg-icon icon-class="previous" />
-              </button-icon>
-              <button-icon
-                v-show="player.isPersonalFM"
-                title="不喜欢"
-                @click="moveToFMTrash"
-              >
-                <svg-icon icon-class="thumbs-down" />
-              </button-icon>
-              <button-icon
-                id="play"
-                :title="$t(player.playing ? 'player.pause' : 'player.play')"
-                @click="playOrPause"
-              >
-                <svg-icon :icon-class="player.playing ? 'pause' : 'play'" />
-              </button-icon>
-              <button-icon :title="$t('player.next')" @click="playNextTrack">
-                <svg-icon icon-class="next" />
-              </button-icon>
-            </div>
-            <button-icon
-              v-show="!player.isPersonalFM"
-              :title="$t('player.shuffle')"
-              :class="{ active: player.shuffle }"
-              @click="switchShuffle"
-            >
-              <svg-icon icon-class="shuffle" />
-            </button-icon>
-            <button-icon :title="qualityTooltip" @click="openQualityMenu">
-              <span class="lyric-switch-icon quality-badge">{{
-                qualityLabel
-              }}</span>
-            </button-icon>
-            <button-icon
-              class="desktop-comment-btn"
-              :title="rightPanel === 'comments' ? '切换到歌词' : '切换到评论'"
-              :class="{ active: rightPanel === 'comments' }"
-              @click="toggleComments"
-            >
-              <span class="lyric-switch-icon">{{
-                rightPanel === 'comments' ? '词' : '评'
-              }}</span>
-            </button-icon>
-            <button-icon
-              v-show="
-                isShowLyricTypeSwitch &&
-                $store.state.settings.showLyricsTranslation &&
-                lyricType === 'translation'
-              "
-              :title="$t('player.translationLyric')"
-              @click="switchLyricType"
-            >
-              <span class="lyric-switch-icon">译</span>
-            </button-icon>
-            <button-icon
-              v-show="
-                isShowLyricTypeSwitch &&
-                $store.state.settings.showLyricsTranslation &&
-                lyricType === 'romanization'
-              "
-              :title="$t('player.PronunciationLyric')"
-              @click="switchLyricType"
-            >
-              <span class="lyric-switch-icon">音</span>
-            </button-icon>
-          </div>
-          <ContextMenu ref="qualityMenu">
-            <div class="item" @click="setQuality('auto')">
-              最高音质优先（自动）
-              <span v-if="isAutoQualityActive" style="margin-left: auto"
-                >✓</span
-              >
-            </div>
-            <hr />
-            <div
-              v-for="q in qualityOptions"
-              :key="q.value"
-              class="item"
-              @click="setQuality(q.value)"
-            >
-              {{ q.label }}
-              <span v-if="isQualityOptionActive(q)" style="margin-left: auto"
-                >✓</span
-              >
-            </div>
-          </ContextMenu>
-        </div>
-      </div>
-    </div>
-    <div class="right-side">
-      <PluginSlot
-        v-if="customLyrics"
-        name="player.lyrics"
-        platform="desktop"
-        :visible="showLyrics && rightPanel === 'lyrics'"
-      />
-      <transition
-        v-else
-        :name="layoutTransitionEnabled ? 'slide-fade' : ''"
-        @enter="onLyricsPanelEnter"
-      >
+      <template #background>
         <div
-          v-show="rightPanel === 'lyrics' && (!noLyric || lyricLoading)"
-          ref="lyricsContainer"
-          class="lyrics-container"
-          :style="lyricFontSize"
-          @wheel.passive="onUserLyricScroll"
-          @touchmove.passive="onUserLyricScroll"
-        >
-          <div id="line-1" class="line"></div>
-          <div
-            v-for="(line, index) in lyricToShow"
-            :id="`line${index}`"
-            :key="index"
-            v-memo="[
-              highlightLyricIndex === index,
-              settings.showLyricsTranslation,
-              lyricType,
-              line,
-            ]"
-            class="line"
-            :class="{
-              highlight: highlightLyricIndex === index,
-            }"
-            @click="clickLyricLine(line.time)"
-            @dblclick="clickLyricLine(line.time, true)"
-          >
-            <div class="content">
-              <span
-                v-if="
-                  highlightLyricIndex === index &&
-                  line.words &&
-                  line.words.length
-                "
-                class="yrc-line"
-                @click.right="openLyricMenu($event, line, 0)"
-              >
-                <span
-                  v-for="(w, wi) in line.words"
-                  :key="wi"
-                  class="yrc-word"
-                  >{{ w.txt }}</span
-                >
-              </span>
-              <span
-                v-else-if="line.content"
-                @click.right="openLyricMenu($event, line, 0)"
-                >{{ line.content }}</span
-              >
-              <br />
-              <span
-                v-if="
-                  line[lyricType] && $store.state.settings.showLyricsTranslation
-                "
-                class="translation"
-                @click.right="openLyricMenu($event, line, 1)"
-                >{{ line[lyricType] }}</span
-              >
-            </div>
-          </div>
-          <ContextMenu v-if="!noLyric" ref="lyricMenu">
-            <div class="item" @click="copyLyric(false)">{{
-              $t('contextMenu.copyLyric')
-            }}</div>
-            <div
-              v-if="
-                rightClickLyric &&
-                rightClickLyric.contents[1] &&
-                $store.state.settings.showLyricsTranslation
-              "
-              class="item"
-              @click="copyLyric(true)"
-              >{{ $t('contextMenu.copyLyricWithTranslation') }}</div
-            >
-          </ContextMenu>
-        </div>
-      </transition>
-      <transition name="back-pill-fade">
-        <button
-          v-show="
-            isUserScrollingLyrics &&
-            !lyricLoading &&
-            !noLyric &&
-            rightPanel === 'lyrics'
+          v-if="
+            settings.lyricsBackground === 'blur' ||
+            settings.lyricsBackground === 'dynamic'
           "
-          class="back-to-current-btn"
-          aria-label="回到当前歌词"
-          title="回到当前歌词"
-          @click="resumeAutoScroll"
+          class="lyrics-background-stack"
         >
-          <svg-icon icon-class="arrow-up" />
-        </button>
-      </transition>
-      <transition :name="layoutTransitionEnabled ? 'slide-fade' : ''">
-        <div v-show="rightPanel === 'comments'" class="comments-container">
-          <div class="comments-head">
-            评论<span v-if="commentTotal">
-              ({{ $filters.formatPlayCount(commentTotal) }})</span
-            >
-            <div class="sort-tabs">
-              <a
-                v-for="s in sortOptions"
-                :key="s.value"
-                class="sort-tab"
-                :class="{ active: commentSortType === s.value }"
-                @click="changeSort(s.value)"
-                >{{ s.label }}</a
+          <div
+            v-if="bgLayerA"
+            class="lyrics-background"
+            :class="{
+              'is-preblurred': bgLayerAPreblurred,
+              'dynamic-background': settings.lyricsBackground === 'dynamic',
+              'is-paused':
+                !player.playing || sheetState !== 'open' || sheetAnimating,
+              'is-visible': activeBgLayer === 'a',
+            }"
+          >
+            <template v-if="bgLayerAPreblurred">
+              <img class="bg-base" :src="bgLayerA" alt="" decoding="async" />
+              <template
+                v-if="settings.lyricsBackground === 'dynamic' && bgOrbA"
               >
-            </div>
-          </div>
-          <div class="comments-list">
-            <CommentItem
-              v-for="c in comments"
-              :key="c.commentId"
-              :comment="c"
-              @like="likeAComment"
-              @reply="startReply"
-              @seek="seekFromComment"
-            >
-              <div
-                v-if="c.replyCount"
-                class="expand-replies"
-                @click="toggleReplies(c)"
-                >{{
-                  floorOf(c).open ? '收起回复' : `共 ${c.replyCount} 条回复 >`
-                }}</div
-              >
-              <div v-if="floorOf(c).open" class="replies">
-                <CommentItem
-                  v-for="r in floorOf(c).list"
-                  :key="r.commentId"
-                  :comment="r"
-                  is-reply
-                  @like="likeAComment"
-                  @reply="startReply"
-                  @seek="seekFromComment"
+                <img
+                  class="top-right bg-orb"
+                  :src="bgOrbA"
+                  alt=""
+                  decoding="async"
                 />
-                <a
-                  v-if="floorOf(c).hasMore && !floorOf(c).loading"
-                  class="more-replies"
-                  @click="loadFloor(c)"
-                  >更多回复</a
-                >
-                <span v-if="floorOf(c).loading" class="more-replies"
-                  >加载中...</span
-                >
-              </div>
-            </CommentItem>
-            <CommentPageEnd
-              v-if="
-                rightPanel === 'comments' &&
-                showLyrics &&
-                hasMoreComments &&
-                !commentsLoading &&
-                !commentLoadFailed
-              "
-              @load="loadComments"
-            />
-            <button
-              v-if="commentLoadFailed"
-              class="load-more"
-              @click="loadComments"
-              >重新加载评论</button
-            >
-            <div v-if="commentsLoading" class="list-hint">加载中...</div>
-            <div
-              v-if="!commentsLoading && !commentLoadFailed && !comments.length"
-              class="list-hint"
-              >暂无评论</div
-            >
-          </div>
-          <div class="comment-input-bar">
-            <div v-if="replyTo" class="replying-tip">
-              回复 @{{ replyTo.user.nickname }}
-              <a @click="cancelReply">取消</a>
-            </div>
-            <div class="row">
-              <input
-                v-model="commentInput"
-                type="text"
-                maxlength="140"
-                :placeholder="
-                  replyTo
-                    ? `回复 @${replyTo.user.nickname}：`
-                    : '随乐而起，有感而发'
-                "
-                @keyup.enter="submitComment"
-                @keydown.stop
+                <img
+                  class="bottom-left bg-orb"
+                  :src="bgOrbA"
+                  alt=""
+                  decoding="async"
+                />
+              </template>
+            </template>
+            <template v-else>
+              <div
+                class="top-right"
+                :style="{
+                  backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none',
+                }"
               />
-              <button
-                :disabled="!commentInput.trim() || commentPosting"
-                @click="submitComment"
-                >发送</button
+              <div
+                class="bottom-left"
+                :style="{
+                  backgroundImage: bgLayerA ? `url(${bgLayerA})` : 'none',
+                }"
+              />
+            </template>
+          </div>
+          <div
+            v-if="bgLayerB"
+            class="lyrics-background"
+            :class="{
+              'is-preblurred': bgLayerBPreblurred,
+              'dynamic-background': settings.lyricsBackground === 'dynamic',
+              'is-paused':
+                !player.playing || sheetState !== 'open' || sheetAnimating,
+              'is-visible': activeBgLayer === 'b',
+            }"
+          >
+            <template v-if="bgLayerBPreblurred">
+              <img class="bg-base" :src="bgLayerB" alt="" decoding="async" />
+              <template
+                v-if="settings.lyricsBackground === 'dynamic' && bgOrbB"
               >
-            </div>
+                <img
+                  class="top-right bg-orb"
+                  :src="bgOrbB"
+                  alt=""
+                  decoding="async"
+                />
+                <img
+                  class="bottom-left bg-orb"
+                  :src="bgOrbB"
+                  alt=""
+                  decoding="async"
+                />
+              </template>
+            </template>
+            <template v-else>
+              <div
+                class="top-right"
+                :style="{ backgroundImage: `url(${bgLayerB})` }"
+              />
+              <div
+                class="bottom-left"
+                :style="{ backgroundImage: `url(${bgLayerB})` }"
+              />
+            </template>
           </div>
         </div>
-      </transition>
-    </div>
+      </template>
+      <template #gradient>
+        <div
+          v-if="settings.lyricsBackground === true"
+          class="gradient-background"
+          :style="{ background }"
+        ></div>
+      </template>
+      <template #nowPlaying>
+        <div class="left-side">
+          <div>
+            <InterfaceLayout
+              name="player.cover"
+              :values="{ title: currentTrack?.name, loading: player.loading }"
+            >
+              <template #clock>
+                <div v-if="settings.showLyricsTime" class="date">
+                  {{ date }}
+                </div>
+              </template>
+              <template #cover>
+                <div class="cover">
+                  <PluginSlot
+                    v-if="customCover"
+                    name="player.cover"
+                    platform="desktop"
+                    :visible="showLyrics"
+                  />
+                  <div
+                    v-else
+                    class="cover-container"
+                    :style="
+                      thumbImageUrl
+                        ? { backgroundImage: `url(${thumbImageUrl})` }
+                        : {}
+                    "
+                  >
+                    <img
+                      v-if="imageUrl"
+                      :src="imageUrl"
+                      loading="eager"
+                      decoding="async"
+                    />
+                    <div
+                      v-if="player.loading"
+                      class="lyrics-cover-loading"
+                      :title="player.loadingStage || '正在加载音源…'"
+                    >
+                      <span class="lyrics-cover-spinner"></span>
+                      <span class="lyrics-cover-loading-text">{{
+                        player.loadingStage || '正在加载…'
+                      }}</span>
+                    </div>
+                    <div
+                      class="shadow"
+                      :class="{ 'is-preblurred': Boolean(shadowBlurredUrl) }"
+                      :style="{
+                        backgroundImage: shadowBlurredUrl
+                          ? `url(${shadowBlurredUrl})`
+                          : thumbImageUrl
+                            ? `url(${thumbImageUrl})`
+                            : 'none',
+                      }"
+                    ></div>
+                  </div>
+                </div>
+              </template>
+              <template #controls>
+                <div class="controls">
+                  <InterfaceLayout
+                    name="player.details"
+                    :values="{
+                      playing: player.playing,
+                      title: currentTrack?.name,
+                    }"
+                    :actions="{ toggle: playOrPause }"
+                  >
+                    <template #heading>
+                      <div class="top-part">
+                        <InterfaceLayout
+                          name="player.heading"
+                          :values="{
+                            title: currentTrack?.name,
+                            artist: artist?.name,
+                            album: album.name,
+                          }"
+                        >
+                          <template #info>
+                            <div class="track-info">
+                              <InterfaceLayout
+                                name="player.info"
+                                :values="{
+                                  title: currentTrack?.name,
+                                  artist: artist?.name,
+                                  album: album.name,
+                                }"
+                              >
+                                <template #title>
+                                  <div class="title" :title="currentTrack.name">
+                                    <router-link
+                                      v-if="hasList()"
+                                      :to="`${getListPath()}`"
+                                      @click="toggleLyrics"
+                                      >{{ currentTrack.name }}
+                                    </router-link>
+                                    <span v-else>
+                                      {{ currentTrack.name }}
+                                    </span>
+                                  </div>
+                                </template>
+                                <template #byline>
+                                  <div class="subtitle">
+                                    <InterfaceLayout
+                                      name="player.byline"
+                                      :values="{
+                                        artist: artist?.name,
+                                        album: album.name,
+                                      }"
+                                    >
+                                      <template #artist>
+                                        <router-link
+                                          v-if="artist.id !== 0"
+                                          :to="`/artist/${artist.id}`"
+                                          @click="toggleLyrics"
+                                          >{{ artist.name }}
+                                        </router-link>
+                                        <span v-else>
+                                          {{ artist.name }}
+                                        </span>
+                                      </template>
+                                      <template #album>
+                                        <span v-if="album.id !== 0">
+                                          -
+                                          <router-link
+                                            :to="`/album/${album.id}`"
+                                            :title="album.name"
+                                            @click="toggleLyrics"
+                                            >{{ album.name }}
+                                          </router-link>
+                                        </span>
+                                      </template>
+                                    </InterfaceLayout>
+                                  </div>
+                                </template>
+                              </InterfaceLayout>
+                            </div>
+                          </template>
+                          <template #extras>
+                            <div class="top-right">
+                              <InterfaceLayout
+                                name="player.extras"
+                                :values="{
+                                  liked: player.isCurrentTrackLiked,
+                                  volume,
+                                }"
+                                :actions="{ mute }"
+                              >
+                                <template #volume>
+                                  <div class="volume-control">
+                                    <InterfaceLayout
+                                      name="player.volume"
+                                      :values="{ volume }"
+                                      :actions="{ mute }"
+                                    >
+                                      <template #mute>
+                                        <button-icon
+                                          :title="$t('player.mute')"
+                                          @click="mute"
+                                        >
+                                          <svg-icon
+                                            v-show="volume > 0.5"
+                                            icon-class="volume"
+                                          />
+                                          <svg-icon
+                                            v-show="volume === 0"
+                                            icon-class="volume-mute"
+                                          />
+                                          <svg-icon
+                                            v-show="
+                                              volume <= 0.5 && volume !== 0
+                                            "
+                                            icon-class="volume-half"
+                                          />
+                                        </button-icon>
+                                      </template>
+                                      <template #slider>
+                                        <div class="volume-bar">
+                                          <vue-slider
+                                            v-model="volume"
+                                            :min="0"
+                                            :max="1"
+                                            :interval="0.01"
+                                            :drag-on-click="true"
+                                            :duration="0"
+                                            tooltip="none"
+                                            :dot-size="12"
+                                          ></vue-slider>
+                                        </div>
+                                      </template>
+                                    </InterfaceLayout>
+                                  </div>
+                                </template>
+                                <template #library>
+                                  <div class="buttons">
+                                    <InterfaceLayout
+                                      name="player.library"
+                                      :values="{
+                                        liked: player.isCurrentTrackLiked,
+                                      }"
+                                    >
+                                      <template #like>
+                                        <button-icon
+                                          class="lyrics-like-btn"
+                                          :class="{
+                                            'is-liked':
+                                              player.isCurrentTrackLiked,
+                                          }"
+                                          :title="$t('player.like')"
+                                          @click="
+                                            likeATrack(player.currentTrack.id)
+                                          "
+                                        >
+                                          <svg-icon
+                                            :icon-class="
+                                              player.isCurrentTrackLiked
+                                                ? 'heart-solid'
+                                                : 'heart'
+                                            "
+                                          />
+                                        </button-icon>
+                                      </template>
+                                      <template #add>
+                                        <button-icon
+                                          :title="
+                                            $t('contextMenu.addToPlaylist')
+                                          "
+                                          @click="addToPlaylist"
+                                        >
+                                          <svg-icon icon-class="plus" />
+                                        </button-icon>
+                                      </template>
+                                    </InterfaceLayout>
+                                  </div>
+                                </template>
+                              </InterfaceLayout>
+                            </div>
+                          </template>
+                        </InterfaceLayout>
+                      </div>
+                    </template>
+                    <template #progress>
+                      <PluginSlot
+                        v-if="customProgress"
+                        name="player.progress"
+                        platform="desktop"
+                        :visible="showLyrics"
+                      />
+                      <div v-else class="progress-bar">
+                        <InterfaceLayout
+                          name="player.progress"
+                          :values="{
+                            elapsed: formatTrackTime(displayProgress) || '0:00',
+                            duration: formatTrackTime(
+                              player.currentTrackDuration
+                            ),
+                          }"
+                        >
+                          <template #elapsed>
+                            <span>{{
+                              formatTrackTime(displayProgress) || '0:00'
+                            }}</span>
+                          </template>
+                          <template #slider>
+                            <div class="slider">
+                              <vue-slider
+                                v-model="displayProgress"
+                                :min="0"
+                                :max="player.currentTrackDuration"
+                                :interval="1"
+                                :drag-on-click="true"
+                                :duration="0"
+                                :dot-size="12"
+                                :height="2"
+                                :tooltip-formatter="formatTrackTime"
+                                :lazy="true"
+                                :silent="true"
+                              ></vue-slider>
+                            </div>
+                          </template>
+                          <template #duration>
+                            <span>{{
+                              formatTrackTime(player.currentTrackDuration)
+                            }}</span>
+                          </template>
+                        </InterfaceLayout>
+                      </div>
+                    </template>
+                    <template #media>
+                      <div class="media-controls">
+                        <InterfaceLayout
+                          name="player.media"
+                          :values="{
+                            playing: player.playing,
+                            shuffle: player.shuffle,
+                            repeat: player.repeatMode,
+                            panel: rightPanel,
+                            quality: qualityLabel,
+                            fm: player.isPersonalFM,
+                          }"
+                          :actions="{
+                            comments: toggleComments,
+                            repeat: () =>
+                              !player.isPersonalFM && switchRepeatMode(),
+                            shuffle: () =>
+                              !player.isPersonalFM && switchShuffle(),
+                          }"
+                        >
+                          <template #repeat>
+                            <button-icon
+                              v-show="!player.isPersonalFM"
+                              :title="
+                                player.repeatMode === 'one'
+                                  ? $t('player.repeatTrack')
+                                  : $t('player.repeat')
+                              "
+                              :class="{ active: player.repeatMode !== 'off' }"
+                              @click="switchRepeatMode"
+                            >
+                              <svg-icon
+                                v-show="player.repeatMode !== 'one'"
+                                icon-class="repeat"
+                              />
+                              <svg-icon
+                                v-show="player.repeatMode === 'one'"
+                                icon-class="repeat-1"
+                              />
+                            </button-icon>
+                          </template>
+                          <template #transport>
+                            <div class="middle">
+                              <InterfaceLayout
+                                name="player.transport"
+                                :values="{
+                                  playing: player.playing,
+                                  fm: player.isPersonalFM,
+                                }"
+                                :actions="{
+                                  previous: () =>
+                                    !player.isPersonalFM && playPrevTrack(),
+                                  toggle: playOrPause,
+                                  next: playNextTrack,
+                                }"
+                              >
+                                <template #previous>
+                                  <button-icon
+                                    v-show="!player.isPersonalFM"
+                                    :title="$t('player.previous')"
+                                    @click="playPrevTrack"
+                                  >
+                                    <svg-icon icon-class="previous" />
+                                  </button-icon>
+                                </template>
+                                <template #dislike>
+                                  <button-icon
+                                    v-show="player.isPersonalFM"
+                                    title="不喜欢"
+                                    @click="moveToFMTrash"
+                                  >
+                                    <svg-icon icon-class="thumbs-down" />
+                                  </button-icon>
+                                </template>
+                                <template #toggle>
+                                  <button-icon
+                                    id="play"
+                                    :title="
+                                      $t(
+                                        player.playing
+                                          ? 'player.pause'
+                                          : 'player.play'
+                                      )
+                                    "
+                                    @click="playOrPause"
+                                  >
+                                    <svg-icon
+                                      :icon-class="
+                                        player.playing ? 'pause' : 'play'
+                                      "
+                                    />
+                                  </button-icon>
+                                </template>
+                                <template #next>
+                                  <button-icon
+                                    :title="$t('player.next')"
+                                    @click="playNextTrack"
+                                  >
+                                    <svg-icon icon-class="next" />
+                                  </button-icon>
+                                </template>
+                              </InterfaceLayout>
+                            </div>
+                          </template>
+                          <template #shuffle>
+                            <button-icon
+                              v-show="!player.isPersonalFM"
+                              :title="$t('player.shuffle')"
+                              :class="{ active: player.shuffle }"
+                              @click="switchShuffle"
+                            >
+                              <svg-icon icon-class="shuffle" />
+                            </button-icon>
+                          </template>
+                          <template #quality>
+                            <button-icon
+                              :title="qualityTooltip"
+                              @click="openQualityMenu"
+                            >
+                              <span class="lyric-switch-icon quality-badge">{{
+                                qualityLabel
+                              }}</span>
+                            </button-icon>
+                          </template>
+                          <template #comments>
+                            <button-icon
+                              class="desktop-comment-btn"
+                              :title="
+                                rightPanel === 'comments'
+                                  ? '切换到歌词'
+                                  : '切换到评论'
+                              "
+                              :class="{ active: rightPanel === 'comments' }"
+                              @click="toggleComments"
+                            >
+                              <span class="lyric-switch-icon">{{
+                                rightPanel === 'comments' ? '词' : '评'
+                              }}</span>
+                            </button-icon>
+                          </template>
+                          <template #translation>
+                            <button-icon
+                              v-show="
+                                isShowLyricTypeSwitch &&
+                                $store.state.settings.showLyricsTranslation &&
+                                lyricType === 'translation'
+                              "
+                              :title="$t('player.translationLyric')"
+                              @click="switchLyricType"
+                            >
+                              <span class="lyric-switch-icon">译</span>
+                            </button-icon>
+                          </template>
+                          <template #romanization>
+                            <button-icon
+                              v-show="
+                                isShowLyricTypeSwitch &&
+                                $store.state.settings.showLyricsTranslation &&
+                                lyricType === 'romanization'
+                              "
+                              :title="$t('player.PronunciationLyric')"
+                              @click="switchLyricType"
+                            >
+                              <span class="lyric-switch-icon">音</span>
+                            </button-icon>
+                          </template>
+                        </InterfaceLayout>
+                      </div>
+                    </template>
+                  </InterfaceLayout>
+                  <ContextMenu ref="qualityMenu">
+                    <div class="item" @click="setQuality('auto')">
+                      最高音质优先（自动）
+                      <span v-if="isAutoQualityActive" style="margin-left: auto"
+                        >✓</span
+                      >
+                    </div>
+                    <hr />
+                    <div
+                      v-for="q in qualityOptions"
+                      :key="q.value"
+                      class="item"
+                      @click="setQuality(q.value)"
+                    >
+                      {{ q.label }}
+                      <span
+                        v-if="isQualityOptionActive(q)"
+                        style="margin-left: auto"
+                        >✓</span
+                      >
+                    </div>
+                  </ContextMenu>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </div>
+        </div>
+      </template>
+      <template #panel>
+        <div class="right-side">
+          <InterfaceLayout
+            name="player.panel"
+            :values="{
+              panel: rightPanel,
+              hasLyrics: !noLyric,
+              scrolling: isUserScrollingLyrics,
+            }"
+            :actions="{ resume: resumeAutoScroll, comments: toggleComments }"
+          >
+            <template #lyrics>
+              <PluginSlot
+                v-if="customLyrics"
+                name="player.lyrics"
+                platform="desktop"
+                :visible="showLyrics && rightPanel === 'lyrics'"
+              />
+              <transition
+                v-else
+                :name="layoutTransitionEnabled ? 'slide-fade' : ''"
+                @enter="onLyricsPanelEnter"
+              >
+                <div
+                  v-show="rightPanel === 'lyrics' && (!noLyric || lyricLoading)"
+                  ref="lyricsContainer"
+                  class="lyrics-container"
+                  :style="lyricFontSize"
+                  @wheel.passive="onUserLyricScroll"
+                  @touchmove.passive="onUserLyricScroll"
+                >
+                  <div id="line-1" class="line"></div>
+                  <div
+                    v-for="(line, index) in lyricToShow"
+                    :id="`line${index}`"
+                    :key="index"
+                    v-memo="[
+                      highlightLyricIndex === index,
+                      settings.showLyricsTranslation,
+                      lyricType,
+                      line,
+                    ]"
+                    class="line"
+                    :class="{
+                      highlight: highlightLyricIndex === index,
+                    }"
+                    @click="clickLyricLine(line.time)"
+                    @dblclick="clickLyricLine(line.time, true)"
+                  >
+                    <div class="content">
+                      <InterfaceLayout
+                        name="lyrics.line"
+                        :values="{
+                          text: line.content,
+                          active: highlightLyricIndex === index,
+                          translation: settings.showLyricsTranslation
+                            ? line[lyricType]
+                            : '',
+                        }"
+                      >
+                        <template #original>
+                          <span
+                            v-if="
+                              highlightLyricIndex === index &&
+                              line.words &&
+                              line.words.length
+                            "
+                            class="yrc-line"
+                            @click.right="openLyricMenu($event, line, 0)"
+                          >
+                            <span
+                              v-for="(w, wi) in line.words"
+                              :key="wi"
+                              class="yrc-word"
+                              >{{ w.txt }}</span
+                            >
+                          </span>
+                          <span
+                            v-else-if="line.content"
+                            @click.right="openLyricMenu($event, line, 0)"
+                            >{{ line.content }}</span
+                          >
+                        </template>
+                        <template #break>
+                          <br />
+                        </template>
+                        <template #translation>
+                          <span
+                            v-if="
+                              line[lyricType] &&
+                              $store.state.settings.showLyricsTranslation
+                            "
+                            class="translation"
+                            @click.right="openLyricMenu($event, line, 1)"
+                            >{{ line[lyricType] }}</span
+                          >
+                        </template>
+                      </InterfaceLayout>
+                    </div>
+                  </div>
+                  <ContextMenu v-if="!noLyric" ref="lyricMenu">
+                    <div class="item" @click="copyLyric(false)">{{
+                      $t('contextMenu.copyLyric')
+                    }}</div>
+                    <div
+                      v-if="
+                        rightClickLyric &&
+                        rightClickLyric.contents[1] &&
+                        $store.state.settings.showLyricsTranslation
+                      "
+                      class="item"
+                      @click="copyLyric(true)"
+                      >{{ $t('contextMenu.copyLyricWithTranslation') }}</div
+                    >
+                  </ContextMenu>
+                </div>
+              </transition>
+            </template>
+            <template #resume>
+              <transition name="back-pill-fade">
+                <button
+                  v-show="
+                    isUserScrollingLyrics &&
+                    !lyricLoading &&
+                    !noLyric &&
+                    rightPanel === 'lyrics'
+                  "
+                  class="back-to-current-btn"
+                  aria-label="回到当前歌词"
+                  title="回到当前歌词"
+                  @click="resumeAutoScroll"
+                >
+                  <svg-icon icon-class="arrow-up" />
+                </button>
+              </transition>
+            </template>
+            <template #comments>
+              <transition :name="layoutTransitionEnabled ? 'slide-fade' : ''">
+                <div
+                  v-show="rightPanel === 'comments'"
+                  class="comments-container"
+                >
+                  <InterfaceLayout
+                    name="player.comments"
+                    :values="{ count: commentTotal, loading: commentsLoading }"
+                  >
+                    <template #heading>
+                      <div class="comments-head">
+                        评论<span v-if="commentTotal">
+                          ({{ $filters.formatPlayCount(commentTotal) }})</span
+                        >
+                        <div class="sort-tabs">
+                          <a
+                            v-for="s in sortOptions"
+                            :key="s.value"
+                            class="sort-tab"
+                            :class="{ active: commentSortType === s.value }"
+                            @click="changeSort(s.value)"
+                            >{{ s.label }}</a
+                          >
+                        </div>
+                      </div>
+                    </template>
+                    <template #list>
+                      <div class="comments-list">
+                        <CommentItem
+                          v-for="c in comments"
+                          :key="c.commentId"
+                          :comment="c"
+                          @like="likeAComment"
+                          @reply="startReply"
+                          @seek="seekFromComment"
+                        >
+                          <div
+                            v-if="c.replyCount"
+                            class="expand-replies"
+                            @click="toggleReplies(c)"
+                            >{{
+                              floorOf(c).open
+                                ? '收起回复'
+                                : `共 ${c.replyCount} 条回复 >`
+                            }}</div
+                          >
+                          <div v-if="floorOf(c).open" class="replies">
+                            <CommentItem
+                              v-for="r in floorOf(c).list"
+                              :key="r.commentId"
+                              :comment="r"
+                              is-reply
+                              @like="likeAComment"
+                              @reply="startReply"
+                              @seek="seekFromComment"
+                            />
+                            <a
+                              v-if="floorOf(c).hasMore && !floorOf(c).loading"
+                              class="more-replies"
+                              @click="loadFloor(c)"
+                              >更多回复</a
+                            >
+                            <span v-if="floorOf(c).loading" class="more-replies"
+                              >加载中...</span
+                            >
+                          </div>
+                        </CommentItem>
+                        <CommentPageEnd
+                          v-if="
+                            rightPanel === 'comments' &&
+                            showLyrics &&
+                            hasMoreComments &&
+                            !commentsLoading &&
+                            !commentLoadFailed
+                          "
+                          @load="loadComments"
+                        />
+                        <button
+                          v-if="commentLoadFailed"
+                          class="load-more"
+                          @click="loadComments"
+                          >重新加载评论</button
+                        >
+                        <div v-if="commentsLoading" class="list-hint"
+                          >加载中...</div
+                        >
+                        <div
+                          v-if="
+                            !commentsLoading &&
+                            !commentLoadFailed &&
+                            !comments.length
+                          "
+                          class="list-hint"
+                          >暂无评论</div
+                        >
+                      </div>
+                    </template>
+                    <template #composer>
+                      <div class="comment-input-bar">
+                        <div v-if="replyTo" class="replying-tip">
+                          回复 @{{ replyTo.user.nickname }}
+                          <a @click="cancelReply">取消</a>
+                        </div>
+                        <div class="row">
+                          <input
+                            v-model="commentInput"
+                            type="text"
+                            maxlength="140"
+                            :placeholder="
+                              replyTo
+                                ? `回复 @${replyTo.user.nickname}：`
+                                : '随乐而起，有感而发'
+                            "
+                            @keyup.enter="submitComment"
+                            @keydown.stop
+                          />
+                          <button
+                            :disabled="!commentInput.trim() || commentPosting"
+                            @click="submitComment"
+                            >发送</button
+                          >
+                        </div>
+                      </div>
+                    </template>
+                  </InterfaceLayout>
+                </div>
+              </transition>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+    </InterfaceLayout>
     <div
       class="close-button"
       @mousedown.left.prevent.stop="onCloseBtnMouseDown"
@@ -612,6 +912,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 // The lyrics page of Apple Music is so gorgeous, so I copy the design.
 // Some of the codes are from https://github.com/sl1673495/vue-netease-music
 
@@ -661,6 +962,7 @@ function hasDesktopView(slot) {
 export default {
   name: 'Lyrics',
   components: {
+    InterfaceLayout,
     PluginSlot,
     VueSlider,
     ButtonIcon,

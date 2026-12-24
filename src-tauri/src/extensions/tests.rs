@@ -71,6 +71,235 @@ fn v1_manifest() -> Value {
     })
 }
 
+fn v2_manifest() -> Value {
+    let mut value = v1_manifest();
+    value["manifestVersion"] = json!(2);
+    value["sdk"] = json!({"min": 2, "max": 2});
+    value["contributes"][1]["scope"] = json!("global");
+    value["themeEngine"] = json!({
+        "material": {"quality": "high", "blur": 32, "strength": 0.055, "dispersion": 0.012},
+        "motion": {"spring": {"stiffness": 180, "damping": 22}, "lyricAnchor": 0.46},
+        "ambient": {"enabled": true, "durationMs": 350}
+    });
+    value["optionalPermissions"] = json!(["visualization.read"]);
+    value
+}
+
+#[test]
+fn desktop_surface_respects_sdk_permissions_and_style_scope() {
+    let mut manifest: PluginManifest = serde_json::from_value(v2_manifest()).unwrap();
+    let mut view = json!({
+        "type": "Column",
+        "children": (["home", "explore", "library", "settings"].map(|name|json!({"type":"Region","name":name}))),
+        "surface": {
+            "groups":[{"id":"links","items":[{"action":"home","label":"主页"},{"action":"settings","label":"设置"}]}],
+            "rules":[{"selector":"& .track","style":"color:#aabbcc"}]
+        }
+    });
+    manifest.permissions.push("ui.layout.replace".into());
+    let check =
+        |m: &PluginManifest, v: &Value| super::manifest::validate_view(m, "client.navigation", v);
+    assert!(check(&manifest, &view).is_err());
+    manifest.manifest_version = 3;
+    check(&manifest, &view).unwrap();
+    view["surface"]["rules"][0]["style"] = json!("background:url(https://example.org)");
+    assert!(check(&manifest, &view).is_err());
+}
+
+#[test]
+#[ignore = "需用 YPM_TEST_THEME 指定外部桌面整包"]
+fn external_desktop_theme_round_trip() {
+    let file = std::env::var_os("YPM_TEST_THEME").unwrap();
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    let bytes = fs::read(file).unwrap();
+    let manifest = validate_archive(unpack_zip(&bytes).unwrap())
+        .unwrap()
+        .manifest;
+    store
+        .install_bytes(&bytes, "guest", &manifest.permissions, "local")
+        .unwrap();
+    let state = store.apply_theme("desktop", &manifest.id, "guest").unwrap();
+    assert_eq!(state.packages[0].theme_engine, manifest.theme_engine);
+    for slot in [
+        "theme.tokens",
+        "client.navigation",
+        "client.home",
+        "player.page",
+        "player.bar",
+    ] {
+        assert_eq!(state.selections.desktop.get(slot), Some(&manifest.id));
+    }
+    assert!(store.apply_theme("mobile", &manifest.id, "guest").is_err());
+    drop(store);
+    let reopened = ExtensionStore::open(root.clone());
+    let snapshot = reopened.get_state("guest").unwrap();
+    assert_eq!(
+        snapshot.selections.desktop.get("client.navigation"),
+        Some(&manifest.id)
+    );
+    let removed = reopened.uninstall(&manifest.id, "guest", true).unwrap();
+    assert!(removed.packages.is_empty());
+    assert!(removed.selections.desktop.is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn lumi_v2_can_be_applied_to_both_platforms_without_spectrum() {
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    let bytes = include_bytes!("../../../examples/themes/Lumi-2.ypmplugin");
+    let manifest = validate_archive(unpack_zip(bytes).unwrap())
+        .unwrap()
+        .manifest;
+    assert_eq!(manifest.manifest_version, 2);
+    store
+        .install_bytes(bytes, "guest", &manifest.permissions, "local")
+        .unwrap();
+    for platform in ["desktop", "mobile"] {
+        let state = store.apply_theme(platform, &manifest.id, "guest").unwrap();
+        let pkg = &state.packages[0];
+        assert!(pkg.enabled);
+        assert_eq!(pkg.theme_engine, manifest.theme_engine);
+        assert!(!pkg
+            .granted_permissions
+            .iter()
+            .any(|p| p == "visualization.read"));
+        let slots = if platform == "desktop" {
+            &state.selections.desktop
+        } else {
+            &state.selections.mobile
+        };
+        for key in ["theme.tokens", "player.page", "player.bar"] {
+            assert_eq!(slots.get(key), Some(&manifest.id));
+        }
+    }
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn theme_v2_hydrates_and_revokes_optional_spectrum_without_disabling_the_player() {
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    let plugin = v2_manifest();
+    let id = plugin["id"].as_str().unwrap();
+    let bytes = sample_zip_with_view(
+        plugin.clone(),
+        br#"{"type":"Glass","children":[{"type":"Visualizer","source":"spectrum"}]}"#,
+    );
+    let mut granted = validate_archive(unpack_zip(&bytes).unwrap())
+        .unwrap()
+        .manifest
+        .permissions;
+    let spectrum = ["visualization.read".to_owned()];
+    granted.extend_from_slice(&spectrum);
+    store
+        .install_bytes(&bytes, "guest", &granted, "local")
+        .unwrap();
+    let state = store.apply_theme("desktop", id, "guest").unwrap();
+    let pkg = &state.packages[0];
+    assert!(pkg.granted_permissions.contains(&spectrum[0]));
+    assert_eq!(pkg.views["views/player.json"]["type"], "Glass");
+    let hydrated = serde_json::to_value(pkg).unwrap();
+    assert_eq!(hydrated["manifestVersion"], 2);
+    assert_eq!(hydrated["themeEngine"], plugin["themeEngine"]);
+    let revoked = store
+        .update_permissions(id, "guest", &[], &spectrum)
+        .unwrap();
+    assert!(revoked.packages[0].enabled);
+    assert!(!revoked.packages[0]
+        .granted_permissions
+        .contains(&spectrum[0]));
+    store.mark_healthy().unwrap();
+    drop(store);
+    let store = ExtensionStore::open(root.clone());
+    let reloaded = store.get_state("guest").unwrap();
+    let pkg = &reloaded.packages[0];
+    assert!(pkg.enabled && pkg.revoked_permissions.contains(&spectrum[0]));
+    assert_eq!(pkg.theme_engine.as_ref(), Some(&plugin["themeEngine"]));
+    assert!(!store.get_state("account-9").unwrap().packages[0].enabled);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn theme_v2_rejects_unknown_nested_keys_bad_bounds_and_missing_permissions() {
+    let check = |value| {
+        let manifest = serde_json::from_value(value).unwrap();
+        manifest::validate_manifest_json(&manifest)
+    };
+    let mut metadata = v2_manifest();
+    metadata["contributes"] = json!([metadata["contributes"][1]]);
+    metadata["themeEngine"]["layout"] = json!({"barAlign": "center", "barWidth": 720});
+    metadata["permissions"] = json!(["ui.contribute", "ui.layout.replace", "playback.read"]);
+    metadata["optionalPermissions"] = json!([]);
+    // 纯主题也可以使用布局和环境光，不需要额外声明播放视图。
+    check(metadata.clone()).unwrap();
+    for required in [
+        json!(["ui.contribute", "playback.read"]),
+        json!(["ui.contribute", "ui.layout.replace"]),
+    ] {
+        metadata["permissions"] = required;
+        assert!(check(metadata.clone()).is_err());
+    }
+    for invalid in [
+        Value::Null,
+        json!([]),
+        json!({"material":{"shader":"url(#lens)"}}),
+        json!({"material":{"blur":1.5}}),
+        json!({"material":{"quality":"extreme"}}),
+        json!({"material":{"strength":0.13}}),
+        json!({"ambient":{"enabled":1}}),
+        json!({"ambient":{"opacity":-0.01}}),
+        json!({"motion":{"spring":{"constructor":1}}}),
+        json!({"motion":{"spring":{"damping":"5"}}}),
+        json!({"motion":{"spring":{"stiffness":421}}}),
+    ] {
+        let mut plugin = v2_manifest();
+        plugin["themeEngine"] = invalid;
+        assert!(check(plugin).unwrap_err().contains("INVALID_MANIFEST"));
+    }
+    let mut plugin = v2_manifest();
+    plugin["sdk"]["max"] = json!(1);
+    assert!(check(plugin).unwrap_err().contains("INCOMPATIBLE_VERSION"));
+    let mut missing = v2_manifest();
+    missing.as_object_mut().unwrap().remove("themeEngine");
+    assert!(check(missing).is_err());
+    let mut scoped = v2_manifest();
+    scoped["contributes"][1]["scope"] = json!("player.page");
+    assert!(check(scoped).is_err());
+    let mut old = v1_manifest();
+    old["themeEngine"] = Value::Null;
+    assert!(check(old).unwrap_err().contains("INCOMPATIBLE_VERSION"));
+}
+
+#[test]
+fn theme_v2_validates_view_capabilities_recursively() {
+    let validate = |manifest, node| {
+        let zip = sample_zip_with_view(manifest, &serde_json::to_vec(&node).unwrap());
+        validate_archive(unpack_zip(&zip).unwrap())
+    };
+    let spectrum = json!({"type":"Row","children":[{"type":"Visualizer","source":"spectrum"}]});
+    assert!(validate(v1_manifest(), json!({"type":"Glass"})).is_err());
+    assert!(validate(v1_manifest(), spectrum.clone()).is_err());
+    assert!(validate(
+        v1_manifest(),
+        json!({"type":"Visualizer","source":"progress"})
+    )
+    .is_ok());
+    assert!(validate(v2_manifest(), json!({"type":"Visualizer","source":"audio"})).is_err());
+    let mut plugin = v2_manifest();
+    plugin["optionalPermissions"] = json!([]);
+    assert!(validate(plugin.clone(), spectrum.clone()).is_err());
+    plugin["permissions"] = json!(["ui.player.replace", "ui.contribute", "visualization.read"]);
+    plugin["themeEngine"] = json!({});
+    assert!(validate(plugin.clone(), spectrum.clone()).is_err());
+    plugin["permissions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("playback.read"));
+    assert!(validate(plugin, spectrum).is_ok());
+}
+
 #[test]
 fn desktop_layout_can_be_replaced_and_cleared_by_another_theme() {
     let root = temp_root();
@@ -964,4 +1193,132 @@ fn crash_after_save_registry_recovers_cleanly_on_restart() {
     let state = recovered.get_state("account-1").unwrap();
     assert_eq!(state.packages[0].version, "1.0.0");
     fs::remove_dir_all(root).unwrap();
+}
+
+fn interface_manifest() -> Value {
+    let mut m = v2_manifest();
+    m["manifestVersion"] = json!(3);
+    m["sdk"] = json!({"min": 3, "max": 3});
+    m["contributes"][0]["slot"] = json!("client.interface");
+    m["permissions"] = json!([
+        "ui.layout.replace",
+        "ui.contribute",
+        "ui.player.replace",
+        "playback.control",
+        "playback.read",
+        "queue.read",
+        "lyrics.read"
+    ]);
+    m
+}
+
+#[test]
+fn desktop_interface_installs_default_templates_as_an_external_theme() {
+    let manifest = interface_manifest();
+    let mut templates = Map::new();
+    for source in super::interface::SOURCES {
+        let group: Map<String, Value> = serde_json::from_str(source).unwrap();
+        templates.extend(group);
+    }
+    let osd: Value =
+        serde_json::from_str(include_str!("../../../contracts/plugins/osd.v3.json")).unwrap();
+    let view = json!({"type":"Interface","templates":templates,"osd":osd,
+        "rules":[{"target":"menu","selector":"& .item","style":"color:#112233"}]});
+    let bytes = sample_zip_with_view(manifest, &serde_json::to_vec(&view).unwrap());
+    let pkg = validate_archive(unpack_zip(&bytes).unwrap()).unwrap();
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    store
+        .install_bytes(&bytes, "guest", &pkg.manifest.permissions, "local")
+        .unwrap();
+    let snapshot = store
+        .apply_theme("desktop", &pkg.manifest.id, "guest")
+        .unwrap();
+    assert_eq!(
+        snapshot.selections.desktop.get("client.interface"),
+        Some(&pkg.manifest.id)
+    );
+    assert_eq!(snapshot.packages[0].views["views/player.json"], view);
+    assert!(!snapshot.selections.mobile.contains_key("client.interface"));
+    drop(store);
+    let reopened = ExtensionStore::open(root.clone());
+    assert_eq!(
+        reopened.get_state("guest").unwrap().packages[0].views["views/player.json"],
+        view
+    );
+    let restored = reopened.uninstall(&pkg.manifest.id, "guest", true).unwrap();
+    assert!(restored.selections.desktop.is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn desktop_interface_accepts_distributed_default_package() {
+    let bytes = include_bytes!("../../../examples/themes/Default.ypmplugin");
+    let pkg = validate_archive(unpack_zip(bytes).unwrap()).unwrap();
+    let root = temp_root();
+    let store = ExtensionStore::open(root.clone());
+    store
+        .install_bytes(bytes, "guest", &pkg.manifest.permissions, "local")
+        .unwrap();
+    let state = store
+        .apply_theme("desktop", &pkg.manifest.id, "guest")
+        .unwrap();
+    for key in ["client.interface", "theme.tokens"] {
+        assert_eq!(state.selections.desktop.get(key), Some(&pkg.manifest.id));
+    }
+    let view = &state.packages[0].views["interface.json"];
+    for source in super::interface::SOURCES {
+        let group: Map<String, Value> = serde_json::from_str(source).unwrap();
+        for (name, parts) in group {
+            assert_eq!(view["templates"][&name], parts);
+        }
+    }
+    drop(store);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn desktop_interface_validates_nested_parts_permissions_and_rules() {
+    let mut manifest: PluginManifest = serde_json::from_value(interface_manifest()).unwrap();
+    let check =
+        |m: &PluginManifest, v: Value| super::manifest::validate_view(m, "client.interface", &v);
+    let valid = json!({"type":"Interface","templates":{"player.bar":[
+        {"type":"Row","children":[{"type":"Part","name":"controls"},{"type":"Omit","name":"progress"}]}
+    ]}});
+    check(&manifest, valid.clone()).unwrap();
+    check(&manifest, json!({"type":"Interface","templates":{}})).unwrap();
+    for bad in [
+        json!({"type":"Interface","templates":{"page.login":[{"type":"Omit","name":"branding"},{"type":"Part","name":"choices"}]}}),
+        json!({"type":"Interface","templates":{"player.bar":[{"type":"Part","name":"controls"},{"type":"Part","name":"controls"}]}}),
+        json!({"type":"Interface","templates":{"menu.content":[{"type":"When","bind":"show","children":[{"type":"Box","children":[{"type":"Part","name":"items"}]}]}]}}),
+        json!({"type":"Interface","templates":{"menu.content":[{"type":"Part","name":"items"},{"type":"Each","bind":"list","children":[{"type":"Each","bind":"item","children":[{"type":"Text"}]}]}]}}),
+        json!({"type":"Interface","templates":{"menu.content":[{"type":"Part","name":"items","onclick":"unexpected"}]}}),
+        json!({"type":"Interface","templates":{"button.twoTone":[{"type":"Part","name":"icon"},{"type":"Part","name":"label"},{"type":"Button","toggle":"active"}]}}),
+        json!({"type":"Interface","templates":{},"osd":{"sizePercent":151}}),
+        json!({"type":"Interface","templates":{},"rules":[{"selector":"body","style":"position:fixed"}]}),
+    ] {
+        assert!(check(&manifest, bad).is_err());
+    }
+    let mut nested = json!({"type":"Part","name":"items","index":1});
+    let menu = |node: Value| json!({"type":"Interface","templates":{"menu.content":[node]}});
+    for _ in 1..8 {
+        nested = json!({"type":"Box","children":[nested]});
+    }
+    let animated = |frames: Value| {
+        menu(json!({"type":"Glass","frames":frames,"children":[{"type":"Part","name":"items"}]}))
+    };
+    check(
+        &manifest,
+        animated(json!([{"x":-320,"opacity":0},{"scale":100}])),
+    )
+    .unwrap();
+    for invalid in [json!([{}]), json!([{},{"y":321}]), json!([{},{"html":1}])] {
+        assert!(check(&manifest, animated(invalid)).is_err());
+    }
+    check(&manifest, menu(nested.clone())).unwrap();
+    assert!(check(&manifest, menu(json!({"type":"Box","children":[nested]}))).is_err());
+    manifest.permissions.retain(|p| p != "ui.player.replace");
+    assert!(check(&manifest, valid).is_err());
+    manifest.contributes[0].platform = Some("mobile".into());
+    assert!(super::manifest::validate_manifest_json(&manifest).is_err());
 }

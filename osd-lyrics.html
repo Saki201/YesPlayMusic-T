@@ -180,15 +180,40 @@
       }
 
       #line {
-        font-weight: 700;
+        order: var(--osd-main-order, 0);
+        font-weight: var(--osd-main-weight, 700);
         line-height: 1.35;
       }
       #tline {
-        font-weight: 600;
+        order: var(--osd-sub-order, 1);
+        font-weight: var(--osd-sub-weight, 600);
+        opacity: var(--osd-sub-opacity, 1);
         line-height: 1.3;
       }
       #tline.hidden {
         display: none;
+      }
+
+      /* 歌词节点随切句创建。动效作用于子节点，保留外层跑马灯位移和逐字测宽。 */
+      @media (prefers-reduced-motion: no-preference) {
+        #root[data-motion='fade'] .lyric-track > * {
+          animation: osd-fade var(--osd-duration) var(--osd-curve);
+        }
+        #root[data-motion='rise'] .lyric-track > * {
+          animation: osd-rise var(--osd-duration) var(--osd-curve);
+        }
+        #root[data-motion='zoom'] .lyric-track > * {
+          animation: osd-zoom var(--osd-duration) var(--osd-curve);
+        }
+      }
+      @keyframes osd-fade {
+        from { opacity: 0; }
+      }
+      @keyframes osd-rise {
+        from { opacity: 0; transform: translateY(0.22em); }
+      }
+      @keyframes osd-zoom {
+        from { opacity: 0; transform: scaleY(0.78); }
       }
 
       /* ---------- 整句模式：多色渐变字 ---------- */
@@ -214,8 +239,8 @@
       }
       .lyric-text.next-preview {
         background-image: none;
-        color: rgba(255, 255, 255, 0.56);
-        -webkit-text-fill-color: rgba(255, 255, 255, 0.56);
+        color: var(--osd-preview, rgba(255, 255, 255, 0.56));
+        -webkit-text-fill-color: var(--osd-preview, rgba(255, 255, 255, 0.56));
         opacity: 0.85;
       }
       body.align-left #root {
@@ -250,8 +275,8 @@
         display: inline-block;
         vertical-align: top;
         line-height: inherit;
-        color: rgba(255, 255, 255, 0.45);
-        -webkit-text-fill-color: rgba(255, 255, 255, 0.45);
+        color: var(--osd-base, rgba(255, 255, 255, 0.45));
+        -webkit-text-fill-color: var(--osd-base, rgba(255, 255, 255, 0.45));
         white-space: nowrap;
         paint-order: stroke fill;
         -webkit-text-stroke: var(--stroke-w, 0.6px) rgba(0, 0, 0, 0.32);
@@ -286,8 +311,8 @@
         -webkit-text-stroke: var(--stroke-w, 0.6px) rgba(0, 0, 0, 0.32);
       }
       .words-mode.tlyric .words-base {
-        color: rgba(255, 255, 255, 0.32);
-        -webkit-text-fill-color: rgba(255, 255, 255, 0.32);
+        color: var(--osd-base, rgba(255, 255, 255, 0.32));
+        -webkit-text-fill-color: var(--osd-base, rgba(255, 255, 255, 0.32));
       }
       .words-mode.tlyric .hl-clip .hl-inner {
         opacity: 0.92;
@@ -371,6 +396,7 @@
     <script type="module">
       import { activeLyricIndex } from './src/utils/lyrics.js';
       import { receiveOsdTheme } from './src/extensions/osdTheme.js';
+      import { applyOsdPresentation, defaultOsd, osdMetrics } from './src/extensions/osdPresentation.js';
       (function () {
         var PLAY_D = 'M8 5v14l11-7z';
         var PAUSE_D = 'M6 19h4V5H6zm8-14v14h4V5z';
@@ -415,6 +441,10 @@
         var themeFont = '';
         var alignMode = 'center'; // left | center | right
         var layoutMode = 'double'; // single | double
+        var presentation = defaultOsd;
+        var metrics = osdMetrics(presentation, fontSize, layoutMode, alignMode);
+        var root = document.getElementById('root');
+        applyOsdPresentation(root, presentation);
         var strokeWidth = 0.6;
         var showTranslation = true;
         var lastWordKey = '';
@@ -522,7 +552,7 @@
               colors[i] + ' ' + Math.round((i / (colors.length - 1)) * 100) + '%'
             );
           }
-          return 'linear-gradient(90deg, ' + parts.join(', ') + ')';
+          return 'linear-gradient(' + presentation.angle + 'deg, ' + parts.join(', ') + ')';
         }
 
         function applyColors() {
@@ -1080,7 +1110,7 @@
         }
 
         function resolveSubLine(line, idx) {
-          if (layoutMode === 'single') {
+          if (metrics.layout === 'single') {
             return { text: '', isNextPreview: false };
           }
           if (showTranslation && line && line.tr) {
@@ -1669,8 +1699,9 @@
 
         // ---- 字体 / 配置 ----
         function applyFont(forceHeight) {
-          elLine.style.fontSize = fontSize + 'px';
-          elTline.style.fontSize = Math.round(fontSize * 0.55) + 'px';
+          metrics = osdMetrics(presentation, fontSize, layoutMode, alignMode);
+          elLine.style.fontSize = metrics.primary + 'px';
+          elTline.style.fontSize = metrics.secondary + 'px';
           document.body.style.fontFamily = themeFont || (fontFamily
             ? fontFamily + ", 'Microsoft YaHei', system-ui, sans-serif"
             : "'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif");
@@ -1679,18 +1710,13 @@
             Math.max(0, Math.min(2.5, Number(strokeWidth) || 0)) + 'px'
           );
           document.body.classList.remove('align-left', 'align-right');
-          if (alignMode === 'left') document.body.classList.add('align-left');
-          else if (alignMode === 'right') document.body.classList.add('align-right');
+          if (metrics.align === 'left') document.body.classList.add('align-left');
+          else if (metrics.align === 'right') document.body.classList.add('align-right');
           fitWindowHeight(!!forceHeight);
           requestAnimationFrame(relayoutCurrentLine);
         }
         function fitWindowHeight(force) {
-          var secondLineH = layoutMode === 'single' ? 0 : 6 + fontSize * 0.55 * 1.3;
-          var h = Math.ceil(38 + fontSize * 1.35 + secondLineH + 12) + 8;
-          invoke('osdHeight', [
-            Math.max(h, layoutMode === 'single' ? 84 : 100),
-            !!force,
-          ]).catch(function () {});
+          invoke('osdHeight', [metrics.height, !!force]).catch(function () {});
         }
         function setLockedUI(locked) {
           document.body.classList.toggle('locked', locked);
@@ -1905,11 +1931,21 @@
         });
 
         // ---- 初始化 ----
-        receiveOsdTheme(function (colors, font) {
+        receiveOsdTheme(function (colors, font, osd) {
+          var previousLayout = metrics.layout;
+          presentation = osd;
+          applyOsdPresentation(root, presentation);
           themeColors = colors;
           themeFont = font;
           applyColors();
           applyFont();
+          // 暂停时也要立即移除或还原译文，避免沿用切换前的歌词 DOM。
+          if (metrics.layout !== previousLayout) {
+            lastWordKey = '';
+            curIdx = -2;
+            renderMode = '';
+            renderOnce();
+          }
         });
         applyColors();
         setPlainLine('等待播放…', '');

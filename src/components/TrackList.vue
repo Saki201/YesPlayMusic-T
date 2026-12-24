@@ -1,70 +1,108 @@
 <template>
   <div class="track-list">
     <ContextMenu ref="menu">
-      <div v-show="type !== 'cloudDisk'" class="item-info">
-        <img
-          :src="$filters.resizeImage(rightClickedTrackComputed.al.picUrl, 224)"
-          loading="lazy"
-        />
-        <div class="info">
-          <div class="title">{{ rightClickedTrackComputed.name }}</div>
-          <div class="subtitle">{{ rightClickedTrackComputed.ar[0].name }}</div>
-        </div>
-      </div>
-      <hr v-show="type !== 'cloudDisk'" />
-      <div class="item" @click="play">{{ $t('contextMenu.play') }}</div>
-      <div class="item" @click="addToQueue">{{
-        $t('contextMenu.addToQueue')
-      }}</div>
-      <div
-        v-if="extraContextMenuItem.includes('removeTrackFromQueue')"
-        class="item"
-        @click="removeTrackFromQueue"
-        >从队列删除</div
+      <InterfaceLayout
+        name="track.menu"
+        :values="{
+          title: rightClickedTrackComputed.name,
+          liked: isRightClickedTrackLiked,
+          kind: type,
+        }"
+        :actions="{ play, enqueue: addToQueue }"
       >
-      <hr v-show="type !== 'cloudDisk'" />
-      <div
-        v-show="!isRightClickedTrackLiked && type !== 'cloudDisk'"
-        class="item"
-        @click="like"
-      >
-        {{ $t('contextMenu.saveToMyLikedSongs') }}
-      </div>
-      <div
-        v-show="isRightClickedTrackLiked && type !== 'cloudDisk'"
-        class="item"
-        @click="like"
-      >
-        {{ $t('contextMenu.removeFromMyLikedSongs') }}
-      </div>
-      <div
-        v-if="extraContextMenuItem.includes('removeTrackFromPlaylist')"
-        class="item"
-        @click="removeTrackFromPlaylist"
-        >从歌单中删除</div
-      >
-      <div
-        v-show="type !== 'cloudDisk'"
-        class="item"
-        @click="addTrackToPlaylist"
-        >{{ $t('contextMenu.addToPlaylist') }}</div
-      >
-      <div v-show="type !== 'cloudDisk'" class="item" @click="copyLink">{{
-        $t('contextMenu.copyUrl')
-      }}</div>
-      <div
-        v-if="isTauri && !rightClickedTrack._local && type !== 'cloudDisk'"
-        class="item"
-        @click="enqueueTrackToDownload"
-      >
-        加入多线程下载队列
-      </div>
-      <div
-        v-if="extraContextMenuItem.includes('removeTrackFromCloudDisk')"
-        class="item"
-        @click="removeTrackFromCloudDisk"
-        >从云盘中删除</div
-      >
+        <template #summary>
+          <div v-show="type !== 'cloudDisk'" class="item-info">
+            <img
+              :src="
+                $filters.resizeImage(rightClickedTrackComputed.al.picUrl, 224)
+              "
+              loading="lazy"
+            />
+            <div class="info">
+              <div class="title">{{ rightClickedTrackComputed.name }}</div>
+              <div class="subtitle">{{
+                rightClickedTrackComputed.ar[0].name
+              }}</div>
+            </div>
+          </div>
+        </template>
+        <template #summaryDivider>
+          <hr v-show="type !== 'cloudDisk'" />
+        </template>
+        <template #play>
+          <div class="item" @click="play">{{ $t('contextMenu.play') }}</div>
+        </template>
+        <template #enqueue>
+          <div class="item" @click="addToQueue">{{
+            $t('contextMenu.addToQueue')
+          }}</div>
+        </template>
+        <template #removeFromQueue>
+          <div
+            v-if="extraContextMenuItem.includes('removeTrackFromQueue')"
+            class="item"
+            @click="removeTrackFromQueue"
+            >从队列删除</div
+          >
+        </template>
+        <template #actionsDivider>
+          <hr v-show="type !== 'cloudDisk'" />
+        </template>
+        <template #like>
+          <div
+            v-show="!isRightClickedTrackLiked && type !== 'cloudDisk'"
+            class="item"
+            @click="like"
+          >
+            {{ $t('contextMenu.saveToMyLikedSongs') }}
+          </div>
+          <div
+            v-show="isRightClickedTrackLiked && type !== 'cloudDisk'"
+            class="item"
+            @click="like"
+          >
+            {{ $t('contextMenu.removeFromMyLikedSongs') }}
+          </div>
+        </template>
+        <template #removeFromPlaylist>
+          <div
+            v-if="extraContextMenuItem.includes('removeTrackFromPlaylist')"
+            class="item"
+            @click="removeTrackFromPlaylist"
+            >从歌单中删除</div
+          >
+        </template>
+        <template #addToPlaylist>
+          <div
+            v-show="type !== 'cloudDisk'"
+            class="item"
+            @click="addTrackToPlaylist"
+            >{{ $t('contextMenu.addToPlaylist') }}</div
+          >
+        </template>
+        <template #copyLink>
+          <div v-show="type !== 'cloudDisk'" class="item" @click="copyLink">{{
+            $t('contextMenu.copyUrl')
+          }}</div>
+        </template>
+        <template #download>
+          <div
+            v-if="isTauri && !rightClickedTrack._local && type !== 'cloudDisk'"
+            class="item"
+            @click="enqueueTrackToDownload"
+          >
+            加入多线程下载队列
+          </div>
+        </template>
+        <template #removeFromCloud>
+          <div
+            v-if="extraContextMenuItem.includes('removeTrackFromCloudDisk')"
+            class="item"
+            @click="removeTrackFromCloudDisk"
+            >从云盘中删除</div
+          >
+        </template>
+      </InterfaceLayout>
     </ContextMenu>
 
     <div ref="listRoot" :style="outerListStyles">
@@ -120,6 +158,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapActions, mapMutations, mapState } from 'vuex';
 import { createDragAutoScroll } from '@/utils/dragAutoScroll';
 import { isAccountLoggedIn } from '@/utils/auth';
@@ -140,10 +179,7 @@ import {
 
 export default {
   name: 'TrackList',
-  components: {
-    TrackListItem,
-    ContextMenu,
-  },
+  components: { InterfaceLayout, TrackListItem, ContextMenu },
   props: {
     tracks: {
       type: Array,

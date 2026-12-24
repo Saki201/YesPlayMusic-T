@@ -144,6 +144,7 @@ pub struct PackagePreview {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HydratedPackage {
+    pub manifest_version: u32,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -155,6 +156,8 @@ pub struct HydratedPackage {
     pub entry: Option<PluginEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assets: Option<ThemeAssets>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_engine: Option<Value>,
     pub contributes: Vec<Contribution>,
     pub permissions: Vec<String>,
     pub optional_permissions: Vec<String>,
@@ -250,7 +253,9 @@ pub(crate) fn hydrate_package(
             if let Ok(norm) = validate_entry_path(view_path) {
                 if let Ok(bytes) = fs::read(dir.join(&norm)) {
                     if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
-                        views.insert(view_path.clone(), val);
+                        if manifest::validate_view(&rec.manifest, &contrib.slot, &val).is_ok() {
+                            views.insert(view_path.clone(), val);
+                        }
                     }
                 }
             }
@@ -285,6 +290,7 @@ pub(crate) fn hydrate_package(
         rec.manifest.config.schema_version,
     );
     HydratedPackage {
+        manifest_version: rec.manifest.manifest_version,
         id: rec.id.clone(),
         name: rec.manifest.name.clone(),
         version: rec.version.clone(),
@@ -295,6 +301,7 @@ pub(crate) fn hydrate_package(
         targets: rec.manifest.targets.clone(),
         entry: rec.manifest.entry.clone(),
         assets: rec.manifest.assets.clone(),
+        theme_engine: rec.manifest.theme_engine.clone(),
         contributes: rec.manifest.contributes.clone(),
         permissions: rec.manifest.permissions.clone(),
         optional_permissions: rec.manifest.optional_permissions.clone(),

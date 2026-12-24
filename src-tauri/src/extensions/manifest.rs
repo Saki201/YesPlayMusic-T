@@ -1,16 +1,17 @@
-//! 插件清单 v1、声明式视图 AST、主题 Token 与配置迁移规则校验。
+//! 插件清单、声明式视图 AST、主题 Token 与配置迁移规则校验。
 //!
-//! 所有规则与 `contracts/plugins/v1.json` 保持严格一致。
+//! 基础协议与主题引擎扩展共用 `contracts/plugins/` 下的跨端定义。
 
 use crate::extensions::archive::{validate_entry_path, ArchiveContents};
 use crate::extensions::assets::ThemeAssets;
+use crate::extensions::theme_engine;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
-pub const HOST_SDK_VERSION: u32 = 1;
+pub const HOST_SDK_VERSION: u32 = 3;
 pub const MAX_TREE_DEPTH: usize = 8;
 pub const MAX_NODES: usize = 96;
 pub const MAX_SCRIPT_BYTES: usize = 262_144;
@@ -51,8 +52,23 @@ pub fn capability_supports_manifest(
     {
         return false;
     }
+    if kind == "permissions" {
+        if id == "visualization.read" && manifest.manifest_version < 2 {
+            return false;
+        }
+        if manifest.manifest_version >= 2 {
+            if let Some(engine) = &manifest.theme_engine {
+                if (id == "ui.layout.replace" && engine["layout"].is_object())
+                    || (id == "playback.read" && engine["ambient"]["enabled"] == true)
+                {
+                    return true;
+                }
+            }
+        }
+    }
     let has_view = manifest.contributes.iter().any(|contribution| {
-        slot_required_permission(&contribution.slot) == Some("ui.player.replace")
+        (slot_required_permission(&contribution.slot) == Some("ui.player.replace")
+            || (manifest.manifest_version == 3 && contribution.slot == "client.interface"))
             && contribution.view.is_some()
     });
     let has_theme = manifest
@@ -113,6 +129,10 @@ fn matches_target(targets: &[String], contribution: &Contribution) -> bool {
 
 pub fn unsupported_required_capabilities(manifest: &PluginManifest) -> Vec<String> {
     let mut unsupported = Vec::new();
+    // 旧客户端写回的注册表可能丢失新字段。保留记录供更新或卸载，禁止启用残缺的主题。
+    if theme_engine::validate_manifest(manifest).is_err() {
+        unsupported.push("manifest:themeEngine".into());
+    }
     for permission in &manifest.permissions {
         if !capability_supports_manifest("permissions", permission, manifest, true) {
             unsupported.push(format!("permission:{permission}"));
@@ -140,26 +160,7 @@ pub fn unsupported_optional_permissions(manifest: &PluginManifest) -> Vec<String
         .cloned()
         .collect()
 }
-pub const ALLOWED_NODE_TYPES: &[&str] = &[
-    "Stack",
-    "Row",
-    "Column",
-    "Card",
-    "Spacer",
-    "Divider",
-    "Text",
-    "Badge",
-    "Cover",
-    "TrackInfo",
-    "PlaybackControls",
-    "ProgressBar",
-    "VolumeControl",
-    "LyricsView",
-    "QueuePreview",
-    "Visualizer",
-    "ActionButton",
-    "SlotEmbed",
-];
+
 // 与前端共用同一份主题白名单，包内不能声明选择器或任意 CSS。
 fn theme_contract() -> &'static Value {
     static CONTRACT: OnceLock<Value> = OnceLock::new();
@@ -315,6 +316,12 @@ pub struct PluginManifest {
     pub entry: Option<PluginEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assets: Option<ThemeAssets>,
+    #[serde(
+        default,
+        deserialize_with = "theme_engine::deserialize_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub theme_engine: Option<Value>,
     pub contributes: Vec<Contribution>,
     #[serde(default)]
     pub permissions: Vec<String>,
@@ -333,7 +340,7 @@ pub struct ValidatedPackage {
 
 pub fn slot_required_permission(slot: &str) -> Option<&'static str> {
     match slot {
-        "client.navigation" | "client.home" | "client.playlist" | "client.album"
+        "client.interface" | "client.navigation" | "client.home" | "client.playlist" | "client.album"
         | "client.search" | "client.library" | "client.settings" => Some("ui.layout.replace"),
         "player.page" | "player.bar" | "player.cover" | "player.lyrics" | "player.progress"
         | "player.queue" => Some("ui.player.replace"),
@@ -514,7 +521,12 @@ fn validate_client_layout(slot: &str, root: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_view_node(node: &Value, depth: usize, count: &mut usize) -> Result<(), String> {
+fn validate_view_node(
+    manifest: &PluginManifest,
+    node: &Value,
+    depth: usize,
+    count: &mut usize,
+) -> Result<(), String> {
     if depth > MAX_TREE_DEPTH {
         return Err("INVALID_MANIFEST: 声明式布局嵌套层级超出上限".into());
     }
@@ -529,9 +541,10 @@ fn validate_view_node(node: &Value, depth: usize, count: &mut usize) -> Result<(
         .get("type")
         .and_then(Value::as_str)
         .ok_or("INVALID_MANIFEST: 声明式布局节点缺少 type")?;
-    if !ALLOWED_NODE_TYPES.contains(&node_type) {
+    if !contains_string(&theme_contract()["nodeTypes"], node_type) {
         return Err(format!("INVALID_MANIFEST: 未允许的组件类型 ({node_type})"));
     }
+    theme_engine::validate_node(manifest, node_type, node)?;
     if node_type == "SlotEmbed" {
         let slot = obj.get("slot").and_then(Value::as_str);
         if !slot.is_some_and(|id| capability_registry()["embeddedSlots"][id].is_object())
@@ -550,16 +563,32 @@ fn validate_view_node(node: &Value, depth: usize, count: &mut usize) -> Result<(
             .as_array()
             .ok_or("INVALID_MANIFEST: children 必须是数组")?;
         for child in arr {
-            validate_view_node(child, depth + 1, count)?;
+            validate_view_node(manifest, child, depth + 1, count)?;
         }
     }
     Ok(())
 }
 
-pub fn validate_manifest_json(manifest: &PluginManifest) -> Result<(), String> {
-    if manifest.manifest_version != 1 {
-        return Err("INCOMPATIBLE_VERSION: 不支持的清单版本".into());
+pub(super) fn validate_view(
+    manifest: &PluginManifest,
+    slot: &str,
+    node: &Value,
+) -> Result<(), String> {
+    if slot == "client.interface" {
+        return super::interface::validate(node, manifest);
     }
+    if slot.starts_with("client.") {
+        if let Some(surface) = node.get("surface") {
+            super::surface::validate(surface, slot, manifest)?;
+        }
+        validate_client_layout(slot, node)
+    } else {
+        validate_view_node(manifest, node, 1, &mut 0)
+    }
+}
+
+pub fn validate_manifest_json(manifest: &PluginManifest) -> Result<(), String> {
+    theme_engine::validate_manifest(manifest)?;
     if !valid_plugin_id(&manifest.id) {
         return Err("INVALID_MANIFEST: 插件 ID 须为反向域名格式且不可使用 builtin.*".into());
     }
@@ -568,12 +597,6 @@ pub fn validate_manifest_json(manifest: &PluginManifest) -> Result<(), String> {
     }
     if Version::parse(&manifest.version).is_err() {
         return Err("INVALID_MANIFEST: 插件版本号须符合 SemVer".into());
-    }
-    if manifest.sdk.min == 0
-        || manifest.sdk.max < manifest.sdk.min
-        || !(manifest.sdk.min..=manifest.sdk.max).contains(&HOST_SDK_VERSION)
-    {
-        return Err("INCOMPATIBLE_VERSION: 插件声明的 SDK 版本范围与当前宿主 v1 不兼容".into());
     }
     if manifest.targets.is_empty()
         || !manifest
@@ -616,6 +639,11 @@ pub fn validate_manifest_json(manifest: &PluginManifest) -> Result<(), String> {
         .and_then(|e| e.worker.as_deref())
         .is_some();
     for contrib in &manifest.contributes {
+        if contrib.slot == "client.interface"
+            && (manifest.manifest_version != 3 || contrib.platform.as_deref() != Some("desktop"))
+        {
+            return Err("INVALID_MANIFEST: client.interface 仅支持清单 v3 和 desktop".into());
+        }
         let Some(req_perm) = slot_required_permission(&contrib.slot) else {
             return Err(format!("INVALID_MANIFEST: 未允许的槽位 ({})", contrib.slot));
         };
@@ -690,11 +718,7 @@ pub fn validate_archive(archive: ArchiveContents) -> Result<ValidatedPackage, St
                 .ok_or_else(|| format!("INVALID_MANIFEST: 缺少声明的视图文件 ({norm})"))?;
             let parsed: Value = serde_json::from_slice(raw)
                 .map_err(|e| format!("INVALID_MANIFEST: 视图 JSON 无效 ({norm}: {e})"))?;
-            if contrib.slot.starts_with("client.") {
-                validate_client_layout(&contrib.slot, &parsed)?;
-            } else {
-                validate_view_node(&parsed, 1, &mut 0)?;
-            }
+            validate_view(&manifest, &contrib.slot, &parsed)?;
         }
         if let Some(token_path) = &contrib.tokens {
             let norm = validate_entry_path(token_path)?;

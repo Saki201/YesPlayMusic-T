@@ -5,31 +5,58 @@
         <video ref="videoPlayer" class="plyr"></video>
       </div>
       <div class="video-info">
-        <div class="title">
-          <router-link :to="'/artist/' + mv.data.artistId">{{
-            mv.data.artistName
-          }}</router-link>
-          -
-          {{ mv.data.name }}
-          <div class="buttons">
-            <button-icon class="button" @click="likeMV">
-              <svg-icon v-if="mv.subed" icon-class="heart-solid"></svg-icon>
-              <svg-icon v-else icon-class="heart"></svg-icon>
-            </button-icon>
-            <button-icon class="button" @click="openMenu">
-              <svg-icon icon-class="more"></svg-icon>
-            </button-icon>
-          </div>
-        </div>
-        <div class="info">
-          {{ $filters.formatPlayCount(mv.data.playCount) }} Views ·
-          {{ mv.data.publishTime }}
-        </div>
+        <InterfaceLayout
+          name="page.mv"
+          :values="{ title: mv.data.name, artist: mv.data.artistName }"
+        >
+          <template #heading>
+            <div class="title">
+              <router-link :to="'/artist/' + mv.data.artistId">{{
+                mv.data.artistName
+              }}</router-link>
+              -
+              {{ mv.data.name }}
+              <div class="buttons">
+                <InterfaceLayout name="page.mvActions">
+                  <template #like>
+                    <button-icon class="button" @click="likeMV">
+                      <svg-icon
+                        v-if="mv.subed"
+                        icon-class="heart-solid"
+                      ></svg-icon>
+                      <svg-icon v-else icon-class="heart"></svg-icon>
+                    </button-icon>
+                  </template>
+                  <template #more>
+                    <button-icon class="button" @click="openMenu">
+                      <svg-icon icon-class="more"></svg-icon>
+                    </button-icon>
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </div>
+          </template>
+          <template #statistics>
+            <div class="info">
+              {{ $filters.formatPlayCount(mv.data.playCount) }} Views ·
+              {{ mv.data.publishTime }}
+            </div>
+          </template>
+        </InterfaceLayout>
       </div>
     </div>
     <div class="more-video">
-      <div class="section-title">{{ $t('mv.moreVideo') }}</div>
-      <MvRow :mvs="simiMvs" />
+      <InterfaceLayout
+        name="page.mvRelated"
+        :values="{ count: simiMvs.length }"
+      >
+        <template #heading>
+          <div class="section-title">{{ $t('mv.moreVideo') }}</div>
+        </template>
+        <template #videos>
+          <MvRow :read-autoplay="() => player?.playing" :mvs="simiMvs" />
+        </template>
+      </InterfaceLayout>
     </div>
     <ContextMenu ref="mvMenu">
       <div class="item" @click="copyUrl(mv.data.id)">{{
@@ -43,6 +70,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mvDetail, mvUrl, simiMv, likeAMV } from '@/api/mv';
 import { isAccountLoggedIn } from '@/utils/auth';
 import NProgress from 'nprogress';
@@ -58,11 +86,7 @@ import { mapActions } from 'vuex';
 
 export default {
   name: 'Mv',
-  components: {
-    MvRow,
-    ButtonIcon,
-    ContextMenu,
-  },
+  components: { InterfaceLayout, MvRow, ButtonIcon, ContextMenu },
   beforeRouteUpdate(to, from, next) {
     this.getData(to.params.id);
     next();

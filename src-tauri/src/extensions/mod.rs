@@ -19,6 +19,9 @@ mod migration;
 mod permissions;
 mod registry;
 pub mod runtime;
+mod surface;
+mod interface;
+mod theme_engine;
 
 #[cfg(test)]
 mod tests;

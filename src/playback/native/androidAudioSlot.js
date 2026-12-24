@@ -816,6 +816,11 @@ export class AndroidNativeAudioSlot {
     }
   }
 
+  readSpectrum() {
+    if (!this.playing() || !this._slotId) return null;
+    return parseJsonSafe(this._bridge.nativeReadSpectrum?.(this._slotId));
+  }
+
   state() {
     return this._state;
   }

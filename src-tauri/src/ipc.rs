@@ -439,6 +439,16 @@ pub async fn ipc_send(
             });
         }
         #[cfg(desktop)]
+        "osdQueueBounds" if window.label() == "main" => {
+            let rect = serde_json::from_value::<Option<[f64; 4]>>(
+                args.first().cloned().unwrap_or(Value::Null),
+            )
+            .map_err(|_| "INVALID_ARGUMENT: 无效的队列区域")?;
+            let handle = app.clone();
+            app.run_on_main_thread(move || osd::set_queue_bounds(&handle, rect))
+                .map_err(|e| e.to_string())?;
+        }
+        #[cfg(desktop)]
         "osdLock" => {
             let locked = args.first().and_then(|v| v.as_bool()).unwrap_or(true);
             osd::set_locked(&app, locked);

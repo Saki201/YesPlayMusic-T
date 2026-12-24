@@ -5,1779 +5,2066 @@
     name="client.settings"
     @click="clickOutside"
   >
-    <aside v-bind="regions.navigation" class="settings-sidebar">
-      <h2 class="sidebar-title">设置</h2>
-      <nav ref="sidebarNav" class="sidebar-nav">
-        <button
-          v-for="tab in navTabs"
-          :key="tab.id"
-          class="nav-item"
-          :class="{ active: activeSection === tab.id }"
-          @click="selectSection(tab.id)"
-        >
-          <span class="nav-label">{{ tab.label }}</span>
-        </button>
-      </nav>
-    </aside>
-
-    <div v-bind="regions.content" class="container">
-      <!-- 用户信息卡片 -->
-      <div v-if="showUserInfo && activeSection === 'general'" class="user">
-        <div class="left">
-          <img
-            class="avatar"
-            :src="$filters.resizeImage(data.user.avatarUrl, 128)"
-            loading="lazy"
-          />
-          <div class="info">
-            <div class="nickname">{{ data.user.nickname }}</div>
-            <div class="extra-info">
-              <span v-if="data.user.vipType !== 0" class="vip">
-                <span class="vip-badge">黑胶VIP</span>
-              </span>
-              <span v-else class="text">{{ data.user.signature }}</span>
-            </div>
-          </div>
-        </div>
-        <div class="right">
-          <button @click="logout">
-            <svg-icon icon-class="logout" />
-            {{ $t('settings.logout') }}
-          </button>
-        </div>
-      </div>
-
-      <!-- 1. 常规与外观 -->
-      <section v-if="activeSection === 'general'" class="settings-section">
-        <h3>常规与外观</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.language') }}</div>
-          </div>
-          <div class="right">
-            <select v-model="lang">
-              <option value="en">🇬🇧 English</option>
-              <option value="tr">🇹🇷 Türkçe</option>
-              <option value="zh-CN">🇨🇳 简体中文</option>
-              <option value="zh-TW">繁體中文</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.appearance.text') }}</div>
-          </div>
-          <div class="right">
-            <select v-model="appearance">
-              <option value="auto">{{ $t('settings.appearance.auto') }}</option>
-              <option value="light"
-                >🌞 {{ $t('settings.appearance.light') }}</option
-              >
-              <option value="dark"
-                >🌚 {{ $t('settings.appearance.dark') }}</option
-              >
-            </select>
-          </div>
-        </div>
-
-        <div v-if="isDesktopTauri" class="item">
-          <div class="left">
-            <div class="title">窗口背景材质（Windows 11）</div>
-            <div class="description">
-              启用系统级云母（Mica）或亚克力（Acrylic）半透明背景，Win10
-              上自动回退纯色；顶栏、内容区与底栏统一透出材质
-            </div>
-          </div>
-          <div class="right">
-            <select v-model="windowBackdrop">
-              <option value="none">关闭（标准纯色）</option>
-              <option value="mica">Mica（云母）</option>
-              <option value="tabbed">Mica Alt（深层云母）</option>
-              <option value="acrylic">Acrylic（亚克力毛玻璃）</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">自定义背景图片</div>
-            <div class="description">
-              {{
-                customBackgroundName
-                  ? `当前图片：${customBackgroundName}（已保存至本地配置目录）`
-                  : '支持 PNG / JPG / WebP / BMP / GIF，选择后自动铺满顶栏、主页与底栏'
-              }}
-            </div>
-          </div>
-          <div class="right bg-picker-row">
-            <img
-              v-if="customBackgroundUrl"
-              :src="customBackgroundUrl"
-              class="bg-thumb"
-              alt="背景预览"
-            />
-            <input
-              ref="bgFileInput"
-              type="file"
-              accept="image/*"
-              style="display: none"
-              @change="onWebBgFileChange"
-            />
-            <button @click="pickCustomBackground">选择图片</button>
-            <button v-if="customBackgroundUrl" @click="clearCustomBackground">
-              清除
-            </button>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">背景透明度（{{ backgroundOpacity }}%）</div>
-            <div class="description">
-              {{
-                isAndroid
-                  ? '数值越高，自定义背景图片在页面中的透出越明显'
-                  : '数值越高，自定义背景图片或 Windows 11 云母/亚克力材质透出越明显'
-              }}
-            </div>
-          </div>
-          <div class="right slider-inline">
-            <input
-              v-model.number="backgroundOpacity"
-              type="range"
-              min="0"
-              max="85"
-              step="1"
-            />
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">背景模糊度（{{ backgroundBlur }}px）</div>
-            <div class="description">
-              {{
-                isAndroid
-                  ? '调节自定义背景图片的毛玻璃模糊强度（0px 为原图清晰）'
-                  : '调节自定义背景图片的毛玻璃模糊强度（0px 为原图清晰；系统材质模糊度由 Windows DWM 控制）'
-              }}
-            </div>
-          </div>
-          <div class="right slider-inline">
-            <input
-              v-model.number="backgroundBlur"
-              type="range"
-              min="0"
-              max="40"
-              step="1"
-            />
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">客户端字体</div>
-            <div class="description">
-              自定义整个客户端的界面字体，可选择常用预设或手动输入本机已安装字体名称
-            </div>
-          </div>
-          <div class="right font-setting-col">
-            <select :value="appFontSelectValue" @change="onAppFontPresetChange">
-              <option
-                v-for="opt in appFontPresets"
-                :key="opt.value"
-                :value="opt.value"
-              >
-                {{ opt.label }}
-              </option>
-              <option value="__custom__">自定义字体名称…</option>
-            </select>
-            <input
-              v-if="showCustomFontInput"
-              v-model="customFontInput"
-              type="text"
-              class="text-input font-custom-input"
-              placeholder="输入字体名，如 OPPOSans"
-              @input="onCustomFontInput"
-            />
-          </div>
-        </div>
-
-        <div v-if="isDesktopElectron" class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.trayIcon.text') }}</div>
-          </div>
-          <div class="right">
-            <select v-model="trayIconTheme">
-              <option value="auto">{{ $t('settings.trayIcon.auto') }}</option>
-              <option value="light">{{ $t('settings.trayIcon.light') }}</option>
-              <option value="dark">{{ $t('settings.trayIcon.dark') }}</option>
-            </select>
-          </div>
-        </div>
-
-        <div v-if="isDesktopTauri" class="item">
-          <div class="left">
-            <div class="title">任务栏图标显示播放进度条</div>
-            <div class="description">
-              播放时绿色进度、暂停时黄色进度，实时同步到 Windows 任务栏图标
-            </div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="enable-taskbar-progress"
-                v-model="enableTaskbarProgress"
-                type="checkbox"
-              />
-              <label for="enable-taskbar-progress"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">底栏常显当前播放时长</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="show-player-time"
-                v-model="showPlayerTime"
-                type="checkbox"
-              />
-              <label for="show-player-time"></label>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="isDesktopTauri" class="item">
-          <div class="left">
-            <div class="title">开机自启动</div>
-            <div class="description">Windows 登录时自动启动 YesPlayMusic-T</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="enable-autostart"
-                :checked="autostartEnabled"
-                type="checkbox"
-                @change="toggleAutostart($event.target.checked)"
-              />
-              <label for="enable-autostart"></label>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="isDesktopElectron" class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.closeAppOption.text') }}</div>
-          </div>
-          <div class="right">
-            <select v-model="closeAppOption">
-              <option value="ask">
-                {{ $t('settings.closeAppOption.ask') }}
-              </option>
-              <option value="exit">
-                {{ $t('settings.closeAppOption.exit') }}
-              </option>
-              <option value="minimizeToTray">
-                {{ $t('settings.closeAppOption.minimizeToTray') }}
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">
-              {{ $t('settings.MusicGenrePreference.text') }}
-            </div>
-          </div>
-          <div class="right">
-            <select v-model="musicLanguage">
-              <option value="all">{{
-                $t('settings.MusicGenrePreference.none')
-              }}</option>
-              <option value="zh">{{
-                $t('settings.MusicGenrePreference.mandarin')
-              }}</option>
-              <option value="ea">{{
-                $t('settings.MusicGenrePreference.western')
-              }}</option>
-              <option value="jp">{{
-                $t('settings.MusicGenrePreference.japanese')
-              }}</option>
-              <option value="kr">{{
-                $t('settings.MusicGenrePreference.korean')
-              }}</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">切歌系统通知</div>
-            <div class="description">
-              切换歌曲时弹出带封面、歌名与歌手的系统通知（点击通知可回到窗口）
-            </div>
-          </div>
-          <div class="right">
-            <select v-model="trackChangeNotify">
-              <option value="off">关闭</option>
-              <option value="background">仅后台或窗口失焦时</option>
-              <option value="always">每次切歌都通知</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">音乐库默认标签页</div>
-            <div class="description">
-              进入音乐库时默认展示的分类，或自动记住上次离开时的页面
-            </div>
-          </div>
-          <div class="right">
-            <select v-model="libraryDefaultTab">
-              <option value="playlists">全部歌单</option>
-              <option value="albums">专辑</option>
-              <option value="artists">艺人</option>
-              <option value="mvs">MV</option>
-              <option value="cloudDisk">云盘</option>
-              <option value="playHistory">听歌排行</option>
-              <option v-if="isTauri" value="localMusic">本地音乐</option>
-              <option value="last">记住上次访问</option>
-            </select>
-          </div>
-        </div>
-
-        <div v-if="isElectron" class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.showLibraryDefault') }}</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="show-library-default"
-                v-model="showLibraryDefault"
-                type="checkbox"
-              />
-              <label for="show-library-default"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">
-              {{ $t('settings.showPlaylistsByAppleMusic') }}
-            </div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="show-playlists-by-apple-music"
-                v-model="showPlaylistsByAppleMusic"
-                type="checkbox"
-              />
-              <label for="show-playlists-by-apple-music"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.subTitleDefault') }}</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="sub-title-default"
-                v-model="subTitleDefault"
-                type="checkbox"
-              />
-              <label for="sub-title-default"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.enableReversedMode') }}</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="enable-reversed-mode"
-                v-model="enableReversedMode"
-                type="checkbox"
-              />
-              <label for="enable-reversed-mode"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title" style="transform: scaleX(-1)">🐈️ 🏳️‍🌈</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="nyancat-style"
-                v-model="nyancatStyle"
-                type="checkbox"
-              />
-              <label for="nyancat-style"></label>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 2. 播放与音效 -->
-      <section v-if="activeSection === 'playback'" class="settings-section">
-        <h3>播放与音质</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.musicQuality.text') }}</div>
-            <div class="description">
-              默认自动按每首歌实际可用的最高音质播放（Hi-Res → FLAC → 320K →
-              192K → 128K）；播放栏可按每首歌可用档位单独切换
-            </div>
-          </div>
-          <div class="right">
-            <select v-model="musicQuality">
-              <option value="auto">
-                {{ $t('settings.musicQuality.auto') }}
-              </option>
-              <option value="999000">Hi-Res 优先</option>
-              <option value="flac">
-                {{ $t('settings.musicQuality.lossless') }}优先 - FLAC
-              </option>
-              <option value="320000">
-                {{ $t('settings.musicQuality.high') }}优先 - 320Kbps
-              </option>
-              <option value="192000">
-                {{ $t('settings.musicQuality.medium') }}优先 - 192Kbps
-              </option>
-              <option value="128000">
-                {{ $t('settings.musicQuality.low') }} - 128Kbps
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <div v-if="isElectron || isTauri" class="item">
-          <div class="left">
-            <label class="title" for="preferred-audio-source"
-              >优先播放音源</label
-            >
-            <div class="description">
-              在线播放时先尝试所选音源，不可用时自动切换。已有缓存优先使用，更改从下次加载歌曲时生效。
-            </div>
-          </div>
-          <div class="right">
-            <select id="preferred-audio-source" v-model="preferredAudioSource">
-              <option value="netease">网易云音乐（默认）</option>
-              <option v-if="isTauri" value="lx">
-                LX 自定义音源{{
-                  !lxConfig.enabled || !lxConfig.activeScriptId
-                    ? '（未就绪）'
-                    : ''
-                }}
-              </option>
-              <option value="unm">
-                UNM 解灰音源{{ enableUnblockNeteaseMusic ? '' : '（未启用）' }}
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <div v-if="isDesktopElectron" class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.deviceSelector') }}</div>
-          </div>
-          <div class="right">
-            <select v-model="outputDevice">
-              <option
-                v-for="device in allOutputDevices"
-                :key="device.deviceId"
-                :value="device.deviceId"
-                :selected="device.deviceId == outputDevice"
-              >
-                {{ $t(device.label) }}
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <AudioSignalPanel v-if="isDesktopTauri || isAndroid" />
-
-        <div class="item">
-          <div class="left">
-            <div class="title">无缝播放（Gapless）</div>
-            <div class="description">
-              本地与已缓存曲目在曲末零间隙平滑接续下一首（适合 Live
-              与概念专辑；与交叉淡入淡出互斥）
-            </div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="enable-gapless-playback"
-                v-model="enableGaplessPlayback"
-                type="checkbox"
-              />
-              <label for="enable-gapless-playback"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">切歌交叉淡入淡出（Crossfade）</div>
-            <div class="description">
-              曲末自动淡出并提前淡入下一首（开启时自动关闭无缝播放）
-            </div>
-          </div>
-          <div class="right">
-            <select v-model.number="crossfadeSeconds">
-              <option :value="0">关闭</option>
-              <option :value="2">2 秒</option>
-              <option :value="4">4 秒</option>
-              <option :value="6">6 秒</option>
-              <option :value="8">8 秒</option>
-              <option :value="10">10 秒</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">音量均衡（响度归一化）</div>
-            <div class="description">
-              自动读取网易云曲目响度参数（vd）与本地 ReplayGain
-              标签统一响度，内置防削波保护；关闭时保持直通零开销
-            </div>
-          </div>
-          <div class="right">
-            <select v-model="loudnessNormalization">
-              <option value="off">关闭</option>
-              <option value="track">按单曲均衡</option>
-              <option value="album">按专辑均衡</option>
-              <option value="smart">智能模式（专辑顺序播放保留动态）</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">预加载下一首与后续词图</div>
-            <div class="description">
-              当前歌曲播放稳定后预热下一首音源以及后续 4
-              首的详情、封面与歌词，连续切歌更流畅
-            </div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="preload-next-track"
-                v-model="preloadNextTrack"
-                type="checkbox"
-              />
-              <label for="preload-next-track"></label>
-            </div>
-          </div>
-        </div>
-
-        <h3>10 段音频均衡器（EQ）</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title">启用 Web Audio 10 段均衡器</div>
-            <div class="description">
-              实时调节 31Hz ~ 16kHz 十个频段增益，关闭时保持音频直通零开销
-            </div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input id="eq-enabled" v-model="eqEnabled" type="checkbox" />
-              <label for="eq-enabled"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="eq-panel" :class="{ disabled: !eqEnabled }">
-          <div class="eq-presets">
-            <button
-              v-for="(preset, key) in eqPresets"
-              :key="key"
-              class="preset-btn"
-              :class="{ active: eqPreset === key }"
-              :disabled="!eqEnabled"
-              @click="applyEqPreset(key)"
-            >
-              {{ preset.name }}
-            </button>
-          </div>
-          <div class="eq-sliders">
-            <div v-for="(freq, idx) in eqBands" :key="freq" class="eq-band">
-              <span class="eq-val">{{ formatEqDb(eqGains[idx]) }}</span>
-              <input
-                type="range"
-                min="-12"
-                max="12"
-                step="1"
-                :value="eqGains[idx]"
-                :disabled="!eqEnabled"
-                class="eq-range"
-                @input="onEqBandChange(idx, $event.target.value)"
-              />
-              <span class="eq-freq">{{ formatFreq(freq) }}</span>
-            </div>
-          </div>
-        </div>
-
-        <h3>睡眠定时器</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title"> 当前状态：{{ sleepTimerStatusText }} </div>
-            <div class="description">
-              结束前 20
-              秒音量平滑渐弱淡出，到期自动暂停或退出应用，也可在底栏时钟图标随时调整
-            </div>
-          </div>
-          <div class="right">
-            <select v-model="sleepTimerAction">
-              <option value="pause">到期暂停播放</option>
-              <option value="exit">到期退出应用</option>
-            </select>
-          </div>
-        </div>
-        <div class="sleep-actions">
-          <button @click="setSleep(15)">15 分钟</button>
-          <button @click="setSleep(30)">30 分钟</button>
-          <button @click="setSleep(45)">45 分钟</button>
-          <button @click="setSleep(60)">60 分钟</button>
-          <button @click="setSleepAfterTrack">播完当前歌曲</button>
-          <input
-            v-model.number="customSleepMinutes"
-            type="number"
-            min="1"
-            max="360"
-            class="text-input sleep-custom-input"
-            placeholder="自定义分钟"
-          />
-          <button @click="setSleep(customSleepMinutes)">设定</button>
-          <button
-            v-if="sleepTimer.mode !== 'off'"
-            class="danger-btn"
-            @click="clearSleep"
+    <InterfaceLayout name="page.settings" :values="{ section: activeSection }">
+      <template #navigation>
+        <aside v-bind="regions.navigation" class="settings-sidebar">
+          <InterfaceLayout
+            name="page.settingsNav"
+            :values="{ section: activeSection }"
           >
-            取消定时
-          </button>
-        </div>
-      </section>
-
-      <!-- 3. 歌词与桌面歌词 -->
-      <section v-if="activeSection === 'lyrics'" class="settings-section">
-        <h3>主歌词页</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.showLyricsTranslation') }}</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="show-lyrics-translation"
-                v-model="showLyricsTranslation"
-                type="checkbox"
-              />
-              <label for="show-lyrics-translation"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.lyricsBackground.text') }}</div>
-          </div>
-          <div class="right">
-            <select v-model="lyricsBackground">
-              <option :value="false">
-                {{ $t('settings.lyricsBackground.off') }}
-              </option>
-              <option :value="true">
-                {{ $t('settings.lyricsBackground.on') }}
-              </option>
-              <option value="blur">模糊封面</option>
-              <option value="dynamic">
-                {{ $t('settings.lyricsBackground.dynamic') }}
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.showLyricsTime') }}</div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="show-lyrics-time"
-                v-model="showLyricsTime"
-                type="checkbox"
-              />
-              <label for="show-lyrics-time"></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="item">
-          <div class="left">
-            <div class="title">{{ $t('settings.lyricFontSize.text') }}</div>
-          </div>
-          <div class="right">
-            <select v-model="lyricFontSize">
-              <option value="16">
-                {{ $t('settings.lyricFontSize.small') }} - 16px
-              </option>
-              <option value="22">
-                {{ $t('settings.lyricFontSize.medium') }} - 22px
-              </option>
-              <option value="28">
-                {{ $t('settings.lyricFontSize.large') }} - 28px
-              </option>
-              <option value="36">
-                {{ $t('settings.lyricFontSize.xlarge') }} - 36px
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <div v-if="isDesktopTauri">
-          <h3>桌面歌词（Windows 悬浮窗）</h3>
-          <div class="item">
-            <div class="left">
-              <div class="title">桌面歌词窗口</div>
-              <div class="description">
-                默认全局热键：Alt+Ctrl+D 开关，Alt+Ctrl+K 锁定/解锁点击穿透
-              </div>
-            </div>
-            <div class="right osd-btn-group">
-              <button @click="toggleOsdWindow">
-                {{ osdOpen ? '关闭桌面歌词' : '开启桌面歌词' }}
-              </button>
-              <button v-if="osdOpen" @click="toggleOsdLock">
-                {{ osdConfig.locked ? '解锁穿透' : '锁定穿透' }}
-              </button>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">逐字扫光高亮（YRC）</div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="osd-word-progress"
-                  :checked="osdConfig.showWordProgress"
-                  type="checkbox"
-                  @change="
-                    updateOsdField('showWordProgress', $event.target.checked)
-                  "
-                />
-                <label for="osd-word-progress"></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">布局模式</div>
-              <div class="description">
-                双行模式优先显示翻译，无翻译时自动预览下一句歌词
-              </div>
-            </div>
-            <div class="right">
-              <select
-                :value="osdConfig.layout"
-                @change="updateOsdField('layout', $event.target.value)"
-              >
-                <option value="double">双行（含翻译 / 下句预览）</option>
-                <option value="single">单行极简</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">显示翻译行</div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="osd-show-translation"
-                  :checked="osdConfig.showTranslation"
-                  type="checkbox"
-                  @change="
-                    updateOsdField('showTranslation', $event.target.checked)
-                  "
-                />
-                <label for="osd-show-translation"></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">文字对齐方式</div>
-            </div>
-            <div class="right">
-              <select
-                :value="osdConfig.align"
-                @change="updateOsdField('align', $event.target.value)"
-              >
-                <option value="left">左对齐</option>
-                <option value="center">居中</option>
-                <option value="right">右对齐</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">字体</div>
-            </div>
-            <div class="right">
-              <select
-                :value="osdConfig.fontFamily"
-                @change="updateOsdField('fontFamily', $event.target.value)"
-              >
-                <option value="">系统默认（微软雅黑）</option>
-                <option value="'Microsoft YaHei UI'">微软雅黑 UI</option>
-                <option value="'HarmonyOS Sans SC'">HarmonyOS Sans</option>
-                <option value="'Noto Sans SC'">思源黑体</option>
-                <option value="'DengXian'">等线</option>
-                <option value="'KaiTi'">楷体</option>
-                <option value="'SimSun'">宋体</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">字号（{{ osdConfig.fontSize }}px）</div>
-            </div>
-            <div class="right slider-inline">
-              <input
-                type="range"
-                min="18"
-                max="54"
-                step="2"
-                :value="osdConfig.fontSize"
-                @input="updateOsdField('fontSize', Number($event.target.value))"
-              />
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">
-                描边粗细（{{ Number(osdConfig.strokeWidth).toFixed(1) }}px）
-              </div>
-            </div>
-            <div class="right slider-inline">
-              <input
-                type="range"
-                min="0"
-                max="2"
-                step="0.2"
-                :value="osdConfig.strokeWidth"
-                @input="
-                  updateOsdField('strokeWidth', Number($event.target.value))
-                "
-              />
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">配色模式</div>
-            </div>
-            <div class="right color-row">
-              <select
-                :value="osdConfig.colorMode"
-                @change="updateOsdField('colorMode', $event.target.value)"
-              >
-                <option value="cover">封面智能渐变取色</option>
-                <option value="custom">自定义双色渐变</option>
-              </select>
-              <input
-                v-if="osdConfig.colorMode === 'custom'"
-                type="color"
-                :value="osdConfig.fontColor"
-                title="主颜色"
-                class="color-picker"
-                @input="updateOsdField('fontColor', $event.target.value)"
-              />
-              <input
-                v-if="osdConfig.colorMode === 'custom'"
-                type="color"
-                :value="osdConfig.fontColor2"
-                title="副颜色"
-                class="color-picker"
-                @input="updateOsdField('fontColor2', $event.target.value)"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4. 解灰与网络 -->
-      <section v-if="activeSection === 'network'" class="settings-section">
-        <div v-if="isTauri" class="lx-source-section">
-          <div class="section-title-row">
-            <h3>LX 自定义音源</h3>
-            <span class="lx-status-pill" :class="lxStatusClass">
-              {{ lxStatusText }}
-            </span>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">启用 LX 自定义音源</div>
-              <div class="description">
-                兼容 LX Music User API v2.0.0（<code>globalThis.lx</code>），在
-                Rust 侧独立 QuickJS 沙箱中隔离运行（64MB 堆上限 + 4s 死循环中断
-                + SSRF
-                逐跳拦截）。启用并激活脚本后，可在「播放与音效」中设为优先音源。
-              </div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="lx-source-enabled"
-                  :checked="lxConfig.enabled"
-                  type="checkbox"
-                  @change="onToggleLxEnabled($event.target.checked)"
-                />
-                <label for="lx-source-enabled"></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">导入与管理音源脚本</div>
-              <div class="description">
-                支持本地
-                <code>.js</code>
-                文件、在线链接或粘贴源码导入；脚本存于本地配置目录，兼容绿色便携版与
-                Android
-              </div>
-            </div>
-            <div class="right osd-btn-group">
-              <button @click="importLxFromFile">导入本地 .js</button>
-              <button @click="showLxUrlBar = !showLxUrlBar"
-                >在线 URL 导入</button
-              >
-              <button @click="showLxLogsModal = !showLxLogsModal">
-                运行日志 ({{ lxLogs.length }})
-              </button>
-              <button
-                v-if="lxConfig.activeScriptId"
-                :disabled="lxBusy"
-                @click="reloadLxScript"
-              >
-                重载
-              </button>
-            </div>
-          </div>
-
-          <div v-if="showLxUrlBar" class="lx-inline-bar">
-            <input
-              v-model.trim="lxUrlInput"
-              class="text-input lx-url-input"
-              placeholder="输入 LX 自定义音源 .js 完整链接（https://...）"
-              @keydown.enter="importLxFromUrl"
-            />
-            <button :disabled="lxBusy || !lxUrlInput" @click="importLxFromUrl">
-              {{ lxBusy ? '拉取中…' : '下载并启用' }}
-            </button>
-          </div>
-
-          <div
-            v-if="lxRuntime.updateAlert && lxRuntime.updateAlert.log"
-            class="lx-alert-banner"
-          >
-            <div class="alert-body">
-              <strong>音源脚本更新提示：</strong>
-              <span>{{ lxRuntime.updateAlert.log }}</span>
-            </div>
-            <button
-              v-if="lxRuntime.updateAlert.updateUrl"
-              @click="openLxUpdateUrl"
-            >
-              打开更新页
-            </button>
-          </div>
-
-          <div v-if="lxRuntime.error" class="lx-error-banner">
-            <strong>初始化 / 运行异常：</strong>{{ lxRuntime.error }}
-          </div>
-
-          <div v-if="lxScripts.length" class="lx-script-list">
-            <div
-              v-for="s in lxScripts"
-              :key="s.id"
-              class="lx-script-card"
-              :class="{ active: s.id === lxConfig.activeScriptId }"
-              @click="selectLxScript(s.id)"
-            >
-              <div class="script-radio">
-                <span class="radio-dot"></span>
-              </div>
-              <div class="script-main">
-                <div class="script-head">
-                  <span class="script-name">{{ s.name }}</span>
-                  <span class="script-ver">{{
-                    formatLxVersion(s.version)
-                  }}</span>
-                  <span v-if="s.author" class="script-author"
-                    >by {{ s.author }}</span
-                  >
-                </div>
-                <div v-if="s.description" class="script-desc">
-                  {{ s.description }}
-                </div>
-                <div
-                  v-if="
-                    s.id === lxConfig.activeScriptId && lxCapabilityChips.length
-                  "
-                  class="script-caps"
+            <template #heading>
+              <h2 class="sidebar-title">设置</h2>
+            </template>
+            <template #tabs>
+              <nav ref="sidebarNav" class="sidebar-nav">
+                <button
+                  v-for="tab in navTabs"
+                  :key="tab.id"
+                  class="nav-item"
+                  :class="{ active: activeSection === tab.id }"
+                  @click="selectSection(tab.id)"
                 >
-                  <span
-                    v-for="chip in lxCapabilityChips"
-                    :key="chip.key"
-                    class="cap-chip"
-                    :class="{ wy: chip.key === 'wy' }"
-                  >
-                    {{ chip.label }}
+                  <span class="nav-label">{{ tab.label }}</span>
+                </button>
+              </nav>
+            </template>
+          </InterfaceLayout>
+        </aside>
+      </template>
+      <template #content>
+        <div v-bind="regions.content" class="container">
+          <!-- 用户信息卡片 -->
+          <div v-if="showUserInfo && activeSection === 'general'" class="user">
+            <div class="left">
+              <img
+                class="avatar"
+                :src="$filters.resizeImage(data.user.avatarUrl, 128)"
+                loading="lazy"
+              />
+              <div class="info">
+                <div class="nickname">{{ data.user.nickname }}</div>
+                <div class="extra-info">
+                  <span v-if="data.user.vipType !== 0" class="vip">
+                    <span class="vip-badge">黑胶VIP</span>
                   </span>
+                  <span v-else class="text">{{ data.user.signature }}</span>
                 </div>
               </div>
-              <button
-                class="danger-btn"
-                title="删除该脚本"
-                @click.stop="deleteLxScript(s.id)"
-              >
-                删除
+            </div>
+            <div class="right">
+              <button @click="logout">
+                <svg-icon icon-class="logout" />
+                {{ $t('settings.logout') }}
               </button>
             </div>
           </div>
-          <div v-else class="lx-empty-box">
-            尚未导入任何 LX 自定义音源脚本。点击上方「导入本地 .js」或「在线 URL
-            导入」即可快速接入。
-          </div>
 
-          <div v-if="lxRuntime.status === 'ready'" class="lx-test-bar">
-            <span class="test-label">单曲解析测试</span>
-            <input
-              v-model.trim="lxTestSongId"
-              class="text-input lx-test-id"
-              placeholder="网易云歌曲 ID（例 1901371647）"
-            />
-            <select v-model="lxTestQuality" class="lx-test-select">
-              <option value="hires">Hi-Res</option>
-              <option value="lossless">FLAC</option>
-              <option value="exhigh">320K</option>
-              <option value="standard">128K</option>
-            </select>
-            <button :disabled="lxTesting" @click="runLxTest">
-              {{ lxTesting ? '解析中…' : '测试解析' }}
-            </button>
-          </div>
-          <div v-if="lxTestResult" class="lx-test-output">
-            {{ lxTestResult }}
-          </div>
-
-          <div v-if="showLxLogsModal" class="lx-logs-panel">
-            <div class="logs-head">
-              <span
-                >QuickJS 沙箱控制台日志（最新优先 · 共
-                {{ lxLogs.length }} 条）</span
-              >
-              <div class="logs-actions">
-                <button @click="clearLxLogs">清空</button>
-                <button @click="showLxLogsModal = false">收起</button>
-              </div>
-            </div>
-            <div v-if="!lxLogs.length" class="logs-empty">暂无脚本输出日志</div>
-            <div v-else class="logs-scroll">
-              <div
-                v-for="(entry, i) in reversedLxLogs"
-                :key="`${entry.ts}-${i}`"
-                class="log-line"
-                :class="`lv-${entry.level}`"
-              >
-                <span v-if="entry.ts" class="log-ts">{{
-                  formatLogTime(entry.ts)
-                }}</span>
-                <span class="log-lv">[{{ entry.level }}]</span>
-                <span class="log-msg">{{ entry.message }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="isElectron" class="unm-configuration">
-          <h3>UnblockNeteaseMusic 解灰</h3>
-          <div class="item">
-            <div class="left">
-              <div class="title">
-                {{ $t('settings.unm.enable') }}
-                <a
-                  href="https://github.com/UnblockNeteaseMusic/server"
-                  target="blank"
-                  >UnblockNeteaseMusic</a
-                >
-              </div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="enable-unblock-netease-music"
-                  v-model="enableUnblockNeteaseMusic"
-                  type="checkbox"
-                />
-                <label for="enable-unblock-netease-music"></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">{{
-                $t('settings.unm.audioSource.title')
-              }}</div>
-              <div class="description">
-                当前内置音源：<code>{{
-                  isAndroid ? 'bilibili, kugou' : 'ytdl, bilibili, pyncm, kugou'
-                }}</code
-                >，留空使用默认顺序。
-              </div>
-            </div>
-            <div class="right">
-              <input
-                v-model="unmSource"
-                class="text-input margin-right-0"
-                placeholder="例 ytdl, bilibili, pyncm, kugou"
-              />
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.unm.enableFlac.title') }}</div>
-              <div class="description">
-                {{ $t('settings.unm.enableFlac.desc') }}
-              </div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="unm-enable-flac"
-                  v-model="unmEnableFlac"
-                  type="checkbox"
-                />
-                <label for="unm-enable-flac" />
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.unm.searchMode.title') }}</div>
-            </div>
-            <div class="right">
-              <select v-model="unmSearchMode">
-                <option value="fast-first">
-                  {{ $t('settings.unm.searchMode.fast') }}
-                </option>
-                <option value="order-first">
-                  {{ $t('settings.unm.searchMode.order') }}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.unm.cookie.joox') }}</div>
-            </div>
-            <div class="right">
-              <input
-                v-model="unmJooxCookie"
-                class="text-input margin-right-0"
-                placeholder="wmid=..; session_key=.."
-              />
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.unm.cookie.qq') }}</div>
-            </div>
-            <div class="right">
-              <input
-                v-model="unmQQCookie"
-                class="text-input margin-right-0"
-                placeholder="uin=..; qm_keyst=..;"
-              />
-            </div>
-          </div>
-
-          <div v-if="!isAndroid" class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.unm.ytdl') }}</div>
-            </div>
-            <div class="right">
-              <input
-                v-model="unmYtDlExe"
-                class="text-input margin-right-0"
-                placeholder="ex. yt-dlp"
-              />
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.unm.proxy.title') }}</div>
-              <div class="description">
-                {{ $t('settings.unm.proxy.desc1') }}
-              </div>
-            </div>
-            <div class="right">
-              <input
-                v-model="unmProxyUri"
-                class="text-input margin-right-0"
-                placeholder="ex. http://127.0.0.1:7890"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div v-if="isElectron">
-          <h3>代理</h3>
-          <div class="item">
-            <div class="left">
-              <div class="title">代理协议</div>
-              <div class="description">
-                API 请求代理即时生效；WebView2 媒体流量代理重启后生效
-              </div>
-            </div>
-            <div class="right">
-              <select v-model="proxyProtocol">
-                <option value="noProxy">关闭代理</option>
-                <option value="HTTP">HTTP 代理</option>
-                <option value="HTTPS">HTTPS 代理</option>
-              </select>
-            </div>
-          </div>
-          <div
-            id="proxy-form"
-            :class="{ disabled: proxyProtocol === 'noProxy' }"
-          >
-            <input
-              v-model="proxyServer"
-              class="text-input"
-              placeholder="服务器地址"
-              :disabled="proxyProtocol === 'noProxy'"
-            /><input
-              v-model="proxyPort"
-              class="text-input"
-              placeholder="端口"
-              type="number"
-              min="1"
-              max="65535"
-              :disabled="proxyProtocol === 'noProxy'"
-            />
-            <button @click="sendProxyConfig">更新代理</button>
-          </div>
-        </div>
-
-        <div v-if="isElectron">
-          <h3>Real IP</h3>
-          <div class="item">
-            <div class="left">
-              <div class="title">Real IP</div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="enable-real-ip"
-                  v-model="enableRealIP"
-                  type="checkbox"
-                />
-                <label for="enable-real-ip"></label>
-              </div>
-            </div>
-          </div>
-          <div id="real-ip" :class="{ disabled: !enableRealIP }">
-            <input
-              v-model="realIP"
-              class="text-input"
-              placeholder="IP地址"
-              :disabled="!enableRealIP"
-            />
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. 快捷键与第三方集成 -->
-      <section v-if="activeSection === 'integrations'" class="settings-section">
-        <div v-if="isDesktopElectron">
-          <h3>快捷键</h3>
-          <div class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.enableGlobalShortcut') }}</div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="enable-enable-global-shortcut"
-                  v-model="enableGlobalShortcut"
-                  type="checkbox"
-                />
-                <label for="enable-enable-global-shortcut"></label>
-              </div>
-            </div>
-          </div>
-          <div
-            id="shortcut-table"
-            :class="{ 'global-disabled': !enableGlobalShortcut }"
-            tabindex="0"
-            @keydown="handleShortcutKeydown"
-          >
-            <div class="row row-head">
-              <div class="col">功能</div>
-              <div class="col">快捷键</div>
-              <div class="col">全局快捷键</div>
-            </div>
-            <div
-              v-for="shortcut in settings.shortcuts"
-              :key="shortcut.id"
-              class="row"
-            >
-              <div class="col">{{ shortcut.name }}</div>
-              <div class="col">
-                <div
-                  class="keyboard-input"
-                  :class="{
-                    active:
-                      shortcutInput.id === shortcut.id &&
-                      shortcutInput.type === 'shortcut',
-                  }"
-                  @click.stop="readyToRecordShortcut(shortcut.id, 'shortcut')"
-                >
-                  {{
-                    shortcutInput.id === shortcut.id &&
-                    shortcutInput.type === 'shortcut' &&
-                    recordedShortcutComputed !== ''
-                      ? formatShortcut(recordedShortcutComputed)
-                      : formatShortcut(shortcut.shortcut)
-                  }}
+          <!-- 1. 常规与外观 -->
+          <section v-if="activeSection === 'general'" class="settings-section">
+            <InterfaceLayout name="page.settingsGeneral">
+              <template #heading>
+                <h3>常规与外观</h3>
+              </template>
+              <template #language>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{ $t('settings.language') }}</div>
+                  </div>
+                  <div class="right">
+                    <select v-model="lang">
+                      <option value="en">🇬🇧 English</option>
+                      <option value="tr">🇹🇷 Türkçe</option>
+                      <option value="zh-CN">🇨🇳 简体中文</option>
+                      <option value="zh-TW">繁體中文</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
-              <div class="col">
-                <div
-                  class="keyboard-input"
-                  :class="{
-                    active:
-                      shortcutInput.id === shortcut.id &&
-                      shortcutInput.type === 'globalShortcut' &&
-                      enableGlobalShortcut,
-                  }"
-                  @click.stop="
-                    readyToRecordShortcut(shortcut.id, 'globalShortcut')
-                  "
-                  >{{
-                    shortcutInput.id === shortcut.id &&
-                    shortcutInput.type === 'globalShortcut' &&
-                    recordedShortcutComputed !== ''
-                      ? formatShortcut(recordedShortcutComputed)
-                      : formatShortcut(shortcut.globalShortcut)
-                  }}</div
-                >
-              </div>
-            </div>
-            <button
-              class="restore-default-shortcut"
-              @click="restoreDefaultShortcuts"
-              >恢复默认快捷键</button
-            >
-          </div>
+              </template>
+              <template #appearance>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.appearance.text')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <select v-model="appearance">
+                      <option value="auto">{{
+                        $t('settings.appearance.auto')
+                      }}</option>
+                      <option value="light"
+                        >🌞 {{ $t('settings.appearance.light') }}</option
+                      >
+                      <option value="dark"
+                        >🌚 {{ $t('settings.appearance.dark') }}</option
+                      >
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #material>
+                <div v-if="isDesktopTauri" class="item">
+                  <div class="left">
+                    <div class="title">窗口背景材质（Windows 11）</div>
+                    <div class="description">
+                      启用系统级云母（Mica）或亚克力（Acrylic）半透明背景，Win10
+                      上自动回退纯色；顶栏、内容区与底栏统一透出材质
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model="windowBackdrop">
+                      <option value="none">关闭（标准纯色）</option>
+                      <option value="mica">Mica（云母）</option>
+                      <option value="tabbed">Mica Alt（深层云母）</option>
+                      <option value="acrylic">Acrylic（亚克力毛玻璃）</option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #background>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">自定义背景图片</div>
+                    <div class="description">
+                      {{
+                        customBackgroundName
+                          ? `当前图片：${customBackgroundName}（已保存至本地配置目录）`
+                          : '支持 PNG / JPG / WebP / BMP / GIF，选择后自动铺满顶栏、主页与底栏'
+                      }}
+                    </div>
+                  </div>
+                  <div class="right bg-picker-row">
+                    <img
+                      v-if="customBackgroundUrl"
+                      :src="customBackgroundUrl"
+                      class="bg-thumb"
+                      alt="背景预览"
+                    />
+                    <input
+                      ref="bgFileInput"
+                      type="file"
+                      accept="image/*"
+                      style="display: none"
+                      @change="onWebBgFileChange"
+                    />
+                    <button @click="pickCustomBackground">选择图片</button>
+                    <button
+                      v-if="customBackgroundUrl"
+                      @click="clearCustomBackground"
+                    >
+                      清除
+                    </button>
+                  </div>
+                </div>
+              </template>
+              <template #opacity>
+                <div class="item">
+                  <div class="left">
+                    <div class="title"
+                      >背景透明度（{{ backgroundOpacity }}%）</div
+                    >
+                    <div class="description">
+                      {{
+                        isAndroid
+                          ? '数值越高，自定义背景图片在页面中的透出越明显'
+                          : '数值越高，自定义背景图片或 Windows 11 云母/亚克力材质透出越明显'
+                      }}
+                    </div>
+                  </div>
+                  <div class="right slider-inline">
+                    <input
+                      v-model.number="backgroundOpacity"
+                      type="range"
+                      min="0"
+                      max="85"
+                      step="1"
+                    />
+                  </div>
+                </div>
+              </template>
+              <template #blur>
+                <div class="item">
+                  <div class="left">
+                    <div class="title"
+                      >背景模糊度（{{ backgroundBlur }}px）</div
+                    >
+                    <div class="description">
+                      {{
+                        isAndroid
+                          ? '调节自定义背景图片的毛玻璃模糊强度（0px 为原图清晰）'
+                          : '调节自定义背景图片的毛玻璃模糊强度（0px 为原图清晰；系统材质模糊度由 Windows DWM 控制）'
+                      }}
+                    </div>
+                  </div>
+                  <div class="right slider-inline">
+                    <input
+                      v-model.number="backgroundBlur"
+                      type="range"
+                      min="0"
+                      max="40"
+                      step="1"
+                    />
+                  </div>
+                </div>
+              </template>
+              <template #font>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">客户端字体</div>
+                    <div class="description">
+                      自定义整个客户端的界面字体，可选择常用预设或手动输入本机已安装字体名称
+                    </div>
+                  </div>
+                  <div class="right font-setting-col">
+                    <select
+                      :value="appFontSelectValue"
+                      @change="onAppFontPresetChange"
+                    >
+                      <option
+                        v-for="opt in appFontPresets"
+                        :key="opt.value"
+                        :value="opt.value"
+                      >
+                        {{ opt.label }}
+                      </option>
+                      <option value="__custom__">自定义字体名称…</option>
+                    </select>
+                    <input
+                      v-if="showCustomFontInput"
+                      v-model="customFontInput"
+                      type="text"
+                      class="text-input font-custom-input"
+                      placeholder="输入字体名，如 OPPOSans"
+                      @input="onCustomFontInput"
+                    />
+                  </div>
+                </div>
+              </template>
+              <template #tray>
+                <div v-if="isDesktopElectron" class="item">
+                  <div class="left">
+                    <div class="title">{{ $t('settings.trayIcon.text') }}</div>
+                  </div>
+                  <div class="right">
+                    <select v-model="trayIconTheme">
+                      <option value="auto">{{
+                        $t('settings.trayIcon.auto')
+                      }}</option>
+                      <option value="light">{{
+                        $t('settings.trayIcon.light')
+                      }}</option>
+                      <option value="dark">{{
+                        $t('settings.trayIcon.dark')
+                      }}</option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #taskbar>
+                <div v-if="isDesktopTauri" class="item">
+                  <div class="left">
+                    <div class="title">任务栏图标显示播放进度条</div>
+                    <div class="description">
+                      播放时绿色进度、暂停时黄色进度，实时同步到 Windows
+                      任务栏图标
+                    </div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="enable-taskbar-progress"
+                        v-model="enableTaskbarProgress"
+                        type="checkbox"
+                      />
+                      <label for="enable-taskbar-progress"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #time>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">底栏常显当前播放时长</div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="show-player-time"
+                        v-model="showPlayerTime"
+                        type="checkbox"
+                      />
+                      <label for="show-player-time"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #startup>
+                <div v-if="isDesktopTauri" class="item">
+                  <div class="left">
+                    <div class="title">开机自启动</div>
+                    <div class="description"
+                      >Windows 登录时自动启动 YesPlayMusic-T</div
+                    >
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="enable-autostart"
+                        :checked="autostartEnabled"
+                        type="checkbox"
+                        @change="toggleAutostart($event.target.checked)"
+                      />
+                      <label for="enable-autostart"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #close>
+                <div v-if="isDesktopElectron" class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.closeAppOption.text')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <select v-model="closeAppOption">
+                      <option value="ask">
+                        {{ $t('settings.closeAppOption.ask') }}
+                      </option>
+                      <option value="exit">
+                        {{ $t('settings.closeAppOption.exit') }}
+                      </option>
+                      <option value="minimizeToTray">
+                        {{ $t('settings.closeAppOption.minimizeToTray') }}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #genre>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">
+                      {{ $t('settings.MusicGenrePreference.text') }}
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model="musicLanguage">
+                      <option value="all">{{
+                        $t('settings.MusicGenrePreference.none')
+                      }}</option>
+                      <option value="zh">{{
+                        $t('settings.MusicGenrePreference.mandarin')
+                      }}</option>
+                      <option value="ea">{{
+                        $t('settings.MusicGenrePreference.western')
+                      }}</option>
+                      <option value="jp">{{
+                        $t('settings.MusicGenrePreference.japanese')
+                      }}</option>
+                      <option value="kr">{{
+                        $t('settings.MusicGenrePreference.korean')
+                      }}</option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #notifications>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">切歌系统通知</div>
+                    <div class="description">
+                      切换歌曲时弹出带封面、歌名与歌手的系统通知（点击通知可回到窗口）
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model="trackChangeNotify">
+                      <option value="off">关闭</option>
+                      <option value="background">仅后台或窗口失焦时</option>
+                      <option value="always">每次切歌都通知</option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #libraryTab>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">音乐库默认标签页</div>
+                    <div class="description">
+                      进入音乐库时默认展示的分类，或自动记住上次离开时的页面
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model="libraryDefaultTab">
+                      <option value="playlists">全部歌单</option>
+                      <option value="albums">专辑</option>
+                      <option value="artists">艺人</option>
+                      <option value="mvs">MV</option>
+                      <option value="cloudDisk">云盘</option>
+                      <option value="playHistory">听歌排行</option>
+                      <option v-if="isTauri" value="localMusic"
+                        >本地音乐</option
+                      >
+                      <option value="last">记住上次访问</option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #libraryDefault>
+                <div v-if="isElectron" class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.showLibraryDefault')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="show-library-default"
+                        v-model="showLibraryDefault"
+                        type="checkbox"
+                      />
+                      <label for="show-library-default"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #editorial>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">
+                      {{ $t('settings.showPlaylistsByAppleMusic') }}
+                    </div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="show-playlists-by-apple-music"
+                        v-model="showPlaylistsByAppleMusic"
+                        type="checkbox"
+                      />
+                      <label for="show-playlists-by-apple-music"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #subtitle>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.subTitleDefault')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="sub-title-default"
+                        v-model="subTitleDefault"
+                        type="checkbox"
+                      />
+                      <label for="sub-title-default"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #reverse>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.enableReversedMode')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="enable-reversed-mode"
+                        v-model="enableReversedMode"
+                        type="checkbox"
+                      />
+                      <label for="enable-reversed-mode"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #extra>
+                <div class="item">
+                  <div class="left">
+                    <div class="title" style="transform: scaleX(-1)">🐈️ 🏳️‍🌈</div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="nyancat-style"
+                        v-model="nyancatStyle"
+                        type="checkbox"
+                      />
+                      <label for="nyancat-style"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </section>
+
+          <!-- 2. 播放与音效 -->
+          <section v-if="activeSection === 'playback'" class="settings-section">
+            <InterfaceLayout name="page.settingsPlayback">
+              <template #heading>
+                <h3>播放与音质</h3>
+              </template>
+              <template #quality>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.musicQuality.text')
+                    }}</div>
+                    <div class="description">
+                      默认自动按每首歌实际可用的最高音质播放（Hi-Res → FLAC →
+                      320K → 192K → 128K）；播放栏可按每首歌可用档位单独切换
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model="musicQuality">
+                      <option value="auto">
+                        {{ $t('settings.musicQuality.auto') }}
+                      </option>
+                      <option value="999000">Hi-Res 优先</option>
+                      <option value="flac">
+                        {{ $t('settings.musicQuality.lossless') }}优先 - FLAC
+                      </option>
+                      <option value="320000">
+                        {{ $t('settings.musicQuality.high') }}优先 - 320Kbps
+                      </option>
+                      <option value="192000">
+                        {{ $t('settings.musicQuality.medium') }}优先 - 192Kbps
+                      </option>
+                      <option value="128000">
+                        {{ $t('settings.musicQuality.low') }} - 128Kbps
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #source>
+                <div v-if="isElectron || isTauri" class="item">
+                  <div class="left">
+                    <label class="title" for="preferred-audio-source"
+                      >优先播放音源</label
+                    >
+                    <div class="description">
+                      在线播放时先尝试所选音源，不可用时自动切换。已有缓存优先使用，更改从下次加载歌曲时生效。
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select
+                      id="preferred-audio-source"
+                      v-model="preferredAudioSource"
+                    >
+                      <option value="netease">网易云音乐（默认）</option>
+                      <option v-if="isTauri" value="lx">
+                        LX 自定义音源{{
+                          !lxConfig.enabled || !lxConfig.activeScriptId
+                            ? '（未就绪）'
+                            : ''
+                        }}
+                      </option>
+                      <option value="unm">
+                        UNM 解灰音源{{
+                          enableUnblockNeteaseMusic ? '' : '（未启用）'
+                        }}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #device>
+                <div v-if="isDesktopElectron" class="item">
+                  <div class="left">
+                    <div class="title">{{ $t('settings.deviceSelector') }}</div>
+                  </div>
+                  <div class="right">
+                    <select v-model="outputDevice">
+                      <option
+                        v-for="device in allOutputDevices"
+                        :key="device.deviceId"
+                        :value="device.deviceId"
+                        :selected="device.deviceId == outputDevice"
+                      >
+                        {{ $t(device.label) }}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #signal>
+                <AudioSignalPanel v-if="isDesktopTauri || isAndroid" />
+              </template>
+              <template #gapless>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">无缝播放（Gapless）</div>
+                    <div class="description">
+                      本地与已缓存曲目在曲末零间隙平滑接续下一首（适合 Live
+                      与概念专辑；与交叉淡入淡出互斥）
+                    </div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="enable-gapless-playback"
+                        v-model="enableGaplessPlayback"
+                        type="checkbox"
+                      />
+                      <label for="enable-gapless-playback"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #crossfade>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">切歌交叉淡入淡出（Crossfade）</div>
+                    <div class="description">
+                      曲末自动淡出并提前淡入下一首（开启时自动关闭无缝播放）
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model.number="crossfadeSeconds">
+                      <option :value="0">关闭</option>
+                      <option :value="2">2 秒</option>
+                      <option :value="4">4 秒</option>
+                      <option :value="6">6 秒</option>
+                      <option :value="8">8 秒</option>
+                      <option :value="10">10 秒</option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #loudness>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">音量均衡（响度归一化）</div>
+                    <div class="description">
+                      自动读取网易云曲目响度参数（vd）与本地 ReplayGain
+                      标签统一响度，内置防削波保护；关闭时保持直通零开销
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model="loudnessNormalization">
+                      <option value="off">关闭</option>
+                      <option value="track">按单曲均衡</option>
+                      <option value="album">按专辑均衡</option>
+                      <option value="smart"
+                        >智能模式（专辑顺序播放保留动态）</option
+                      >
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #preload>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">预加载下一首与后续词图</div>
+                    <div class="description">
+                      当前歌曲播放稳定后预热下一首音源以及后续 4
+                      首的详情、封面与歌词，连续切歌更流畅
+                    </div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="preload-next-track"
+                        v-model="preloadNextTrack"
+                        type="checkbox"
+                      />
+                      <label for="preload-next-track"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #equalizer>
+                <h3>10 段音频均衡器（EQ）</h3>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">启用 Web Audio 10 段均衡器</div>
+                    <div class="description">
+                      实时调节 31Hz ~ 16kHz
+                      十个频段增益，关闭时保持音频直通零开销
+                    </div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="eq-enabled"
+                        v-model="eqEnabled"
+                        type="checkbox"
+                      />
+                      <label for="eq-enabled"></label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="eq-panel" :class="{ disabled: !eqEnabled }">
+                  <div class="eq-presets">
+                    <button
+                      v-for="(preset, key) in eqPresets"
+                      :key="key"
+                      class="preset-btn"
+                      :class="{ active: eqPreset === key }"
+                      :disabled="!eqEnabled"
+                      @click="applyEqPreset(key)"
+                    >
+                      {{ preset.name }}
+                    </button>
+                  </div>
+                  <div class="eq-sliders">
+                    <div
+                      v-for="(freq, idx) in eqBands"
+                      :key="freq"
+                      class="eq-band"
+                    >
+                      <span class="eq-val">{{ formatEqDb(eqGains[idx]) }}</span>
+                      <input
+                        type="range"
+                        min="-12"
+                        max="12"
+                        step="1"
+                        :value="eqGains[idx]"
+                        :disabled="!eqEnabled"
+                        class="eq-range"
+                        @input="onEqBandChange(idx, $event.target.value)"
+                      />
+                      <span class="eq-freq">{{ formatFreq(freq) }}</span>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #sleep>
+                <h3>睡眠定时器</h3>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">
+                      当前状态：{{ sleepTimerStatusText }}
+                    </div>
+                    <div class="description">
+                      结束前 20
+                      秒音量平滑渐弱淡出，到期自动暂停或退出应用，也可在底栏时钟图标随时调整
+                    </div>
+                  </div>
+                  <div class="right">
+                    <select v-model="sleepTimerAction">
+                      <option value="pause">到期暂停播放</option>
+                      <option value="exit">到期退出应用</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="sleep-actions">
+                  <button @click="setSleep(15)">15 分钟</button>
+                  <button @click="setSleep(30)">30 分钟</button>
+                  <button @click="setSleep(45)">45 分钟</button>
+                  <button @click="setSleep(60)">60 分钟</button>
+                  <button @click="setSleepAfterTrack">播完当前歌曲</button>
+                  <input
+                    v-model.number="customSleepMinutes"
+                    type="number"
+                    min="1"
+                    max="360"
+                    class="text-input sleep-custom-input"
+                    placeholder="自定义分钟"
+                  />
+                  <button @click="setSleep(customSleepMinutes)">设定</button>
+                  <button
+                    v-if="sleepTimer.mode !== 'off'"
+                    class="danger-btn"
+                    @click="clearSleep"
+                  >
+                    取消定时
+                  </button>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </section>
+
+          <!-- 3. 歌词与桌面歌词 -->
+          <section v-if="activeSection === 'lyrics'" class="settings-section">
+            <InterfaceLayout name="page.settingsLyrics">
+              <template #heading>
+                <h3>主歌词页</h3>
+              </template>
+              <template #translation>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.showLyricsTranslation')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="show-lyrics-translation"
+                        v-model="showLyricsTranslation"
+                        type="checkbox"
+                      />
+                      <label for="show-lyrics-translation"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #background>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.lyricsBackground.text')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <select v-model="lyricsBackground">
+                      <option :value="false">
+                        {{ $t('settings.lyricsBackground.off') }}
+                      </option>
+                      <option :value="true">
+                        {{ $t('settings.lyricsBackground.on') }}
+                      </option>
+                      <option value="blur">模糊封面</option>
+                      <option value="dynamic">
+                        {{ $t('settings.lyricsBackground.dynamic') }}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #time>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{ $t('settings.showLyricsTime') }}</div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="show-lyrics-time"
+                        v-model="showLyricsTime"
+                        type="checkbox"
+                      />
+                      <label for="show-lyrics-time"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #size>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">{{
+                      $t('settings.lyricFontSize.text')
+                    }}</div>
+                  </div>
+                  <div class="right">
+                    <select v-model="lyricFontSize">
+                      <option value="16">
+                        {{ $t('settings.lyricFontSize.small') }} - 16px
+                      </option>
+                      <option value="22">
+                        {{ $t('settings.lyricFontSize.medium') }} - 22px
+                      </option>
+                      <option value="28">
+                        {{ $t('settings.lyricFontSize.large') }} - 28px
+                      </option>
+                      <option value="36">
+                        {{ $t('settings.lyricFontSize.xlarge') }} - 36px
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </template>
+              <template #desktop>
+                <div v-if="isDesktopTauri">
+                  <InterfaceLayout name="page.settingsOsd">
+                    <template #heading>
+                      <h3>桌面歌词（Windows 悬浮窗）</h3>
+                    </template>
+                    <template #window>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">桌面歌词窗口</div>
+                          <div class="description">
+                            默认全局热键：Alt+Ctrl+D 开关，Alt+Ctrl+K
+                            锁定/解锁点击穿透
+                          </div>
+                        </div>
+                        <div class="right osd-btn-group">
+                          <button @click="toggleOsdWindow">
+                            {{ osdOpen ? '关闭桌面歌词' : '开启桌面歌词' }}
+                          </button>
+                          <button v-if="osdOpen" @click="toggleOsdLock">
+                            {{ osdConfig.locked ? '解锁穿透' : '锁定穿透' }}
+                          </button>
+                        </div>
+                      </div>
+                    </template>
+                    <template #highlight>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">逐字扫光高亮（YRC）</div>
+                        </div>
+                        <div class="right">
+                          <div class="toggle">
+                            <input
+                              id="osd-word-progress"
+                              :checked="osdConfig.showWordProgress"
+                              type="checkbox"
+                              @change="
+                                updateOsdField(
+                                  'showWordProgress',
+                                  $event.target.checked
+                                )
+                              "
+                            />
+                            <label for="osd-word-progress"></label>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                    <template #layout>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">布局模式</div>
+                          <div class="description">
+                            双行模式优先显示翻译，无翻译时自动预览下一句歌词
+                          </div>
+                        </div>
+                        <div class="right">
+                          <select
+                            :value="osdConfig.layout"
+                            @change="
+                              updateOsdField('layout', $event.target.value)
+                            "
+                          >
+                            <option value="double"
+                              >双行（含翻译 / 下句预览）</option
+                            >
+                            <option value="single">单行极简</option>
+                          </select>
+                        </div>
+                      </div>
+                    </template>
+                    <template #translation>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">显示翻译行</div>
+                        </div>
+                        <div class="right">
+                          <div class="toggle">
+                            <input
+                              id="osd-show-translation"
+                              :checked="osdConfig.showTranslation"
+                              type="checkbox"
+                              @change="
+                                updateOsdField(
+                                  'showTranslation',
+                                  $event.target.checked
+                                )
+                              "
+                            />
+                            <label for="osd-show-translation"></label>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                    <template #align>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">文字对齐方式</div>
+                        </div>
+                        <div class="right">
+                          <select
+                            :value="osdConfig.align"
+                            @change="
+                              updateOsdField('align', $event.target.value)
+                            "
+                          >
+                            <option value="left">左对齐</option>
+                            <option value="center">居中</option>
+                            <option value="right">右对齐</option>
+                          </select>
+                        </div>
+                      </div>
+                    </template>
+                    <template #font>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">字体</div>
+                        </div>
+                        <div class="right">
+                          <select
+                            :value="osdConfig.fontFamily"
+                            @change="
+                              updateOsdField('fontFamily', $event.target.value)
+                            "
+                          >
+                            <option value="">系统默认（微软雅黑）</option>
+                            <option value="'Microsoft YaHei UI'"
+                              >微软雅黑 UI</option
+                            >
+                            <option value="'HarmonyOS Sans SC'"
+                              >HarmonyOS Sans</option
+                            >
+                            <option value="'Noto Sans SC'">思源黑体</option>
+                            <option value="'DengXian'">等线</option>
+                            <option value="'KaiTi'">楷体</option>
+                            <option value="'SimSun'">宋体</option>
+                          </select>
+                        </div>
+                      </div>
+                    </template>
+                    <template #size>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title"
+                            >字号（{{ osdConfig.fontSize }}px）</div
+                          >
+                        </div>
+                        <div class="right slider-inline">
+                          <input
+                            type="range"
+                            min="18"
+                            max="54"
+                            step="2"
+                            :value="osdConfig.fontSize"
+                            @input="
+                              updateOsdField(
+                                'fontSize',
+                                Number($event.target.value)
+                              )
+                            "
+                          />
+                        </div>
+                      </div>
+                    </template>
+                    <template #stroke>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">
+                            描边粗细（{{
+                              Number(osdConfig.strokeWidth).toFixed(1)
+                            }}px）
+                          </div>
+                        </div>
+                        <div class="right slider-inline">
+                          <input
+                            type="range"
+                            min="0"
+                            max="2"
+                            step="0.2"
+                            :value="osdConfig.strokeWidth"
+                            @input="
+                              updateOsdField(
+                                'strokeWidth',
+                                Number($event.target.value)
+                              )
+                            "
+                          />
+                        </div>
+                      </div>
+                    </template>
+                    <template #palette>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">配色模式</div>
+                        </div>
+                        <div class="right color-row">
+                          <select
+                            :value="osdConfig.colorMode"
+                            @change="
+                              updateOsdField('colorMode', $event.target.value)
+                            "
+                          >
+                            <option value="cover">封面智能渐变取色</option>
+                            <option value="custom">自定义双色渐变</option>
+                          </select>
+                          <input
+                            v-if="osdConfig.colorMode === 'custom'"
+                            type="color"
+                            :value="osdConfig.fontColor"
+                            title="主颜色"
+                            class="color-picker"
+                            @input="
+                              updateOsdField('fontColor', $event.target.value)
+                            "
+                          />
+                          <input
+                            v-if="osdConfig.colorMode === 'custom'"
+                            type="color"
+                            :value="osdConfig.fontColor2"
+                            title="副颜色"
+                            class="color-picker"
+                            @input="
+                              updateOsdField('fontColor2', $event.target.value)
+                            "
+                          />
+                        </div>
+                      </div>
+                    </template>
+                  </InterfaceLayout>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </section>
+
+          <!-- 4. 解灰与网络 -->
+          <section v-if="activeSection === 'network'" class="settings-section">
+            <InterfaceLayout name="page.settingsNetwork">
+              <template #sources>
+                <div v-if="isTauri" class="lx-source-section">
+                  <div class="section-title-row">
+                    <h3>LX 自定义音源</h3>
+                    <span class="lx-status-pill" :class="lxStatusClass">
+                      {{ lxStatusText }}
+                    </span>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">启用 LX 自定义音源</div>
+                      <div class="description">
+                        兼容 LX Music User API
+                        v2.0.0（<code>globalThis.lx</code>），在 Rust 侧独立
+                        QuickJS 沙箱中隔离运行（64MB 堆上限 + 4s 死循环中断 +
+                        SSRF
+                        逐跳拦截）。启用并激活脚本后，可在「播放与音效」中设为优先音源。
+                      </div>
+                    </div>
+                    <div class="right">
+                      <div class="toggle">
+                        <input
+                          id="lx-source-enabled"
+                          :checked="lxConfig.enabled"
+                          type="checkbox"
+                          @change="onToggleLxEnabled($event.target.checked)"
+                        />
+                        <label for="lx-source-enabled"></label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">导入与管理音源脚本</div>
+                      <div class="description">
+                        支持本地
+                        <code>.js</code>
+                        文件、在线链接或粘贴源码导入；脚本存于本地配置目录，兼容绿色便携版与
+                        Android
+                      </div>
+                    </div>
+                    <div class="right osd-btn-group">
+                      <button @click="importLxFromFile">导入本地 .js</button>
+                      <button @click="showLxUrlBar = !showLxUrlBar"
+                        >在线 URL 导入</button
+                      >
+                      <button @click="showLxLogsModal = !showLxLogsModal">
+                        运行日志 ({{ lxLogs.length }})
+                      </button>
+                      <button
+                        v-if="lxConfig.activeScriptId"
+                        :disabled="lxBusy"
+                        @click="reloadLxScript"
+                      >
+                        重载
+                      </button>
+                    </div>
+                  </div>
+
+                  <div v-if="showLxUrlBar" class="lx-inline-bar">
+                    <input
+                      v-model.trim="lxUrlInput"
+                      class="text-input lx-url-input"
+                      placeholder="输入 LX 自定义音源 .js 完整链接（https://...）"
+                      @keydown.enter="importLxFromUrl"
+                    />
+                    <button
+                      :disabled="lxBusy || !lxUrlInput"
+                      @click="importLxFromUrl"
+                    >
+                      {{ lxBusy ? '拉取中…' : '下载并启用' }}
+                    </button>
+                  </div>
+
+                  <div
+                    v-if="lxRuntime.updateAlert && lxRuntime.updateAlert.log"
+                    class="lx-alert-banner"
+                  >
+                    <div class="alert-body">
+                      <strong>音源脚本更新提示：</strong>
+                      <span>{{ lxRuntime.updateAlert.log }}</span>
+                    </div>
+                    <button
+                      v-if="lxRuntime.updateAlert.updateUrl"
+                      @click="openLxUpdateUrl"
+                    >
+                      打开更新页
+                    </button>
+                  </div>
+
+                  <div v-if="lxRuntime.error" class="lx-error-banner">
+                    <strong>初始化 / 运行异常：</strong>{{ lxRuntime.error }}
+                  </div>
+
+                  <div v-if="lxScripts.length" class="lx-script-list">
+                    <div
+                      v-for="s in lxScripts"
+                      :key="s.id"
+                      class="lx-script-card"
+                      :class="{ active: s.id === lxConfig.activeScriptId }"
+                      @click="selectLxScript(s.id)"
+                    >
+                      <div class="script-radio">
+                        <span class="radio-dot"></span>
+                      </div>
+                      <div class="script-main">
+                        <div class="script-head">
+                          <span class="script-name">{{ s.name }}</span>
+                          <span class="script-ver">{{
+                            formatLxVersion(s.version)
+                          }}</span>
+                          <span v-if="s.author" class="script-author"
+                            >by {{ s.author }}</span
+                          >
+                        </div>
+                        <div v-if="s.description" class="script-desc">
+                          {{ s.description }}
+                        </div>
+                        <div
+                          v-if="
+                            s.id === lxConfig.activeScriptId &&
+                            lxCapabilityChips.length
+                          "
+                          class="script-caps"
+                        >
+                          <span
+                            v-for="chip in lxCapabilityChips"
+                            :key="chip.key"
+                            class="cap-chip"
+                            :class="{ wy: chip.key === 'wy' }"
+                          >
+                            {{ chip.label }}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        class="danger-btn"
+                        title="删除该脚本"
+                        @click.stop="deleteLxScript(s.id)"
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                  <div v-else class="lx-empty-box">
+                    尚未导入任何 LX 自定义音源脚本。点击上方「导入本地
+                    .js」或「在线 URL 导入」即可快速接入。
+                  </div>
+
+                  <div v-if="lxRuntime.status === 'ready'" class="lx-test-bar">
+                    <span class="test-label">单曲解析测试</span>
+                    <input
+                      v-model.trim="lxTestSongId"
+                      class="text-input lx-test-id"
+                      placeholder="网易云歌曲 ID（例 1901371647）"
+                    />
+                    <select v-model="lxTestQuality" class="lx-test-select">
+                      <option value="hires">Hi-Res</option>
+                      <option value="lossless">FLAC</option>
+                      <option value="exhigh">320K</option>
+                      <option value="standard">128K</option>
+                    </select>
+                    <button :disabled="lxTesting" @click="runLxTest">
+                      {{ lxTesting ? '解析中…' : '测试解析' }}
+                    </button>
+                  </div>
+                  <div v-if="lxTestResult" class="lx-test-output">
+                    {{ lxTestResult }}
+                  </div>
+
+                  <div v-if="showLxLogsModal" class="lx-logs-panel">
+                    <div class="logs-head">
+                      <span
+                        >QuickJS 沙箱控制台日志（最新优先 · 共
+                        {{ lxLogs.length }} 条）</span
+                      >
+                      <div class="logs-actions">
+                        <button @click="clearLxLogs">清空</button>
+                        <button @click="showLxLogsModal = false">收起</button>
+                      </div>
+                    </div>
+                    <div v-if="!lxLogs.length" class="logs-empty"
+                      >暂无脚本输出日志</div
+                    >
+                    <div v-else class="logs-scroll">
+                      <div
+                        v-for="(entry, i) in reversedLxLogs"
+                        :key="`${entry.ts}-${i}`"
+                        class="log-line"
+                        :class="`lv-${entry.level}`"
+                      >
+                        <span v-if="entry.ts" class="log-ts">{{
+                          formatLogTime(entry.ts)
+                        }}</span>
+                        <span class="log-lv">[{{ entry.level }}]</span>
+                        <span class="log-msg">{{ entry.message }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #unblock>
+                <div v-if="isElectron" class="unm-configuration">
+                  <h3>UnblockNeteaseMusic 解灰</h3>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">
+                        {{ $t('settings.unm.enable') }}
+                        <a
+                          href="https://github.com/UnblockNeteaseMusic/server"
+                          target="blank"
+                          >UnblockNeteaseMusic</a
+                        >
+                      </div>
+                    </div>
+                    <div class="right">
+                      <div class="toggle">
+                        <input
+                          id="enable-unblock-netease-music"
+                          v-model="enableUnblockNeteaseMusic"
+                          type="checkbox"
+                        />
+                        <label for="enable-unblock-netease-music"></label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.unm.audioSource.title')
+                      }}</div>
+                      <div class="description">
+                        当前内置音源：<code>{{
+                          isAndroid
+                            ? 'bilibili, kugou'
+                            : 'ytdl, bilibili, pyncm, kugou'
+                        }}</code
+                        >，留空使用默认顺序。
+                      </div>
+                    </div>
+                    <div class="right">
+                      <input
+                        v-model="unmSource"
+                        class="text-input margin-right-0"
+                        placeholder="例 ytdl, bilibili, pyncm, kugou"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.unm.enableFlac.title')
+                      }}</div>
+                      <div class="description">
+                        {{ $t('settings.unm.enableFlac.desc') }}
+                      </div>
+                    </div>
+                    <div class="right">
+                      <div class="toggle">
+                        <input
+                          id="unm-enable-flac"
+                          v-model="unmEnableFlac"
+                          type="checkbox"
+                        />
+                        <label for="unm-enable-flac" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.unm.searchMode.title')
+                      }}</div>
+                    </div>
+                    <div class="right">
+                      <select v-model="unmSearchMode">
+                        <option value="fast-first">
+                          {{ $t('settings.unm.searchMode.fast') }}
+                        </option>
+                        <option value="order-first">
+                          {{ $t('settings.unm.searchMode.order') }}
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.unm.cookie.joox')
+                      }}</div>
+                    </div>
+                    <div class="right">
+                      <input
+                        v-model="unmJooxCookie"
+                        class="text-input margin-right-0"
+                        placeholder="wmid=..; session_key=.."
+                      />
+                    </div>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.unm.cookie.qq')
+                      }}</div>
+                    </div>
+                    <div class="right">
+                      <input
+                        v-model="unmQQCookie"
+                        class="text-input margin-right-0"
+                        placeholder="uin=..; qm_keyst=..;"
+                      />
+                    </div>
+                  </div>
+
+                  <div v-if="!isAndroid" class="item">
+                    <div class="left">
+                      <div class="title">{{ $t('settings.unm.ytdl') }}</div>
+                    </div>
+                    <div class="right">
+                      <input
+                        v-model="unmYtDlExe"
+                        class="text-input margin-right-0"
+                        placeholder="ex. yt-dlp"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.unm.proxy.title')
+                      }}</div>
+                      <div class="description">
+                        {{ $t('settings.unm.proxy.desc1') }}
+                      </div>
+                    </div>
+                    <div class="right">
+                      <input
+                        v-model="unmProxyUri"
+                        class="text-input margin-right-0"
+                        placeholder="ex. http://127.0.0.1:7890"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #proxy>
+                <div v-if="isElectron">
+                  <h3>代理</h3>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">代理协议</div>
+                      <div class="description">
+                        API 请求代理即时生效；WebView2 媒体流量代理重启后生效
+                      </div>
+                    </div>
+                    <div class="right">
+                      <select v-model="proxyProtocol">
+                        <option value="noProxy">关闭代理</option>
+                        <option value="HTTP">HTTP 代理</option>
+                        <option value="HTTPS">HTTPS 代理</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div
+                    id="proxy-form"
+                    :class="{ disabled: proxyProtocol === 'noProxy' }"
+                  >
+                    <input
+                      v-model="proxyServer"
+                      class="text-input"
+                      placeholder="服务器地址"
+                      :disabled="proxyProtocol === 'noProxy'"
+                    /><input
+                      v-model="proxyPort"
+                      class="text-input"
+                      placeholder="端口"
+                      type="number"
+                      min="1"
+                      max="65535"
+                      :disabled="proxyProtocol === 'noProxy'"
+                    />
+                    <button @click="sendProxyConfig">更新代理</button>
+                  </div>
+                </div>
+              </template>
+              <template #address>
+                <div v-if="isElectron">
+                  <h3>Real IP</h3>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">Real IP</div>
+                    </div>
+                    <div class="right">
+                      <div class="toggle">
+                        <input
+                          id="enable-real-ip"
+                          v-model="enableRealIP"
+                          type="checkbox"
+                        />
+                        <label for="enable-real-ip"></label>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="real-ip" :class="{ disabled: !enableRealIP }">
+                    <input
+                      v-model="realIP"
+                      class="text-input"
+                      placeholder="IP地址"
+                      :disabled="!enableRealIP"
+                    />
+                  </div>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </section>
+
+          <!-- 5. 快捷键与第三方集成 -->
+          <section
+            v-if="activeSection === 'integrations'"
+            class="settings-section"
+          >
+            <InterfaceLayout name="page.settingsIntegrations">
+              <template #shortcuts>
+                <div v-if="isDesktopElectron">
+                  <h3>快捷键</h3>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.enableGlobalShortcut')
+                      }}</div>
+                    </div>
+                    <div class="right">
+                      <div class="toggle">
+                        <input
+                          id="enable-enable-global-shortcut"
+                          v-model="enableGlobalShortcut"
+                          type="checkbox"
+                        />
+                        <label for="enable-enable-global-shortcut"></label>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    id="shortcut-table"
+                    :class="{ 'global-disabled': !enableGlobalShortcut }"
+                    tabindex="0"
+                    @keydown="handleShortcutKeydown"
+                  >
+                    <div class="row row-head">
+                      <div class="col">功能</div>
+                      <div class="col">快捷键</div>
+                      <div class="col">全局快捷键</div>
+                    </div>
+                    <div
+                      v-for="shortcut in settings.shortcuts"
+                      :key="shortcut.id"
+                      class="row"
+                    >
+                      <div class="col">{{ shortcut.name }}</div>
+                      <div class="col">
+                        <div
+                          class="keyboard-input"
+                          :class="{
+                            active:
+                              shortcutInput.id === shortcut.id &&
+                              shortcutInput.type === 'shortcut',
+                          }"
+                          @click.stop="
+                            readyToRecordShortcut(shortcut.id, 'shortcut')
+                          "
+                        >
+                          {{
+                            shortcutInput.id === shortcut.id &&
+                            shortcutInput.type === 'shortcut' &&
+                            recordedShortcutComputed !== ''
+                              ? formatShortcut(recordedShortcutComputed)
+                              : formatShortcut(shortcut.shortcut)
+                          }}
+                        </div>
+                      </div>
+                      <div class="col">
+                        <div
+                          class="keyboard-input"
+                          :class="{
+                            active:
+                              shortcutInput.id === shortcut.id &&
+                              shortcutInput.type === 'globalShortcut' &&
+                              enableGlobalShortcut,
+                          }"
+                          @click.stop="
+                            readyToRecordShortcut(shortcut.id, 'globalShortcut')
+                          "
+                          >{{
+                            shortcutInput.id === shortcut.id &&
+                            shortcutInput.type === 'globalShortcut' &&
+                            recordedShortcutComputed !== ''
+                              ? formatShortcut(recordedShortcutComputed)
+                              : formatShortcut(shortcut.globalShortcut)
+                          }}</div
+                        >
+                      </div>
+                    </div>
+                    <button
+                      class="restore-default-shortcut"
+                      @click="restoreDefaultShortcuts"
+                      >恢复默认快捷键</button
+                    >
+                  </div>
+                </div>
+              </template>
+              <template #heading>
+                <h3>第三方集成</h3>
+              </template>
+              <template #lastfm>
+                <div class="item">
+                  <div class="left">
+                    <div class="title">
+                      {{
+                        isLastfmConnected
+                          ? `已连接到 Last.fm (${lastfm.name})`
+                          : '连接 Last.fm'
+                      }}
+                    </div>
+                    <div class="description">
+                      授权页将在系统浏览器打开，完成后通过本地 127.0.0.1:27232
+                      自动回调登录
+                    </div>
+                  </div>
+                  <div class="right">
+                    <button
+                      v-if="isLastfmConnected"
+                      @click="lastfmDisconnect()"
+                    >
+                      断开连接
+                    </button>
+                    <button v-else @click="lastfmConnect()">授权连接</button>
+                  </div>
+                </div>
+              </template>
+              <template #discord>
+                <div v-if="isDesktopElectron" class="item">
+                  <div class="left">
+                    <div class="title">
+                      {{ $t('settings.enableDiscordRichPresence') }}
+                    </div>
+                  </div>
+                  <div class="right">
+                    <div class="toggle">
+                      <input
+                        id="enable-discord-rich-presence"
+                        v-model="enableDiscordRichPresence"
+                        type="checkbox"
+                      />
+                      <label for="enable-discord-rich-presence"></label>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </section>
+
+          <!-- 5.5 插件与外观（按需异步加载） -->
+          <ExtensionManagerPanel v-if="activeSection === 'extensions'" />
+
+          <!-- 6. 缓存、本地音乐与关于 -->
+          <section v-if="activeSection === 'storage'" class="settings-section">
+            <InterfaceLayout name="page.settingsStorage">
+              <template #cache>
+                <div v-if="isElectron">
+                  <h3>音源缓存</h3>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">
+                        {{ $t('settings.automaticallyCacheSongs') }}
+                      </div>
+                    </div>
+                    <div class="right">
+                      <div class="toggle">
+                        <input
+                          id="automatically-cache-songs"
+                          v-model="automaticallyCacheSongs"
+                          type="checkbox"
+                        />
+                        <label for="automatically-cache-songs"></label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">{{
+                        $t('settings.cacheLimit.text')
+                      }}</div>
+                    </div>
+                    <div class="right">
+                      <select v-model="cacheLimit">
+                        <option :value="false">
+                          {{ $t('settings.cacheLimit.none') }}
+                        </option>
+                        <option :value="512">500MB</option>
+                        <option :value="1024">1GB</option>
+                        <option :value="2048">2GB</option>
+                        <option :value="4096">4GB</option>
+                        <option :value="8192">8GB</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">
+                        {{
+                          $t('settings.cacheCount', {
+                            song: tracksCache.length,
+                            size: tracksCache.size,
+                          })
+                        }}
+                      </div>
+                    </div>
+                    <div class="right">
+                      <button @click="clearCache()">
+                        {{ $t('settings.clearSongsCache') }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #downloads>
+                <div v-if="isTauri" class="download-config-section">
+                  <InterfaceLayout name="page.settingsDownloads">
+                    <template #heading>
+                      <div class="section-title-row">
+                        <h3>多线程批量下载管理</h3>
+                        <button
+                          class="open-queue-btn"
+                          @click="openDownloadDrawer"
+                        >
+                          打开下载队列<template
+                            v-if="downloadSummary.active > 0"
+                          >
+                            （{{ downloadSummary.active }} 进行中）</template
+                          >
+                        </button>
+                      </div>
+                    </template>
+                    <template #directory>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">下载根目录</div>
+                          <div class="description mono-path">
+                            {{ downloadState.effectiveDir || '默认音乐目录' }}
+                          </div>
+                        </div>
+                        <div class="right osd-btn-group">
+                          <button v-if="!isAndroid" @click="chooseDownloadDir"
+                            >选择目录</button
+                          >
+                          <button v-if="!isAndroid" @click="openDownloadRoot"
+                            >打开目录</button
+                          >
+                        </div>
+                      </div>
+                    </template>
+                    <template #quality>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">默认下载音质</div>
+                          <div class="description">
+                            优先按目标音质拉取网易云官方源，无版权或试听自动降级并走
+                            LX 自定义源与 UNM 兜底
+                          </div>
+                        </div>
+                        <div class="right">
+                          <select
+                            :value="dlConfig.quality"
+                            @change="
+                              patchDownloadConfig({
+                                quality: $event.target.value,
+                              })
+                            "
+                          >
+                            <option value="auto">最高可用（自动降级）</option>
+                            <option value="hires">Hi-Res 超清无损</option>
+                            <option value="lossless">无损 FLAC</option>
+                            <option value="exhigh">极高 320K</option>
+                            <option value="higher">较高 192K</option>
+                            <option value="standard">标准 128K</option>
+                          </select>
+                        </div>
+                      </div>
+                    </template>
+                    <template #concurrency>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title"
+                            >并发下载线程数（{{
+                              dlConfig.concurrency
+                            }}
+                            线程）</div
+                          >
+                          <div class="description">
+                            多线程并发下载队列上限（1 ~
+                            8），修改后即时对排队中任务生效
+                          </div>
+                        </div>
+                        <div class="right">
+                          <select
+                            :value="dlConfig.concurrency"
+                            @change="
+                              patchDownloadConfig({
+                                concurrency: Number($event.target.value),
+                              })
+                            "
+                          >
+                            <option
+                              v-for="n in [1, 2, 3, 4, 5, 6, 8]"
+                              :key="n"
+                              :value="n"
+                            >
+                              {{ n }} 线程并发
+                            </option>
+                          </select>
+                        </div>
+                      </div>
+                    </template>
+                    <template #organize>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">目录组织方式</div>
+                          <div class="description">
+                            按歌单 / 专辑 /
+                            每日推荐等来源列表自动分文件夹存放，避免歌曲混堆
+                          </div>
+                        </div>
+                        <div class="right">
+                          <select
+                            :value="dlConfig.folderMode"
+                            @change="
+                              patchDownloadConfig({
+                                folderMode: $event.target.value,
+                              })
+                            "
+                          >
+                            <option value="list">按列表分目录（推荐）</option>
+                            <option value="artist_album"
+                              >按歌手 / 专辑分目录</option
+                            >
+                            <option value="flat">全部平铺在根目录</option>
+                          </select>
+                        </div>
+                      </div>
+                    </template>
+                    <template #naming>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">文件命名格式</div>
+                        </div>
+                        <div class="right">
+                          <select
+                            :value="dlConfig.fileNameFormat"
+                            @change="
+                              patchDownloadConfig({
+                                fileNameFormat: $event.target.value,
+                              })
+                            "
+                          >
+                            <option value="artist-title">歌手 - 歌名</option>
+                            <option value="title-artist">歌名 - 歌手</option>
+                            <option value="index-artist-title"
+                              >序号 - 歌手 - 歌名</option
+                            >
+                          </select>
+                        </div>
+                      </div>
+                    </template>
+                    <template #metadata>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title"
+                            >自动写入 ID3 / FLAC 标签并内嵌封面</div
+                          >
+                          <div class="description">
+                            自动写入歌名、歌手、专辑、曲目号与年份，并内嵌标准化高清封面图（兼容
+                            MP3 / FLAC / M4A / OGG）
+                          </div>
+                        </div>
+                        <div class="right">
+                          <div class="toggle">
+                            <input
+                              id="dl-embed-cover"
+                              :checked="dlConfig.embedCover"
+                              type="checkbox"
+                              @change="
+                                patchDownloadConfig({
+                                  embedCover: $event.target.checked,
+                                })
+                              "
+                            />
+                            <label for="dl-embed-cover"></label>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                    <template #lyrics>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">自动内嵌歌词（USLT / LYRICS）</div>
+                          <div class="description">
+                            将标准时间轴歌词写入音频文件内部标签，本地音乐库与常见播放器可直接识别
+                          </div>
+                        </div>
+                        <div class="right">
+                          <div class="toggle">
+                            <input
+                              id="dl-embed-lyric"
+                              :checked="dlConfig.embedLyric"
+                              type="checkbox"
+                              @change="
+                                patchDownloadConfig({
+                                  embedLyric: $event.target.checked,
+                                })
+                              "
+                            />
+                            <label for="dl-embed-lyric"></label>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                    <template #sidecar>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">同时保存同名 .lrc 外挂歌词</div>
+                        </div>
+                        <div class="right">
+                          <div class="toggle">
+                            <input
+                              id="dl-save-lrc"
+                              :checked="dlConfig.saveLrcFile"
+                              type="checkbox"
+                              @change="
+                                patchDownloadConfig({
+                                  saveLrcFile: $event.target.checked,
+                                })
+                              "
+                            />
+                            <label for="dl-save-lrc"></label>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                    <template #translation>
+                      <div class="item">
+                        <div class="left">
+                          <div class="title">歌词自动合并中文翻译</div>
+                        </div>
+                        <div class="right">
+                          <div class="toggle">
+                            <input
+                              id="dl-merge-trans"
+                              :checked="dlConfig.mergeTransLyric"
+                              type="checkbox"
+                              @change="
+                                patchDownloadConfig({
+                                  mergeTransLyric: $event.target.checked,
+                                })
+                              "
+                            />
+                            <label for="dl-merge-trans"></label>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                  </InterfaceLayout>
+                </div>
+              </template>
+              <template #folders>
+                <div v-if="isTauri">
+                  <h3>本地音乐文件夹</h3>
+                  <div class="item">
+                    <div class="left">
+                      <div class="title">
+                        已扫描 {{ localMusic.tracks.length }} 首本地音频
+                      </div>
+                      <div class="description">
+                        支持 MP3 / FLAC / WAV / M4A / AAC / OGG /
+                        OPUS，自动读取标签与内嵌封面，可在「音乐库 →
+                        本地音乐」播放
+                      </div>
+                    </div>
+                    <div class="right osd-btn-group">
+                      <button v-if="isAndroid" @click="requestAudioPermission">
+                        授权音频权限
+                      </button>
+                      <button @click="addLocalMusicDir">
+                        {{ isAndroid ? '添加手机音乐目录' : '添加文件夹' }}
+                      </button>
+                      <button
+                        v-if="localMusic.dirs.length"
+                        :disabled="localMusic.loading"
+                        @click="rescanLocalMusic"
+                      >
+                        {{ localMusic.loading ? '扫描中...' : '重新扫描' }}
+                      </button>
+                    </div>
+                  </div>
+                  <div v-if="localMusic.dirs.length" class="local-dirs-list">
+                    <div
+                      v-for="dir in localMusic.dirs"
+                      :key="dir"
+                      class="dir-row"
+                    >
+                      <span class="dir-path">{{ dir }}</span>
+                      <button
+                        class="danger-btn"
+                        @click="removeLocalMusicDir(dir)"
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #about>
+                <div class="footer">
+                  <p class="author">
+                    MADE BY
+                    <a href="http://github.com/qier222" target="_blank"
+                      >QIER222</a
+                    >
+                    &amp;
+                    <a href="https://github.com/Saki201" target="_blank"
+                      >Saki201</a
+                    >
+                  </p>
+                  <p class="version">YesPlayMusic-T v{{ version }}</p>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </section>
         </div>
-
-        <h3>第三方集成</h3>
-        <div class="item">
-          <div class="left">
-            <div class="title">
-              {{
-                isLastfmConnected
-                  ? `已连接到 Last.fm (${lastfm.name})`
-                  : '连接 Last.fm'
-              }}
-            </div>
-            <div class="description">
-              授权页将在系统浏览器打开，完成后通过本地 127.0.0.1:27232
-              自动回调登录
-            </div>
-          </div>
-          <div class="right">
-            <button v-if="isLastfmConnected" @click="lastfmDisconnect()">
-              断开连接
-            </button>
-            <button v-else @click="lastfmConnect()">授权连接</button>
-          </div>
-        </div>
-
-        <div v-if="isDesktopElectron" class="item">
-          <div class="left">
-            <div class="title">
-              {{ $t('settings.enableDiscordRichPresence') }}
-            </div>
-          </div>
-          <div class="right">
-            <div class="toggle">
-              <input
-                id="enable-discord-rich-presence"
-                v-model="enableDiscordRichPresence"
-                type="checkbox"
-              />
-              <label for="enable-discord-rich-presence"></label>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5.5 插件与外观（按需异步加载） -->
-      <ExtensionManagerPanel v-if="activeSection === 'extensions'" />
-
-      <!-- 6. 缓存、本地音乐与关于 -->
-      <section v-if="activeSection === 'storage'" class="settings-section">
-        <div v-if="isElectron">
-          <h3>音源缓存</h3>
-          <div class="item">
-            <div class="left">
-              <div class="title">
-                {{ $t('settings.automaticallyCacheSongs') }}
-              </div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="automatically-cache-songs"
-                  v-model="automaticallyCacheSongs"
-                  type="checkbox"
-                />
-                <label for="automatically-cache-songs"></label>
-              </div>
-            </div>
-          </div>
-          <div class="item">
-            <div class="left">
-              <div class="title">{{ $t('settings.cacheLimit.text') }}</div>
-            </div>
-            <div class="right">
-              <select v-model="cacheLimit">
-                <option :value="false">
-                  {{ $t('settings.cacheLimit.none') }}
-                </option>
-                <option :value="512">500MB</option>
-                <option :value="1024">1GB</option>
-                <option :value="2048">2GB</option>
-                <option :value="4096">4GB</option>
-                <option :value="8192">8GB</option>
-              </select>
-            </div>
-          </div>
-          <div class="item">
-            <div class="left">
-              <div class="title">
-                {{
-                  $t('settings.cacheCount', {
-                    song: tracksCache.length,
-                    size: tracksCache.size,
-                  })
-                }}
-              </div>
-            </div>
-            <div class="right">
-              <button @click="clearCache()">
-                {{ $t('settings.clearSongsCache') }}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="isTauri" class="download-config-section">
-          <div class="section-title-row">
-            <h3>多线程批量下载管理</h3>
-            <button class="open-queue-btn" @click="openDownloadDrawer">
-              打开下载队列<template v-if="downloadSummary.active > 0">
-                （{{ downloadSummary.active }} 进行中）</template
-              >
-            </button>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">下载根目录</div>
-              <div class="description mono-path">
-                {{ downloadState.effectiveDir || '默认音乐目录' }}
-              </div>
-            </div>
-            <div class="right osd-btn-group">
-              <button v-if="!isAndroid" @click="chooseDownloadDir"
-                >选择目录</button
-              >
-              <button v-if="!isAndroid" @click="openDownloadRoot"
-                >打开目录</button
-              >
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">默认下载音质</div>
-              <div class="description">
-                优先按目标音质拉取网易云官方源，无版权或试听自动降级并走 LX
-                自定义源与 UNM 兜底
-              </div>
-            </div>
-            <div class="right">
-              <select
-                :value="dlConfig.quality"
-                @change="patchDownloadConfig({ quality: $event.target.value })"
-              >
-                <option value="auto">最高可用（自动降级）</option>
-                <option value="hires">Hi-Res 超清无损</option>
-                <option value="lossless">无损 FLAC</option>
-                <option value="exhigh">极高 320K</option>
-                <option value="higher">较高 192K</option>
-                <option value="standard">标准 128K</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title"
-                >并发下载线程数（{{ dlConfig.concurrency }} 线程）</div
-              >
-              <div class="description">
-                多线程并发下载队列上限（1 ~ 8），修改后即时对排队中任务生效
-              </div>
-            </div>
-            <div class="right">
-              <select
-                :value="dlConfig.concurrency"
-                @change="
-                  patchDownloadConfig({
-                    concurrency: Number($event.target.value),
-                  })
-                "
-              >
-                <option v-for="n in [1, 2, 3, 4, 5, 6, 8]" :key="n" :value="n">
-                  {{ n }} 线程并发
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">目录组织方式</div>
-              <div class="description">
-                按歌单 / 专辑 / 每日推荐等来源列表自动分文件夹存放，避免歌曲混堆
-              </div>
-            </div>
-            <div class="right">
-              <select
-                :value="dlConfig.folderMode"
-                @change="
-                  patchDownloadConfig({ folderMode: $event.target.value })
-                "
-              >
-                <option value="list">按列表分目录（推荐）</option>
-                <option value="artist_album">按歌手 / 专辑分目录</option>
-                <option value="flat">全部平铺在根目录</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">文件命名格式</div>
-            </div>
-            <div class="right">
-              <select
-                :value="dlConfig.fileNameFormat"
-                @change="
-                  patchDownloadConfig({ fileNameFormat: $event.target.value })
-                "
-              >
-                <option value="artist-title">歌手 - 歌名</option>
-                <option value="title-artist">歌名 - 歌手</option>
-                <option value="index-artist-title">序号 - 歌手 - 歌名</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">自动写入 ID3 / FLAC 标签并内嵌封面</div>
-              <div class="description">
-                自动写入歌名、歌手、专辑、曲目号与年份，并内嵌标准化高清封面图（兼容
-                MP3 / FLAC / M4A / OGG）
-              </div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="dl-embed-cover"
-                  :checked="dlConfig.embedCover"
-                  type="checkbox"
-                  @change="
-                    patchDownloadConfig({ embedCover: $event.target.checked })
-                  "
-                />
-                <label for="dl-embed-cover"></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">自动内嵌歌词（USLT / LYRICS）</div>
-              <div class="description">
-                将标准时间轴歌词写入音频文件内部标签，本地音乐库与常见播放器可直接识别
-              </div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="dl-embed-lyric"
-                  :checked="dlConfig.embedLyric"
-                  type="checkbox"
-                  @change="
-                    patchDownloadConfig({ embedLyric: $event.target.checked })
-                  "
-                />
-                <label for="dl-embed-lyric"></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">同时保存同名 .lrc 外挂歌词</div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="dl-save-lrc"
-                  :checked="dlConfig.saveLrcFile"
-                  type="checkbox"
-                  @change="
-                    patchDownloadConfig({ saveLrcFile: $event.target.checked })
-                  "
-                />
-                <label for="dl-save-lrc"></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="item">
-            <div class="left">
-              <div class="title">歌词自动合并中文翻译</div>
-            </div>
-            <div class="right">
-              <div class="toggle">
-                <input
-                  id="dl-merge-trans"
-                  :checked="dlConfig.mergeTransLyric"
-                  type="checkbox"
-                  @change="
-                    patchDownloadConfig({
-                      mergeTransLyric: $event.target.checked,
-                    })
-                  "
-                />
-                <label for="dl-merge-trans"></label>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="isTauri">
-          <h3>本地音乐文件夹</h3>
-          <div class="item">
-            <div class="left">
-              <div class="title">
-                已扫描 {{ localMusic.tracks.length }} 首本地音频
-              </div>
-              <div class="description">
-                支持 MP3 / FLAC / WAV / M4A / AAC / OGG /
-                OPUS，自动读取标签与内嵌封面，可在「音乐库 → 本地音乐」播放
-              </div>
-            </div>
-            <div class="right osd-btn-group">
-              <button v-if="isAndroid" @click="requestAudioPermission">
-                授权音频权限
-              </button>
-              <button @click="addLocalMusicDir">
-                {{ isAndroid ? '添加手机音乐目录' : '添加文件夹' }}
-              </button>
-              <button
-                v-if="localMusic.dirs.length"
-                :disabled="localMusic.loading"
-                @click="rescanLocalMusic"
-              >
-                {{ localMusic.loading ? '扫描中...' : '重新扫描' }}
-              </button>
-            </div>
-          </div>
-          <div v-if="localMusic.dirs.length" class="local-dirs-list">
-            <div v-for="dir in localMusic.dirs" :key="dir" class="dir-row">
-              <span class="dir-path">{{ dir }}</span>
-              <button class="danger-btn" @click="removeLocalMusicDir(dir)">
-                移除
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="footer">
-          <p class="author">
-            MADE BY
-            <a href="http://github.com/qier222" target="_blank">QIER222</a>
-            &amp;
-            <a href="https://github.com/Saki201" target="_blank">Saki201</a>
-          </p>
-          <p class="version">YesPlayMusic-T v{{ version }}</p>
-        </div>
-      </section>
-    </div>
+      </template>
+    </InterfaceLayout>
   </PageLayout>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import PageLayout from '@/extensions/PageLayout.vue';
 import { mapState, mapActions } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
@@ -1846,6 +2133,7 @@ const APP_FONT_PRESETS = [
 export default {
   name: 'Settings',
   components: {
+    InterfaceLayout,
     PageLayout,
     ExtensionManagerPanel,
     AudioSignalPanel,

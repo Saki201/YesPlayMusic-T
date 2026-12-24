@@ -7,267 +7,349 @@
     name="client.library"
     @reflow="syncTrackLists"
   >
-    <h1 v-bind="regions.profile">
-      <img
-        class="avatar"
-        :src="$filters.resizeImage(data.user.avatarUrl, 128)"
-        loading="lazy"
-      />{{ data.user.nickname }}{{ $t('library.sLibrary') }}
-    </h1>
-    <div class="section-one page-group">
-      <div
-        class="liked-songs"
-        v-bind="regions.liked"
-        @click="goToLikedSongsList"
-      >
-        <div class="top">
-          <p>
-            <span
-              v-for="(line, index) in pickedLyric"
-              v-show="line !== ''"
-              :key="`${line}${index}`"
-              >{{ line }}<br
-            /></span>
-          </p>
+    <InterfaceLayout
+      name="page.library"
+      :values="{ tab: currentTab }"
+      :actions="{ showLiked: goToLikedSongsList }"
+    >
+      <template #profile>
+        <h1 v-bind="regions.profile">
+          <img
+            class="avatar"
+            :src="$filters.resizeImage(data.user.avatarUrl, 128)"
+            loading="lazy"
+          />{{ data.user.nickname }}{{ $t('library.sLibrary') }}
+        </h1>
+      </template>
+      <template #featured>
+        <div class="section-one page-group">
+          <InterfaceLayout name="page.libraryFeatured">
+            <template #liked>
+              <div
+                class="liked-songs"
+                v-bind="regions.liked"
+                @click="goToLikedSongsList"
+              >
+                <div class="top">
+                  <p>
+                    <span
+                      v-for="(line, index) in pickedLyric"
+                      v-show="line !== ''"
+                      :key="`${line}${index}`"
+                      >{{ line }}<br
+                    /></span>
+                  </p>
+                </div>
+                <div class="bottom">
+                  <div class="titles">
+                    <div class="title">{{ $t('library.likedSongs') }}</div>
+                    <div class="sub-title">
+                      {{ liked.songs.length }} {{ $t('common.songs') }}
+                    </div>
+                  </div>
+                  <button @click.stop="openPlayModeTabMenu">
+                    <svg-icon icon-class="play" />
+                  </button>
+                </div>
+              </div>
+            </template>
+            <template #songs>
+              <div class="songs" v-bind="regions.songs">
+                <TrackList
+                  :id="liked.playlists.length > 0 ? liked.playlists[0].id : 0"
+                  ref="likedTracks"
+                  :tracks="liked.songsWithDetails"
+                  :column-number="3"
+                  type="tracklist"
+                  dbclick-track-func="playPlaylistByID"
+                />
+              </div>
+            </template>
+          </InterfaceLayout>
         </div>
-        <div class="bottom">
-          <div class="titles">
-            <div class="title">{{ $t('library.likedSongs') }}</div>
-            <div class="sub-title">
-              {{ liked.songs.length }} {{ $t('common.songs') }}
-            </div>
-          </div>
-          <button @click.stop="openPlayModeTabMenu">
-            <svg-icon icon-class="play" />
-          </button>
+      </template>
+      <template #collections>
+        <div class="section-two page-group">
+          <InterfaceLayout
+            name="page.libraryCollections"
+            :values="{ tab: currentTab }"
+          >
+            <template #toolbar>
+              <div ref="tabs" v-bind="regions.tabs" class="tabs-row">
+                <InterfaceLayout name="page.libraryToolbar">
+                  <template #tabs>
+                    <div class="tabs">
+                      <InterfaceLayout
+                        name="page.libraryTabs"
+                        :values="{ tab: currentTab }"
+                      >
+                        <template #playlists>
+                          <div
+                            class="tab dropdown"
+                            :class="{ active: currentTab === 'playlists' }"
+                            @click="updateCurrentTab('playlists')"
+                          >
+                            <span class="text">{{
+                              {
+                                all: $t('contextMenu.allPlaylists'),
+                                mine: $t('contextMenu.minePlaylists'),
+                                liked: $t('contextMenu.likedPlaylists'),
+                              }[playlistFilter]
+                            }}</span>
+                            <span class="icon" @click.stop="openPlaylistTabMenu"
+                              ><svg-icon icon-class="dropdown"
+                            /></span>
+                          </div>
+                        </template>
+                        <template #albums>
+                          <div
+                            class="tab"
+                            :class="{ active: currentTab === 'albums' }"
+                            @click="updateCurrentTab('albums')"
+                          >
+                            {{ $t('library.albums') }}
+                          </div>
+                        </template>
+                        <template #artists>
+                          <div
+                            class="tab"
+                            :class="{ active: currentTab === 'artists' }"
+                            @click="updateCurrentTab('artists')"
+                          >
+                            {{ $t('library.artists') }}
+                          </div>
+                        </template>
+                        <template #videos>
+                          <div
+                            class="tab"
+                            :class="{ active: currentTab === 'mvs' }"
+                            @click="updateCurrentTab('mvs')"
+                          >
+                            {{ $t('library.mvs') }}
+                          </div>
+                        </template>
+                        <template #cloud>
+                          <div
+                            class="tab"
+                            :class="{ active: currentTab === 'cloudDisk' }"
+                            @click="updateCurrentTab('cloudDisk')"
+                          >
+                            {{ $t('library.cloudDisk') }}
+                          </div>
+                        </template>
+                        <template #history>
+                          <div
+                            class="tab"
+                            :class="{ active: currentTab === 'playHistory' }"
+                            @click="updateCurrentTab('playHistory')"
+                          >
+                            {{ $t('library.playHistory.title') }}
+                          </div>
+                        </template>
+                        <template #local>
+                          <div
+                            v-if="isTauri"
+                            class="tab"
+                            :class="{ active: currentTab === 'localMusic' }"
+                            @click="updateCurrentTab('localMusic')"
+                          >
+                            本地音乐
+                          </div>
+                        </template>
+                      </InterfaceLayout>
+                    </div>
+                  </template>
+                  <template #newPlaylist>
+                    <button
+                      v-show="currentTab === 'playlists'"
+                      class="tab-button"
+                      @click="openAddPlaylistModal"
+                      ><svg-icon icon-class="plus" />{{
+                        $t('library.newPlayList')
+                      }}
+                    </button>
+                  </template>
+                  <template #upload>
+                    <button
+                      v-show="currentTab === 'cloudDisk'"
+                      class="tab-button"
+                      @click="selectUploadFiles"
+                      ><svg-icon icon-class="arrow-up-alt" />{{
+                        $t('library.uploadSongs')
+                      }}
+                    </button>
+                  </template>
+                  <template #local>
+                    <div
+                      v-show="currentTab === 'localMusic'"
+                      class="local-actions"
+                    >
+                      <button class="tab-button" @click="addLocalMusicDir">
+                        <svg-icon icon-class="plus" />添加文件夹
+                      </button>
+                      <button
+                        v-if="localMusic.dirs.length"
+                        class="tab-button"
+                        :disabled="localMusic.loading"
+                        @click="rescanLocalMusic"
+                      >
+                        {{ localMusic.loading ? '扫描中...' : '重新扫描' }}
+                      </button>
+                      <button
+                        v-if="localMusic.tracks.length"
+                        class="tab-button"
+                        @click="playAllLocalMusic"
+                      >
+                        <svg-icon icon-class="play" />播放全部
+                      </button>
+                    </div>
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+            <template #playlists>
+              <div
+                v-show="currentTab === 'playlists'"
+                v-bind="regions.collections"
+              >
+                <div v-if="liked.playlists.length > 1">
+                  <CoverRow
+                    :items="filterPlaylists"
+                    type="playlist"
+                    sub-text="creator"
+                    :show-play-button="true"
+                  />
+                </div>
+              </div>
+            </template>
+            <template #albums>
+              <div
+                v-if="visitedTabs.albums"
+                v-show="currentTab === 'albums'"
+                v-bind="regions.collections"
+              >
+                <CoverRow
+                  :items="liked.albums"
+                  type="album"
+                  sub-text="artist"
+                  :show-play-button="true"
+                />
+              </div>
+            </template>
+            <template #artists>
+              <div
+                v-if="visitedTabs.artists"
+                v-show="currentTab === 'artists'"
+                v-bind="regions.collections"
+              >
+                <CoverRow
+                  :items="liked.artists"
+                  type="artist"
+                  :show-play-button="true"
+                />
+              </div>
+            </template>
+            <template #videos>
+              <div
+                v-if="visitedTabs.mvs"
+                v-show="currentTab === 'mvs'"
+                v-bind="regions.collections"
+              >
+                <MvRow :mvs="liked.mvs" />
+              </div>
+            </template>
+            <template #cloud>
+              <CloudLibrary
+                v-if="visitedTabs.cloudDisk"
+                v-show="currentTab === 'cloudDisk'"
+                ref="cloud"
+                v-bind="regions.collections"
+                :active="active && currentTab === 'cloudDisk'"
+              />
+            </template>
+            <template #history>
+              <div
+                v-if="visitedTabs.playHistory"
+                v-show="currentTab === 'playHistory'"
+                v-bind="regions.collections"
+              >
+                <InterfaceLayout name="page.libraryHistory">
+                  <template #week>
+                    <button
+                      :class="{
+                        'playHistory-button': true,
+                        'playHistory-button--selected':
+                          playHistoryMode === 'week',
+                      }"
+                      @click="playHistoryMode = 'week'"
+                    >
+                      {{ $t('library.playHistory.week') }}
+                    </button>
+                  </template>
+                  <template #all>
+                    <button
+                      :class="{
+                        'playHistory-button': true,
+                        'playHistory-button--selected':
+                          playHistoryMode === 'all',
+                      }"
+                      @click="playHistoryMode = 'all'"
+                    >
+                      {{ $t('library.playHistory.all') }}
+                    </button>
+                  </template>
+                  <template #tracks>
+                    <TrackList
+                      ref="historyTracks"
+                      :tracks="playHistoryList"
+                      :column-number="1"
+                      type="tracklist"
+                    />
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+            <template #local>
+              <div
+                v-if="isTauri && visitedTabs.localMusic"
+                v-show="currentTab === 'localMusic'"
+                v-bind="regions.collections"
+              >
+                <div v-if="localMusic.dirs.length" class="local-dirs-bar">
+                  <span
+                    v-for="dir in localMusic.dirs"
+                    :key="dir"
+                    class="dir-chip"
+                    :title="dir"
+                  >
+                    {{ dir }}
+                    <a class="remove-dir" @click="removeLocalMusicDir(dir)"
+                      >✕</a
+                    >
+                  </span>
+                </div>
+                <div
+                  v-if="!localMusic.tracks.length && !localMusic.loading"
+                  class="local-empty"
+                >
+                  <p
+                    >暂无本地音乐。点击右上角「添加文件夹」扫描 MP3 / FLAC / WAV
+                    / M4A / OGG 音频。</p
+                  >
+                </div>
+                <TrackList
+                  v-else
+                  ref="localTracks"
+                  :tracks="localMusic.tracks"
+                  type="playlist"
+                  dbclick-track-func="playLocalMusic"
+                />
+              </div>
+            </template>
+          </InterfaceLayout>
         </div>
-      </div>
-      <div class="songs" v-bind="regions.songs">
-        <TrackList
-          :id="liked.playlists.length > 0 ? liked.playlists[0].id : 0"
-          ref="likedTracks"
-          :tracks="liked.songsWithDetails"
-          :column-number="3"
-          type="tracklist"
-          dbclick-track-func="playPlaylistByID"
-        />
-      </div>
-    </div>
-
-    <div class="section-two page-group">
-      <div ref="tabs" v-bind="regions.tabs" class="tabs-row">
-        <div class="tabs">
-          <div
-            class="tab dropdown"
-            :class="{ active: currentTab === 'playlists' }"
-            @click="updateCurrentTab('playlists')"
-          >
-            <span class="text">{{
-              {
-                all: $t('contextMenu.allPlaylists'),
-                mine: $t('contextMenu.minePlaylists'),
-                liked: $t('contextMenu.likedPlaylists'),
-              }[playlistFilter]
-            }}</span>
-            <span class="icon" @click.stop="openPlaylistTabMenu"
-              ><svg-icon icon-class="dropdown"
-            /></span>
-          </div>
-          <div
-            class="tab"
-            :class="{ active: currentTab === 'albums' }"
-            @click="updateCurrentTab('albums')"
-          >
-            {{ $t('library.albums') }}
-          </div>
-          <div
-            class="tab"
-            :class="{ active: currentTab === 'artists' }"
-            @click="updateCurrentTab('artists')"
-          >
-            {{ $t('library.artists') }}
-          </div>
-          <div
-            class="tab"
-            :class="{ active: currentTab === 'mvs' }"
-            @click="updateCurrentTab('mvs')"
-          >
-            {{ $t('library.mvs') }}
-          </div>
-          <div
-            class="tab"
-            :class="{ active: currentTab === 'cloudDisk' }"
-            @click="updateCurrentTab('cloudDisk')"
-          >
-            {{ $t('library.cloudDisk') }}
-          </div>
-          <div
-            class="tab"
-            :class="{ active: currentTab === 'playHistory' }"
-            @click="updateCurrentTab('playHistory')"
-          >
-            {{ $t('library.playHistory.title') }}
-          </div>
-          <div
-            v-if="isTauri"
-            class="tab"
-            :class="{ active: currentTab === 'localMusic' }"
-            @click="updateCurrentTab('localMusic')"
-          >
-            本地音乐
-          </div>
-        </div>
-        <button
-          v-show="currentTab === 'playlists'"
-          class="tab-button"
-          @click="openAddPlaylistModal"
-          ><svg-icon icon-class="plus" />{{ $t('library.newPlayList') }}
-        </button>
-        <button
-          v-show="currentTab === 'cloudDisk'"
-          class="tab-button"
-          @click="selectUploadFiles"
-          ><svg-icon icon-class="arrow-up-alt" />{{ $t('library.uploadSongs') }}
-        </button>
-        <div v-show="currentTab === 'localMusic'" class="local-actions">
-          <button class="tab-button" @click="addLocalMusicDir">
-            <svg-icon icon-class="plus" />添加文件夹
-          </button>
-          <button
-            v-if="localMusic.dirs.length"
-            class="tab-button"
-            :disabled="localMusic.loading"
-            @click="rescanLocalMusic"
-          >
-            {{ localMusic.loading ? '扫描中...' : '重新扫描' }}
-          </button>
-          <button
-            v-if="localMusic.tracks.length"
-            class="tab-button"
-            @click="playAllLocalMusic"
-          >
-            <svg-icon icon-class="play" />播放全部
-          </button>
-        </div>
-      </div>
-
-      <div v-show="currentTab === 'playlists'" v-bind="regions.collections">
-        <div v-if="liked.playlists.length > 1">
-          <CoverRow
-            :items="filterPlaylists"
-            type="playlist"
-            sub-text="creator"
-            :show-play-button="true"
-          />
-        </div>
-      </div>
-
-      <div
-        v-if="visitedTabs.albums"
-        v-show="currentTab === 'albums'"
-        v-bind="regions.collections"
-      >
-        <CoverRow
-          :items="liked.albums"
-          type="album"
-          sub-text="artist"
-          :show-play-button="true"
-        />
-      </div>
-
-      <div
-        v-if="visitedTabs.artists"
-        v-show="currentTab === 'artists'"
-        v-bind="regions.collections"
-      >
-        <CoverRow
-          :items="liked.artists"
-          type="artist"
-          :show-play-button="true"
-        />
-      </div>
-
-      <div
-        v-if="visitedTabs.mvs"
-        v-show="currentTab === 'mvs'"
-        v-bind="regions.collections"
-      >
-        <MvRow :mvs="liked.mvs" />
-      </div>
-
-      <CloudLibrary
-        v-if="visitedTabs.cloudDisk"
-        v-show="currentTab === 'cloudDisk'"
-        ref="cloud"
-        v-bind="regions.collections"
-        :active="active && currentTab === 'cloudDisk'"
-      />
-
-      <div
-        v-if="visitedTabs.playHistory"
-        v-show="currentTab === 'playHistory'"
-        v-bind="regions.collections"
-      >
-        <button
-          :class="{
-            'playHistory-button': true,
-            'playHistory-button--selected': playHistoryMode === 'week',
-          }"
-          @click="playHistoryMode = 'week'"
-        >
-          {{ $t('library.playHistory.week') }}
-        </button>
-        <button
-          :class="{
-            'playHistory-button': true,
-            'playHistory-button--selected': playHistoryMode === 'all',
-          }"
-          @click="playHistoryMode = 'all'"
-        >
-          {{ $t('library.playHistory.all') }}
-        </button>
-        <TrackList
-          ref="historyTracks"
-          :tracks="playHistoryList"
-          :column-number="1"
-          type="tracklist"
-        />
-      </div>
-
-      <div
-        v-if="isTauri && visitedTabs.localMusic"
-        v-show="currentTab === 'localMusic'"
-        v-bind="regions.collections"
-      >
-        <div v-if="localMusic.dirs.length" class="local-dirs-bar">
-          <span
-            v-for="dir in localMusic.dirs"
-            :key="dir"
-            class="dir-chip"
-            :title="dir"
-          >
-            {{ dir }}
-            <a class="remove-dir" @click="removeLocalMusicDir(dir)">✕</a>
-          </span>
-        </div>
-        <div
-          v-if="!localMusic.tracks.length && !localMusic.loading"
-          class="local-empty"
-        >
-          <p
-            >暂无本地音乐。点击右上角「添加文件夹」扫描 MP3 / FLAC / WAV / M4A /
-            OGG 音频。</p
-          >
-        </div>
-        <TrackList
-          v-else
-          ref="localTracks"
-          :tracks="localMusic.tracks"
-          type="playlist"
-          dbclick-track-func="playLocalMusic"
-        />
-      </div>
-    </div>
+      </template>
+    </InterfaceLayout>
 
     <input
       ref="cloudDiskUploadInput"
@@ -302,6 +384,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import PageLayout from '@/extensions/PageLayout.vue';
 import { mapActions, mapMutations, mapState } from 'vuex';
 import { randomNum, dailyTask } from '@/utils/common';
@@ -336,6 +419,7 @@ function extractLyricPart(rawLyric) {
 export default {
   name: 'Library',
   components: {
+    InterfaceLayout,
     PageLayout,
     SvgIcon,
     CoverRow,
@@ -413,6 +497,14 @@ export default {
     },
   },
   watch: {
+    '$route.fullPath'() {
+      if (
+        this.$route.name === 'library' &&
+        this.$route.query.tab === 'cloudDisk'
+      ) {
+        this.$nextTick(() => this.updateCurrentTab('cloudDisk'));
+      }
+    },
     active(val) {
       if (val) this.onActivate();
     },
@@ -428,6 +520,9 @@ export default {
   },
   mounted() {
     if (this.active) {
+      if (this.$route.query.tab === 'cloudDisk') {
+        this.$nextTick(() => this.updateCurrentTab('cloudDisk'));
+      }
       this.$nextTick(() => {
         this.$root?.$refs?.scrollbar?.restorePosition();
       });
@@ -560,7 +655,8 @@ export default {
         const anchor = content || this.$refs.tabs;
         if (!scroller || !anchor) return;
         const contentTop = anchor.getBoundingClientRect().top;
-        const tabsTop = this.$refs.tabs.getBoundingClientRect().top;
+        const tabsTop =
+          this.$refs.tabs?.getBoundingClientRect().top ?? contentTop;
         const top =
           Math.abs(tabsTop - contentTop) < scroller.clientHeight / 2
             ? Math.min(tabsTop, contentTop)

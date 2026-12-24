@@ -1,22 +1,34 @@
 <template>
   <div v-show="show">
-    <h1>
-      <img
-        class="avatar"
-        :src="$filters.resizeImage(artist.img1v1Url, 512)"
-        loading="lazy"
-      />{{ artist.name }}'s Music Videos
-    </h1>
-    <MvRow :mvs="mvs" subtitle="publishTime" />
-    <div class="load-more">
-      <ButtonTwoTone v-show="hasMore" color="grey" @click="loadMVs">{{
-        $t('explore.loadMore')
-      }}</ButtonTwoTone>
-    </div>
+    <InterfaceLayout
+      name="page.artistMV"
+      :values="{ artist: artist.name ?? '', count: mvs.length, hasMore }"
+    >
+      <template #header>
+        <h1>
+          <img
+            class="avatar"
+            :src="$filters.resizeImage(artist.img1v1Url, 512)"
+            loading="lazy"
+          />{{ artist.name }}'s Music Videos
+        </h1>
+      </template>
+      <template #videos>
+        <MvRow :mvs="mvs" subtitle="publishTime" />
+      </template>
+      <template #loadMore>
+        <div class="load-more">
+          <ButtonTwoTone v-show="hasMore" color="grey" @click="loadMVs">{{
+            $t('explore.loadMore')
+          }}</ButtonTwoTone>
+        </div>
+      </template>
+    </InterfaceLayout>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { artistMv, getArtist } from '@/api/artist';
 import NProgress from 'nprogress';
 
@@ -25,10 +37,7 @@ import MvRow from '@/components/MvRow.vue';
 
 export default {
   name: 'ArtistMV',
-  components: {
-    MvRow,
-    ButtonTwoTone,
-  },
+  components: { InterfaceLayout, MvRow, ButtonTwoTone },
   beforeRouteUpdate(to, from, next) {
     this.id = to.params.id;
     this.loadData();

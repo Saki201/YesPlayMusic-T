@@ -58,6 +58,22 @@ export class PlayerRuntime {
     this._loop = markRaw(new RangeLoopController(this._scope));
     this._sleep = markRaw(new SleepTimerController(this._scope));
   }
+  // 仅读取当前活动槽的聚合特征，不向插件暴露槽位、音频元素或原始 PCM。
+  openVisualizationSource() {
+    const slot = this._slot;
+    if (!slot || slot.state() !== 'loaded') return null;
+    const tap = slot.isNative
+      ? { read: () => slot.readSpectrum() }
+      : audioEngine.openVisualization(slot.node);
+    if (!tap) return null;
+    return {
+      current: () => slot === this._slot && slot.state() === 'loaded',
+      period: slot.backendKind === 'android-media3' ? 80 : 50,
+      read: tap.read,
+      dispose: tap.dispose,
+    };
+  }
+
   get _queue() {
     return this._queueController.queue;
   }

@@ -4,26 +4,50 @@
       <div
         v-show="show"
         id="scrollbar"
+        class="scrollbar"
         :class="{ 'on-drag': isOnDrag }"
         @click="handleClick"
       >
-        <div
-          id="thumbContainer"
-          :class="{ active }"
-          :style="thumbStyle"
-          @mouseenter="handleMouseenter"
-          @mouseleave="handleMouseleave"
-          @mousedown="handleDragStart"
-          @click.stop
+        <InterfaceLayout
+          name="scrollbar.track"
+          :values="{ active, dragging: isOnDrag, top, thumbHeight }"
+          :actions="{
+            pageUp: () => scrollPage(-1),
+            pageDown: () => scrollPage(1),
+          }"
         >
-          <div></div>
-        </div>
+          <template #rail>
+            <div aria-hidden="true" class="scrollbar-track"></div>
+          </template>
+          <template #thumb>
+            <div
+              id="thumbContainer"
+              class="scrollbar-thumb"
+              :class="{ active }"
+              :style="thumbStyle"
+              @mouseenter="handleMouseenter"
+              @mouseleave="handleMouseleave"
+              @mousedown="handleDragStart"
+              @click.stop
+            >
+              <InterfaceLayout
+                name="scrollbar.thumb"
+                :values="{ active, dragging: isOnDrag, top, thumbHeight }"
+              >
+                <template #grip>
+                  <div class="scrollbar-grip"></div>
+                </template>
+              </InterfaceLayout>
+            </div>
+          </template>
+        </InterfaceLayout>
       </div>
     </transition>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { markRaw } from 'vue';
 import { isPopNavigation } from '@/router';
 
@@ -32,6 +56,7 @@ const MAX_SAVED_POSITIONS = 50;
 
 export default {
   name: 'Scrollbar',
+  components: { InterfaceLayout },
   data() {
     return {
       top: 0,
@@ -182,14 +207,12 @@ export default {
       document.removeEventListener('mouseup', this.handleDragEnd);
     },
     handleClick(e) {
-      let scrollTop;
-      if (e.clientY < this.top + 84) {
-        scrollTop = -256;
-      } else {
-        scrollTop = 256;
-      }
-      this.main.scrollBy({
-        top: scrollTop,
+      if (e.target.closest?.('button, a')) return;
+      this.scrollPage(e.clientY < this.top + 84 ? -1 : 1);
+    },
+    scrollPage(direction) {
+      this.main?.scrollBy({
+        top: direction * 256,
         behavior: 'smooth',
       });
     },
@@ -229,9 +252,14 @@ export default {
   width: 16px;
   z-index: 1000;
 
+  .scrollbar-track {
+    position: absolute;
+    inset: 64px 0 56px;
+    pointer-events: none;
+  }
   #thumbContainer {
     margin-top: 64px;
-    div {
+    .scrollbar-grip {
       transition: background 0.4s;
       position: absolute;
       right: 2px;
@@ -241,13 +269,13 @@ export default {
       background: rgba(128, 128, 128, 0.38);
     }
   }
-  #thumbContainer.active div {
+  #thumbContainer.active .scrollbar-grip {
     background: rgba(128, 128, 128, 0.58);
   }
 }
 
 [data-theme='dark'] {
-  #thumbContainer div {
+  #thumbContainer .scrollbar-grip {
     background: var(--color-secondary-bg);
   }
 }

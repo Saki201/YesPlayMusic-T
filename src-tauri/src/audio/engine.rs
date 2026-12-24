@@ -1475,6 +1475,20 @@ impl NativeAudioEngine {
             })
     }
 
+    pub fn read_spectrum(&self, slot_id: &str) -> Option<Vec<u8>> {
+        let samples = {
+            // 交接或定位持锁时直接跳帧，不与播放命令争抢。
+            let slots = self.slots.try_lock().ok()?;
+            let active = slots.active.as_ref()?;
+            let rt = &active.sink.runtime;
+            if active.slot_id != slot_id || !rt.playing.load(Ordering::Acquire) {
+                return None;
+            }
+            rt.spectrum.take()?
+        };
+        Some(super::spectrum::summarize(samples))
+    }
+
     pub fn read_clock(&self, slot_id: &str) -> Result<ClockReading, String> {
         let mut slots = self.slots.lock().unwrap();
         slots.promote_transition();

@@ -187,6 +187,88 @@ class AudioEqualizerEngine {
     }
   }
 
+  // 复用现有音效链的输出。直通元素仅旁路采样，绝不为可视化改接播放输出。
+  openVisualization(audioEl) {
+    if (!audioEl) return null;
+    const attached = this.attachedNodes.has(audioEl);
+    let stream;
+    let context;
+    let source;
+    let analyser;
+    let disposed = false;
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      try {
+        if (source && analyser) source.disconnect(analyser);
+      } catch {
+        // 元素卸载时连接可能已经断开。
+      }
+      for (const track of stream?.getTracks() || []) track.stop();
+      if (!attached && context) context.close().catch(() => {});
+    };
+    try {
+      if (attached) {
+        context = this.ctx;
+        source = this.limiter;
+      } else {
+        if (!audioEl.captureStream) return null;
+        const url = new URL(
+          audioEl.currentSrc || audioEl.src,
+          window.location.href
+        );
+        if (url.origin !== window.location.origin && !audioEl.crossOrigin)
+          return null;
+        stream = audioEl.captureStream();
+        if (!stream.getAudioTracks().length) {
+          dispose();
+          return null;
+        }
+        context = new window.AudioContext();
+        source = context.createMediaStreamSource(stream);
+        if (context.state === 'suspended') context.resume().catch(() => {});
+      }
+      analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.minDecibels = -80;
+      analyser.maxDecibels = 0;
+      analyser.smoothingTimeConstant = 0.3;
+      source.connect(analyser);
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      const pcm = new Float32Array(analyser.fftSize);
+      const features = new Uint8Array(65);
+      return {
+        dispose,
+        read() {
+          if (disposed || context.state !== 'running') return null;
+          analyser.getByteFrequencyData(bins);
+          analyser.getFloatTimeDomainData(pcm);
+          features.fill(0);
+          let energy = 0;
+          let lo = 1;
+          for (let b = 1; b <= 32; b++) {
+            const hi = 1 + b + Math.floor(((bins.length - 33) * b * b) / 1024);
+            for (; lo < hi; lo++) features[b] = Math.max(features[b], bins[lo]);
+            let peak = 0;
+            for (let i = (b - 1) * 32; i < b * 32; i++) {
+              energy += pcm[i] * pcm[i];
+              peak = Math.max(peak, Math.abs(pcm[i]));
+            }
+            features[32 + b] = Math.min(255, Math.round(peak * 255));
+          }
+          features[0] = Math.min(
+            255,
+            Math.round(Math.sqrt(energy / pcm.length) * 255)
+          );
+          return features;
+        },
+      };
+    } catch {
+      dispose();
+      return null;
+    }
+  }
+
   detachAudioElement(audioEl) {
     this.attachedNodes.get(audioEl)?.disconnect();
   }

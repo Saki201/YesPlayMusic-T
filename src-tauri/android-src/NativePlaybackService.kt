@@ -13,13 +13,17 @@ import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.ListenableFuture
@@ -28,6 +32,7 @@ import com.qier222.ypm.bridge.NativeRustBridge
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -540,6 +545,15 @@ class NativePlaybackService : MediaSessionService() {
         .put("signalChain", chain)
     }
 
+    fun readSpectrum(slotId: String): String? {
+      val service = activeInstance ?: return null
+      if (!profileReady.get() || !coordinator.isActiveSlot(slotId)) return null
+      val frame = service.spectrum.read() ?: return null
+      return frame.takeIf {
+        activeInstance === service && profileReady.get() && coordinator.isActiveSlot(slotId)
+      }
+    }
+
     /**
      * 释放 Media3 服务（用于切回 HTML 后端或停止播放），确保 ExoPlayer、AudioFocus 与 MediaSession 彻底释放。
      */
@@ -963,6 +977,110 @@ class NativePlaybackService : MediaSessionService() {
     }
   }
 
+  // 只读已消费的 PCM，不影响直通、卸载播放或音量。一个请求最多采集一个窗口。
+  internal class SpectrumMeter {
+    private val samples = FloatArray(1024)
+    @Volatile private var written = samples.size + 1
+    private var channels = 0
+    private var width = 0
+    private val analysis by lazy { SpectrumAnalysis() }
+
+    fun reset() {
+      written = samples.size + 1
+    }
+
+    fun configure(mime: String?, channelCount: Int, encoding: Int) {
+      reset()
+      channels = channelCount
+      width = if (mime != "audio/raw" || channels !in 1..32) 0 else when (encoding) {
+        C.ENCODING_PCM_16BIT -> 2
+        C.ENCODING_PCM_FLOAT -> 4
+        else -> 0
+      }
+    }
+
+    fun consume(buffer: ByteBuffer, start: Int) {
+      var index = written
+      if (index >= samples.size || width == 0) return
+      var offset = start
+      val end = buffer.position() - channels * width
+      while (offset <= end && index < samples.size) {
+        var sum = 0f
+        for (i in 0 until channels) {
+          sum += if (width == 2) buffer.getShort(offset) / 32768f else buffer.getFloat(offset)
+          offset += width
+        }
+        samples[index++] = if (sum.isFinite()) (sum / channels).coerceIn(-1f, 1f) else 0f
+      }
+      written = index
+    }
+
+    // WebView 桥线程执行分析，音频线程在缓冲填满后不会再次写入，直到读完。
+    @Synchronized fun read(): String? {
+      val count = written
+      if (count < samples.size) return null
+      val frame = if (count == samples.size) analysis.summarize(samples) else null
+      written = 0
+      return frame
+    }
+  }
+
+  // 与桌面端相同的 Hann 窗、二次频带划分及 32 段时域峰值。
+  private class SpectrumAnalysis {
+    private val size = 1024
+    private val real = DoubleArray(size)
+    private val imag = DoubleArray(size)
+    private val cos = DoubleArray(size) { kotlin.math.cos(2 * Math.PI * it / size) }
+    private val sin = DoubleArray(size / 2) { -kotlin.math.sin(2 * Math.PI * it / size) }
+    private val values = IntArray(65)
+
+    fun summarize(samples: FloatArray): String {
+      values.fill(0)
+      imag.fill(0.0)
+      var power = 0.0
+      for (i in samples.indices) {
+        val sample = samples[i].toDouble()
+        power += sample * sample
+        val band = 33 + i / 32
+        values[band] = maxOf(values[band], Math.round(kotlin.math.abs(sample) * 255).toInt())
+        real[Integer.reverse(i) ushr 22] = sample * (0.5 - 0.5 * cos[i])
+      }
+      values[0] = Math.round(kotlin.math.sqrt(power / size) * 255).toInt()
+      var half = 1
+      while (half < size) {
+        val stride = size / (2 * half)
+        for (start in 0 until size step 2 * half) {
+          for (k in 0 until half) {
+            val a = start + k
+            val b = a + half
+            val t = k * stride
+            val re = cos[t] * real[b] - sin[t] * imag[b]
+            val im = cos[t] * imag[b] + sin[t] * real[b]
+            real[b] = real[a] - re
+            imag[b] = imag[a] - im
+            real[a] += re
+            imag[a] += im
+          }
+        }
+        half *= 2
+      }
+      var lo = 1
+      for (b in 1..32) {
+        val hi = 1 + b + (size / 2 - 33) * b * b / 1024
+        var peak = 0.0
+        while (lo < hi) {
+          peak = maxOf(peak, real[lo] * real[lo] + imag[lo] * imag[lo])
+          lo++
+        }
+        val db = 20 * kotlin.math.log10(kotlin.math.sqrt(peak) / (size * 0.5))
+        values[b] = ((db + 80) * 255 / 80).toInt().coerceIn(0, 255)
+      }
+      return values.joinToString(",", "[", "]")
+    }
+  }
+
+  private val spectrum = SpectrumMeter()
+
   override fun onCreate() {
     super.onCreate()
     destroyed.set(false)
@@ -973,7 +1091,34 @@ class NativePlaybackService : MediaSessionService() {
       .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
       .build()
 
-    val player = ExoPlayer.Builder(this)
+    val renderers = object : DefaultRenderersFactory(this) {
+      override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean
+      ): AudioSink? {
+        val delegate = super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams) ?: return null
+        return object : ForwardingAudioSink(delegate) {
+          override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+            super.configure(inputFormat, specifiedBufferSize, outputChannels)
+            spectrum.configure(inputFormat.sampleMimeType, inputFormat.channelCount, inputFormat.pcmEncoding)
+          }
+
+          override fun flush() {
+            super.flush()
+            spectrum.reset()
+          }
+
+          override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+            val start = buffer.position()
+            val done = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            spectrum.consume(buffer, start)
+            return done
+          }
+        }
+      }
+    }
+    val player = ExoPlayer.Builder(this, renderers)
       .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ true)
       .setHandleAudioBecomingNoisy(true)
       .setWakeMode(C.WAKE_MODE_NETWORK)

@@ -1,58 +1,69 @@
 <template>
   <div class="login">
     <div>
-      <div class="title">{{ $t('login.usernameLogin') }}</div>
-      <div class="section">
-        <div class="search-box">
-          <div class="container">
-            <svg-icon icon-class="search" />
-            <div class="input">
-              <input
-                v-model="keyword"
-                :placeholder="$t('login.searchHolder')"
-                @keydown.enter="throttleSearch"
-              />
+      <InterfaceLayout name="page.loginUsername">
+        <template #title>
+          <div class="title">{{ $t('login.usernameLogin') }}</div>
+        </template>
+        <template #search>
+          <div class="section">
+            <div class="search-box">
+              <div class="container">
+                <svg-icon icon-class="search" />
+                <div class="input">
+                  <input
+                    v-model="keyword"
+                    :placeholder="$t('login.searchHolder')"
+                    @keydown.enter="throttleSearch"
+                  />
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
-      <div class="sestion">
-        <div v-show="activeUser.nickname === undefined" class="name">
-          {{ $t('login.enterTip') }}
-        </div>
-        <div v-show="activeUser.nickname !== undefined" class="name">
-          {{ $t('login.choose') }}
-        </div>
-        <div class="user-list">
-          <div
-            v-for="user in result"
-            :key="user.userId"
-            class="user"
-            :class="{ active: user.nickname === activeUser.nickname }"
-            @click="activeUser = user"
+        </template>
+        <template #results>
+          <div class="sestion">
+            <div v-show="activeUser.nickname === undefined" class="name">
+              {{ $t('login.enterTip') }}
+            </div>
+            <div v-show="activeUser.nickname !== undefined" class="name">
+              {{ $t('login.choose') }}
+            </div>
+            <div class="user-list">
+              <div
+                v-for="user in result"
+                :key="user.userId"
+                class="user"
+                :class="{ active: user.nickname === activeUser.nickname }"
+                @click="activeUser = user"
+              >
+                <img
+                  class="head"
+                  :src="$filters.resizeImage(user.avatarUrl, 128)"
+                  loading="lazy"
+                />
+                <div class="nickname">
+                  {{ user.nickname }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+        <template #confirm>
+          <ButtonTwoTone
+            v-show="activeUser.nickname !== undefined"
+            @click="confirm"
           >
-            <img
-              class="head"
-              :src="$filters.resizeImage(user.avatarUrl, 128)"
-              loading="lazy"
-            />
-            <div class="nickname">
-              {{ user.nickname }}
-            </div>
-          </div>
-        </div>
-      </div>
-      <ButtonTwoTone
-        v-show="activeUser.nickname !== undefined"
-        @click="confirm"
-      >
-        {{ $t('login.confirm') }}
-      </ButtonTwoTone>
+            {{ $t('login.confirm') }}
+          </ButtonTwoTone>
+        </template>
+      </InterfaceLayout>
     </div>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapMutations } from 'vuex';
 import NProgress from 'nprogress';
 import { search } from '@/api/others';
@@ -63,9 +74,7 @@ import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
 
 export default {
   name: 'LoginUsername',
-  components: {
-    ButtonTwoTone,
-  },
+  components: { InterfaceLayout, ButtonTwoTone },
   data() {
     return {
       keyword: '',

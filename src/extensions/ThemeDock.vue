@@ -1,5 +1,15 @@
 <template>
-  <aside class="theme-dock" aria-label="主导航">
+  <aside
+    class="theme-dock"
+    aria-label="主导航"
+    :class="{ 'uses-lens': motion?.selectionLens }"
+  >
+    <div
+      v-if="motion?.selectionLens"
+      ref="lens"
+      class="selection-lens"
+      aria-hidden="true"
+    ></div>
     <RegionLayout v-slot="{ region }" :node="layout">
       <section
         v-if="region.name === 'playlists' && playlists.length"
@@ -10,6 +20,7 @@
           v-for="list in playlists"
           :key="list.id"
           :to="'/playlist/' + list.id"
+          :title="list.name"
         >
           <img
             :src="$filters.resizeImage(list.coverImgUrl, 80)"
@@ -33,10 +44,14 @@
 
 <script>
 import RegionLayout from './RegionLayout.vue';
+import { createSelectionLens } from './themeSpring';
 export default {
   name: 'ThemeDock',
   components: { RegionLayout },
-  props: { layout: { type: Object, required: true } },
+  props: {
+    layout: { type: Object, required: true },
+    motion: { type: Object, default: null },
+  },
   computed: {
     playlists() {
       return this.$store.state.liked.playlists.slice(0, 60);
@@ -73,6 +88,33 @@ export default {
       };
     },
   },
+  mounted() {
+    this.$watch(
+      () => this.motion?.selectionLens,
+      enabled => {
+        this.selection?.dispose();
+        this.selection = enabled
+          ? createSelectionLens(
+              this.$el,
+              this.$refs.lens,
+              () => this.motion?.spring
+            )
+          : null;
+      },
+      { immediate: true, flush: 'post' }
+    );
+    this.$watch(
+      () => this.$route?.fullPath,
+      () => this.selection?.sync(),
+      { flush: 'post' }
+    );
+  },
+  updated() {
+    this.selection?.sync();
+  },
+  beforeUnmount() {
+    this.selection?.dispose();
+  },
 };
 </script>
 
@@ -86,12 +128,40 @@ export default {
   padding: 12px;
   box-sizing: border-box;
   z-index: 10;
-  overflow: auto;
-  scrollbar-width: thin;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  &::-webkit-scrollbar {
+    display: none;
+  }
   border-radius: var(--ypm-plugin-radius, 18px);
   border: 1px solid var(--ypm-plugin-border, var(--color-popup-border));
   background: var(--ypm-plugin-surface, var(--color-navbar-bg));
   backdrop-filter: blur(var(--ypm-plugin-blur, 18px));
+  .selection-lens {
+    position: absolute;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      linear-gradient(132deg, #fff3, transparent 65%), var(--color-primary-bg);
+    box-shadow:
+      inset 0 1px 0 #ffffff48,
+      0 3px 9px #00000009;
+    outline: 1px solid var(--ypm-plugin-border, var(--color-popup-border));
+    outline-offset: -1px;
+  }
+  &.uses-lens:has(.selection-lens[data-active]) a.router-link-exact-active {
+    background: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+  }
+  &.uses-lens:has(.selection-lens[data-active])
+    a.router-link-exact-active:focus-visible {
+    outline: 2px solid var(--color-primary) !important;
+  }
   a {
     display: flex;
     align-items: center;

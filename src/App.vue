@@ -2,16 +2,24 @@
   <div
     id="app"
     data-theme-surface
+    :style="themeSurface ? surfaceOptions?.style : null"
     :class="{
       'user-select-none': userSelectNone,
       'has-player': enablePlayer && showPlayer,
-      'has-theme-dock': dockLayout && !dockCollapsed,
+      'has-theme-dock': showDock,
+      'has-surface': !!themeSurface,
+      'dock-compact': showDock && dockCollapsed,
       'has-dock-layout': !!dockLayout,
       'dock-right': dockLayout?.edge === 'right',
       'dock-search': dockLayout?.search === 'dock',
     }"
   >
-    <div v-if="themeCover" class="app-bg-layer" aria-hidden="true">
+    <AmbientSurface
+      v-if="ambientCover"
+      :src="ambientCover"
+      :options="engine.ambient"
+    />
+    <div v-else-if="themeCover" class="app-bg-layer" aria-hidden="true">
       <img class="theme-cover" :src="themeCover" alt="" />
     </div>
     <div
@@ -27,24 +35,50 @@
       ></div>
       <div class="app-bg-veil"></div>
     </div>
-    <Scrollbar
-      v-if="!isMobile"
-      ref="scrollbar"
-      :style="
-        lyricsOverlayActive
-          ? { visibility: 'hidden', pointerEvents: 'none' }
-          : null
-      "
-    />
-    <Navbar
-      v-if="!isMobile"
-      v-show="showNavbar"
-      ref="navbar"
-      :has-dock="Boolean(dockLayout)"
-      :dock-collapsed="dockCollapsed"
-      @toggle-dock="dockCollapsed = !dockCollapsed"
-    />
-    <ThemeDock v-if="dockLayout && !dockCollapsed" :layout="dockLayout" />
+    <InterfaceLayout name="shell.navigation"
+      ><template #scrollbar
+        ><Scrollbar
+          v-if="!isMobile"
+          ref="scrollbar"
+          :style="
+            lyricsOverlayActive
+              ? { visibility: 'hidden', pointerEvents: 'none' }
+              : null
+          "
+        />
+      </template>
+      <template #navbar
+        ><Navbar
+          v-if="!isMobile"
+          v-show="showNavbar"
+          ref="navbar"
+          :surface="themeSurface"
+          :has-dock="Boolean(dockLayout)"
+          :dock-collapsed="dockCollapsed"
+          @toggle-dock="dockCollapsed = !dockCollapsed"
+          @preferences="$refs.surfaceNav?.openPreferences()"
+        />
+      </template>
+      <template #dock
+        ><SurfaceNav
+          v-if="themeSurface"
+          ref="surfaceNav"
+          :key="surfaceKey"
+          :plugin-id="dockSelection.plugin.id"
+          :layout="dockLayout"
+          :engine="engine"
+          :collapsed="dockCollapsed"
+          @options="surfaceOptions = $event"
+          @toggle="dockCollapsed = !dockCollapsed"
+          @profile="$refs.navbar.showUserProfileMenu($event)"
+          @search="$refs.navbar.focusSearch()"
+        />
+        <ThemeDock
+          v-else-if="showDock"
+          :layout="dockLayout"
+          :motion="engine?.motion"
+        /> </template
+    ></InterfaceLayout>
     <MobileTopBar v-if="isMobile" v-show="showNavbar" />
     <MobileSearchOverlay v-if="isMobile" />
     <main
@@ -61,7 +95,11 @@
         @scroll="handleScroll"
       >
         <MobileHome v-if="isMobile" :active="$route.name === 'home'" />
-        <HomeView v-else :active="$route.name === 'home'" />
+        <HomeView
+          v-else
+          :active="$route.name === 'home'"
+          :presentation="themeSurface?.home"
+        />
       </div>
       <div
         v-if="visitedTabs.explore"
@@ -128,14 +166,27 @@
       </PluginSlot>
     </transition>
     <MobileTabBar v-if="isMobile" :show="showNavbar && !showLyrics" />
-    <PlayQueueDrawer v-if="enablePlayer && mountedOverlays.queue" />
-    <DownloadDrawer v-if="isTauri && mountedOverlays.download" />
-    <ModalBatchDownload v-if="isTauri && mountedOverlays.batchDownload" />
-    <Toast />
-    <ModalAddTrackToPlaylist
-      v-if="isAccountLoggedIn && mountedOverlays.addTrack"
-    />
-    <ModalNewPlaylist v-if="isAccountLoggedIn && mountedOverlays.newPlaylist" />
+    <InterfaceLayout name="shell.overlays"
+      ><template #queue
+        ><PlayQueueDrawer v-if="enablePlayer && mountedOverlays.queue" />
+      </template>
+      <template #download
+        ><DownloadDrawer v-if="isTauri && mountedOverlays.download" />
+      </template>
+      <template #batch
+        ><ModalBatchDownload v-if="isTauri && mountedOverlays.batchDownload" />
+      </template>
+      <template #toast><Toast /> </template>
+      <template #addTrack
+        ><ModalAddTrackToPlaylist
+          v-if="isAccountLoggedIn && mountedOverlays.addTrack"
+        />
+      </template>
+      <template #newPlaylist
+        ><ModalNewPlaylist
+          v-if="isAccountLoggedIn && mountedOverlays.newPlaylist"
+        /> </template
+    ></InterfaceLayout>
     <transition v-if="enablePlayer && isMobile" name="slide-up" persisted>
       <PluginSlot
         v-if="lyricsMounted"
@@ -158,8 +209,9 @@
 </template>
 
 <script>
-import { defineAsyncComponent } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import Toast from './components/Toast.vue';
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import PluginSlot from '@/extensions/PluginSlot.vue';
 import { extensionManager } from '@/extensions/manager';
 import { initLxAndDownloadBridge } from '@/utils/downloadClient';
@@ -191,6 +243,12 @@ import {
 // 默认关闭的抽屉与弹窗改为首次打开时再按需异步加载，避免启动期编译/挂载冗余组件
 const ThemeDock = defineAsyncComponent(
   () => import('@/extensions/ThemeDock.vue')
+);
+const AmbientSurface = defineAsyncComponent(
+  () => import('@/extensions/AmbientSurface.vue')
+);
+const SurfaceNav = defineAsyncComponent(
+  () => import('@/extensions/SurfaceNav.vue')
 );
 const PlayQueueDrawer = defineAsyncComponent(
   () => import('./components/PlayQueueDrawer.vue')
@@ -236,6 +294,8 @@ export default {
   components: {
     Navbar,
     ThemeDock,
+    AmbientSurface,
+    SurfaceNav,
     MobileTabBar,
     MobileTopBar,
     MobileSearchOverlay,
@@ -243,6 +303,7 @@ export default {
     MobileLyrics,
     Player,
     PlayQueueDrawer,
+    InterfaceLayout,
     PluginSlot,
     DownloadDrawer,
     ModalBatchDownload,
@@ -258,11 +319,15 @@ export default {
     MobileExplore,
     MobileLibrary,
   },
+  provide() {
+    return { themeSurface: computed(() => this.themeSurface) };
+  },
   data() {
     return {
       isElectron: process.env.IS_ELECTRON, // true || undefined
       userSelectNone: false,
       dockCollapsed: false,
+      surfaceOptions: null,
       visitedTabs: {
         home: false,
         explore: false,
@@ -340,6 +405,53 @@ export default {
     dockLayout() {
       return this.dockSelection?.view;
     },
+    engine() {
+      return extensionManager.activeEngine;
+    },
+    surfaceKey() {
+      const p = this.dockSelection?.plugin;
+      return [
+        extensionManager.state.profile,
+        p?.id,
+        p?.version,
+        p?.generation,
+      ].join(':');
+    },
+    themeSurface() {
+      if (
+        !this.engine ||
+        !this.dockLayout?.surface ||
+        this.dockSelection.plugin.id !==
+          extensionManager.getSelectedPluginId('desktop', 'theme.tokens')
+      )
+        return null;
+      return this.dockLayout.surface;
+    },
+    showDock() {
+      return Boolean(
+        this.dockLayout &&
+        (!this.dockCollapsed ||
+          this.engine?.layout?.collapseAt ||
+          this.themeSurface)
+      );
+    },
+    ambientCover() {
+      if (
+        (this.themeSurface && this.surfaceOptions?.ambient === false) ||
+        !this.engine?.ambient?.enabled ||
+        !this.enablePlayer ||
+        !this.showPlayer ||
+        this.hasCustomBackground ||
+        this.hasWindowBackdrop
+      )
+        return '';
+      const platform = extensionManager.currentPlatform;
+      const pkg = extensionManager.getPlugin(
+        extensionManager.getSelectedPluginId(platform, 'theme.tokens')
+      );
+      if (!pkg?.grantedPermissions.includes('playback.read')) return '';
+      return this.coverForTheme;
+    },
     themeCover() {
       if (
         this.dockLayout?.backdrop !== 'cover' ||
@@ -350,6 +462,9 @@ export default {
         !this.dockSelection.plugin.grantedPermissions.includes('playback.read')
       )
         return '';
+      return this.coverForTheme;
+    },
+    coverForTheme() {
       const track = this.player.currentTrack;
       const pic = track?.al?.picUrl || track?.album?.picUrl;
       if (!pic || pic.startsWith('/') || pic.startsWith('data:'))
@@ -457,12 +572,26 @@ export default {
     showQueueDrawer: {
       immediate: true,
       handler(val) {
+        if (
+          val &&
+          this.themeSurface?.exclusiveDrawers &&
+          this.showDownloadDrawer
+        ) {
+          this.$store.commit('setShowDownloadDrawer', false);
+        }
         if (val) this.mountedOverlays.queue = true;
       },
     },
     showDownloadDrawer: {
       immediate: true,
       handler(val) {
+        if (
+          val &&
+          this.themeSurface?.exclusiveDrawers &&
+          this.showQueueDrawer
+        ) {
+          this.$store.commit('setShowQueueDrawer', false);
+        }
         if (val) this.mountedOverlays.download = true;
       },
     },
@@ -488,6 +617,12 @@ export default {
       immediate: true,
       handler(val) {
         if (val) {
+          if (this.themeSurface?.exclusiveDrawers) {
+            if (this.showQueueDrawer)
+              this.$store.commit('setShowQueueDrawer', false);
+            if (this.showDownloadDrawer)
+              this.$store.commit('setShowDownloadDrawer', false);
+          }
           this.lyricsMounted = true;
           this.$store.commit('setLyricsOverlayActive', true);
         } else if (
@@ -565,6 +700,19 @@ export default {
       }, 180000);
     },
     handleKeydown(e) {
+      if (
+        (this.themeSurface || extensionManager.activeInterface) &&
+        e.ctrlKey &&
+        e.shiftKey &&
+        e.code === 'F8' &&
+        !e.repeat
+      ) {
+        e.preventDefault();
+        void extensionManager
+          .setSafeMode(true)
+          .catch(() => this.$store.dispatch('showToast', '安全模式仅本次生效'));
+        return;
+      }
       if (e.code === 'Space' && !e.repeat && !e.defaultPrevented) {
         const tag = e.target?.tagName;
         if (

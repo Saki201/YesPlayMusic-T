@@ -1,117 +1,146 @@
 <template>
   <div class="login">
     <div class="login-container">
-      <div class="section-1">
-        <img src="/img/logos/netease-music.png" />
-      </div>
-      <div class="title">{{ $t('login.loginText') }}</div>
-      <div class="section-2">
-        <div v-show="mode === 'phone'" class="input-box">
+      <InterfaceLayout name="page.loginAccount">
+        <template #branding>
+          <div class="section-1">
+            <img src="/img/logos/netease-music.png" />
+          </div>
+        </template>
+        <template #title>
+          <div class="title">{{ $t('login.loginText') }}</div>
+        </template>
+        <template #credentials>
+          <div class="section-2">
+            <div v-show="mode === 'phone'" class="input-box">
+              <div
+                class="container"
+                :class="{
+                  active: ['phone', 'countryCode'].includes(inputFocus),
+                }"
+              >
+                <svg-icon icon-class="mobile" />
+                <div class="inputs">
+                  <input
+                    id="countryCode"
+                    v-model="countryCode"
+                    :placeholder="
+                      inputFocus === 'countryCode'
+                        ? ''
+                        : $t('login.countryCode')
+                    "
+                    @focus="inputFocus = 'countryCode'"
+                    @blur="inputFocus = ''"
+                    @keyup.enter="login"
+                  />
+                  <input
+                    id="phoneNumber"
+                    v-model="phoneNumber"
+                    :placeholder="
+                      inputFocus === 'phone' ? '' : $t('login.phone')
+                    "
+                    @focus="inputFocus = 'phone'"
+                    @blur="inputFocus = ''"
+                    @keyup.enter="login"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div v-show="mode === 'email'" class="input-box">
+              <div
+                class="container"
+                :class="{ active: inputFocus === 'email' }"
+              >
+                <svg-icon icon-class="mail" />
+                <div class="inputs">
+                  <input
+                    id="email"
+                    v-model="email"
+                    type="email"
+                    :placeholder="
+                      inputFocus === 'email' ? '' : $t('login.email')
+                    "
+                    @focus="inputFocus = 'email'"
+                    @blur="inputFocus = ''"
+                    @keyup.enter="login"
+                  />
+                </div>
+              </div>
+            </div>
+            <div v-show="mode !== 'qrCode'" class="input-box">
+              <div
+                class="container"
+                :class="{ active: inputFocus === 'password' }"
+              >
+                <svg-icon icon-class="lock" />
+                <div class="inputs">
+                  <input
+                    id="password"
+                    v-model="password"
+                    type="password"
+                    :placeholder="
+                      inputFocus === 'password' ? '' : $t('login.password')
+                    "
+                    @focus="inputFocus = 'password'"
+                    @blur="inputFocus = ''"
+                    @keyup.enter="login"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div v-show="mode == 'qrCode'">
+              <div v-show="qrCodeSvg" class="qr-code-container">
+                <img :src="qrCodeSvg" loading="lazy" />
+              </div>
+              <div class="qr-code-info">
+                {{ qrCodeInformation }}
+              </div>
+            </div>
+          </div>
+          <div v-show="mode !== 'qrCode'" class="confirm">
+            <button v-show="!processing" @click="login">
+              {{ $t('login.login') }}
+            </button>
+            <button v-show="processing" class="loading" disabled>
+              <span></span>
+              <span></span>
+              <span></span>
+            </button>
+          </div>
+        </template>
+        <template #methods>
+          <div class="other-login">
+            <a v-show="mode !== 'email'" @click="changeMode('email')">{{
+              $t('login.loginWithEmail')
+            }}</a>
+            <span v-show="mode === 'qrCode'">|</span>
+            <a v-show="mode !== 'phone'" @click="changeMode('phone')">{{
+              $t('login.loginWithPhone')
+            }}</a>
+            <span v-show="mode !== 'qrCode'">|</span>
+            <a v-show="mode !== 'qrCode'" @click="changeMode('qrCode')">
+              二维码登录
+            </a>
+          </div>
+        </template>
+        <template #notice>
           <div
-            class="container"
-            :class="{ active: ['phone', 'countryCode'].includes(inputFocus) }"
-          >
-            <svg-icon icon-class="mobile" />
-            <div class="inputs">
-              <input
-                id="countryCode"
-                v-model="countryCode"
-                :placeholder="
-                  inputFocus === 'countryCode' ? '' : $t('login.countryCode')
-                "
-                @focus="inputFocus = 'countryCode'"
-                @blur="inputFocus = ''"
-                @keyup.enter="login"
-              />
-              <input
-                id="phoneNumber"
-                v-model="phoneNumber"
-                :placeholder="inputFocus === 'phone' ? '' : $t('login.phone')"
-                @focus="inputFocus = 'phone'"
-                @blur="inputFocus = ''"
-                @keyup.enter="login"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div v-show="mode === 'email'" class="input-box">
-          <div class="container" :class="{ active: inputFocus === 'email' }">
-            <svg-icon icon-class="mail" />
-            <div class="inputs">
-              <input
-                id="email"
-                v-model="email"
-                type="email"
-                :placeholder="inputFocus === 'email' ? '' : $t('login.email')"
-                @focus="inputFocus = 'email'"
-                @blur="inputFocus = ''"
-                @keyup.enter="login"
-              />
-            </div>
-          </div>
-        </div>
-        <div v-show="mode !== 'qrCode'" class="input-box">
-          <div class="container" :class="{ active: inputFocus === 'password' }">
-            <svg-icon icon-class="lock" />
-            <div class="inputs">
-              <input
-                id="password"
-                v-model="password"
-                type="password"
-                :placeholder="
-                  inputFocus === 'password' ? '' : $t('login.password')
-                "
-                @focus="inputFocus = 'password'"
-                @blur="inputFocus = ''"
-                @keyup.enter="login"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div v-show="mode == 'qrCode'">
-          <div v-show="qrCodeSvg" class="qr-code-container">
-            <img :src="qrCodeSvg" loading="lazy" />
-          </div>
-          <div class="qr-code-info">
-            {{ qrCodeInformation }}
-          </div>
-        </div>
-      </div>
-      <div v-show="mode !== 'qrCode'" class="confirm">
-        <button v-show="!processing" @click="login">
-          {{ $t('login.login') }}
-        </button>
-        <button v-show="processing" class="loading" disabled>
-          <span></span>
-          <span></span>
-          <span></span>
-        </button>
-      </div>
-      <div class="other-login">
-        <a v-show="mode !== 'email'" @click="changeMode('email')">{{
-          $t('login.loginWithEmail')
-        }}</a>
-        <span v-show="mode === 'qrCode'">|</span>
-        <a v-show="mode !== 'phone'" @click="changeMode('phone')">{{
-          $t('login.loginWithPhone')
-        }}</a>
-        <span v-show="mode !== 'qrCode'">|</span>
-        <a v-show="mode !== 'qrCode'" @click="changeMode('qrCode')">
-          二维码登录
-        </a>
-      </div>
-      <div
-        v-show="mode !== 'qrCode'"
-        class="notice"
-        v-html="isElectron ? $t('login.noticeElectron') : $t('login.notice')"
-      ></div>
+            v-show="mode !== 'qrCode'"
+            class="notice"
+            v-html="
+              isElectron ? $t('login.noticeElectron') : $t('login.notice')
+            "
+          ></div>
+        </template>
+      </InterfaceLayout>
     </div>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import QRCode from 'qrcode';
 import md5 from '@/utils/md5';
 import NProgress from 'nprogress';
@@ -127,6 +156,7 @@ import {
 
 export default {
   name: 'LoginAccount',
+  components: { InterfaceLayout },
   data() {
     return {
       processing: false,

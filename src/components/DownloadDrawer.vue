@@ -9,281 +9,473 @@
   >
     <div v-if="showDownloadDrawer" class="dl-overlay" @click="close">
       <aside ref="drawer" class="dl-drawer" @click.stop>
-        <header class="dl-header">
-          <div class="dl-title-row">
-            <div class="dl-title-wrap">
-              <h3>下载管理</h3>
-              <span v-if="summary.active > 0" class="dl-live-pill">
-                {{ summary.active }} 进行中
-                <template v-if="totalSpeedText"
-                  >· {{ totalSpeedText }}</template
-                >
-              </span>
-              <span v-else class="dl-count-pill">
-                共 {{ summary.total }} 项
-              </span>
-            </div>
-            <button
-              class="dl-close"
-              title="关闭"
-              aria-label="关闭"
-              @click="close"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div class="dl-dir-strip">
-            <span class="dir-tag">{{ folderModeLabel }}</span>
-            <span class="dir-path" :title="downloadState.effectiveDir">
-              {{ downloadState.effectiveDir || '默认音乐目录' }}
-            </span>
-            <button
-              v-if="!isAndroid"
-              class="dir-open-btn"
-              title="打开下载根目录"
-              @click="openFolder(null)"
-            >
-              打开目录
-            </button>
-          </div>
-
-          <div class="dl-toolbar">
-            <div class="dl-tabs">
-              <button
-                :class="{ active: activeTab === 'active' }"
-                @click="activeTab = 'active'"
+        <InterfaceLayout
+          name="download.panel"
+          :values="{
+            activeTab,
+            total: summary.total,
+            active: summary.active,
+            completed: summary.completed,
+            failed: summary.failed,
+            speed: totalSpeedText,
+          }"
+          :actions="{ close }"
+        >
+          <template #header>
+            <header class="dl-header">
+              <InterfaceLayout
+                name="download.header"
+                :values="{
+                  activeTab,
+                  active: summary.active,
+                  speed: totalSpeedText,
+                }"
               >
-                进行中
-                <span v-if="activeTabCount" class="tab-badge">{{
-                  activeTabCount
-                }}</span>
-              </button>
-              <button
-                :class="{ active: activeTab === 'completed' }"
-                @click="activeTab = 'completed'"
-              >
-                已完成
-                <span v-if="summary.completed" class="tab-badge">{{
-                  summary.completed
-                }}</span>
-              </button>
-              <button
-                :class="{ active: activeTab === 'all' }"
-                @click="activeTab = 'all'"
-              >
-                全部
-              </button>
-            </div>
-            <div class="dl-global-actions">
-              <button
-                v-if="hasRunningOrQueued"
-                class="tool-btn"
-                @click="pauseAll"
-              >
-                全部暂停
-              </button>
-              <button
-                v-if="hasPaused"
-                class="tool-btn primary"
-                @click="resumeAll"
-              >
-                全部继续
-              </button>
-              <button
-                v-if="summary.failed > 0"
-                class="tool-btn"
-                @click="retryFailed"
-              >
-                重试失败
-              </button>
-              <button
-                v-if="summary.completed > 0"
-                class="tool-btn danger"
-                @click="clearCompleted"
-              >
-                清空已完成
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div class="dl-body">
-          <div v-if="!filteredTasks.length" class="dl-empty">
-            <div class="empty-icon">↓</div>
-            <div class="empty-title">{{ emptyHintTitle }}</div>
-            <div class="empty-desc">
-              在歌单、专辑或每日推荐页点击「多选」勾选歌曲，或右键单曲加入多线程队列（支持按音质下载、自动写标签并内嵌封面歌词、按列表分目录）
-            </div>
-          </div>
-
-          <div
-            v-for="task in filteredTasks"
-            :key="task.id"
-            class="dl-item"
-            :class="`status-${task.status}`"
-          >
-            <div class="item-main">
-              <img
-                v-if="coverOf(task)"
-                decoding="async"
-                class="item-cover"
-                :src="coverOf(task)"
-                loading="lazy"
-                alt=""
-              />
-              <div v-else class="item-cover placeholder">♪</div>
-
-              <div class="item-info">
-                <div class="item-top">
-                  <span class="item-title" :title="task.title">{{
-                    task.title
-                  }}</span>
-                  <span
-                    v-if="task.actualQuality || task.requestedQuality"
-                    class="quality-chip"
-                    :class="qualityChipClass(task)"
-                  >
-                    {{ qualityDisplay(task) }}
-                  </span>
-                </div>
-
-                <div class="item-sub">
-                  <span class="item-artist">{{ task.artist }}</span>
-                  <span
-                    v-if="task.listName"
-                    class="list-chip"
-                    :title="task.relativeDir || task.listName"
-                  >
-                    📁 {{ task.listName }}
-                  </span>
-                  <span v-if="task.sourceLabel" class="source-chip">
-                    {{ task.sourceLabel }}
-                  </span>
-                </div>
-
-                <!-- 进度条与状态行 -->
-                <div
-                  v-if="isInProgress(task.status)"
-                  class="item-progress-wrap"
-                >
-                  <div class="progress-track">
-                    <div
-                      class="progress-fill"
-                      :class="{
-                        indeterminate:
-                          task.status === 'resolving' ||
-                          task.status === 'tagging' ||
-                          task.status === 'publishing',
+                <template #title>
+                  <div class="dl-title-row">
+                    <InterfaceLayout
+                      name="download.title"
+                      :values="{
+                        total: summary.total,
+                        active: summary.active,
+                        speed: totalSpeedText,
                       }"
-                      :style="{
-                        width:
-                          task.status === 'resolving'
-                            ? '28%'
-                            : task.status === 'tagging' ||
-                                task.status === 'publishing'
-                              ? '99%'
-                              : `${Math.max(4, Math.min(100, task.percent || 0))}%`,
-                      }"
-                    ></div>
+                      :actions="{ close }"
+                    >
+                      <template #summary>
+                        <div class="dl-title-wrap">
+                          <h3>下载管理</h3>
+                          <span v-if="summary.active > 0" class="dl-live-pill">
+                            {{ summary.active }} 进行中
+                            <template v-if="totalSpeedText"
+                              >· {{ totalSpeedText }}</template
+                            >
+                          </span>
+                          <span v-else class="dl-count-pill">
+                            共 {{ summary.total }} 项
+                          </span>
+                        </div>
+                      </template>
+                      <template #close>
+                        <button
+                          class="dl-close"
+                          title="关闭"
+                          aria-label="关闭"
+                          @click="close"
+                        >
+                          ✕
+                        </button>
+                      </template>
+                    </InterfaceLayout>
                   </div>
-                  <div class="progress-meta">
-                    <span>{{ stageText(task) }}</span>
-                    <span v-if="task.status === 'downloading'" class="nums">
-                      {{ formatBytes(task.downloadedBytes)
-                      }}<template v-if="task.totalBytes > 0">
-                        / {{ formatBytes(task.totalBytes) }}</template
-                      >
-                      <template v-if="task.speedBytesPerSec > 0">
-                        · {{ formatSpeed(task.speedBytesPerSec) }}</template
-                      >
-                    </span>
-                  </div>
-                </div>
+                </template>
 
-                <!-- 完成态：标签/封面/歌词写入明细 -->
-                <div
-                  v-else-if="task.status === 'completed'"
-                  class="item-done-row"
+                <template #directory>
+                  <div class="dl-dir-strip">
+                    <InterfaceLayout
+                      name="download.directory"
+                      :values="{ mode: folderModeLabel }"
+                    >
+                      <template #mode>
+                        <span class="dir-tag">{{ folderModeLabel }}</span>
+                      </template>
+                      <template #path>
+                        <span
+                          class="dir-path"
+                          :title="downloadState.effectiveDir"
+                        >
+                          {{ downloadState.effectiveDir || '默认音乐目录' }}
+                        </span>
+                      </template>
+                      <template #open>
+                        <button
+                          v-if="!isAndroid"
+                          class="dir-open-btn"
+                          title="打开下载根目录"
+                          @click="openFolder(null)"
+                        >
+                          打开目录
+                        </button>
+                      </template>
+                    </InterfaceLayout>
+                  </div>
+                </template>
+
+                <template #toolbar>
+                  <div class="dl-toolbar">
+                    <InterfaceLayout
+                      name="download.toolbar"
+                      :values="{ activeTab, hasPaused, hasRunningOrQueued }"
+                    >
+                      <template #tabs>
+                        <div class="dl-tabs">
+                          <InterfaceLayout
+                            name="download.filters"
+                            :values="{
+                              activeTab,
+                              active: activeTabCount,
+                              completed: summary.completed,
+                              total: summary.total,
+                            }"
+                            :actions="{
+                              active: () => (activeTab = 'active'),
+                              completed: () => (activeTab = 'completed'),
+                              all: () => (activeTab = 'all'),
+                            }"
+                          >
+                            <template #active>
+                              <button
+                                :class="{ active: activeTab === 'active' }"
+                                @click="activeTab = 'active'"
+                              >
+                                进行中
+                                <span v-if="activeTabCount" class="tab-badge">{{
+                                  activeTabCount
+                                }}</span>
+                              </button>
+                            </template>
+                            <template #completed>
+                              <button
+                                :class="{ active: activeTab === 'completed' }"
+                                @click="activeTab = 'completed'"
+                              >
+                                已完成
+                                <span
+                                  v-if="summary.completed"
+                                  class="tab-badge"
+                                  >{{ summary.completed }}</span
+                                >
+                              </button>
+                            </template>
+                            <template #all>
+                              <button
+                                :class="{ active: activeTab === 'all' }"
+                                @click="activeTab = 'all'"
+                              >
+                                全部
+                              </button>
+                            </template>
+                          </InterfaceLayout>
+                        </div>
+                      </template>
+                      <template #bulk>
+                        <div class="dl-global-actions">
+                          <InterfaceLayout
+                            name="download.bulk"
+                            :values="{
+                              hasRunningOrQueued,
+                              hasPaused,
+                              failed: summary.failed,
+                              completed: summary.completed,
+                            }"
+                          >
+                            <template #pause>
+                              <button
+                                v-if="hasRunningOrQueued"
+                                class="tool-btn"
+                                @click="pauseAll"
+                              >
+                                全部暂停
+                              </button>
+                            </template>
+                            <template #resume>
+                              <button
+                                v-if="hasPaused"
+                                class="tool-btn primary"
+                                @click="resumeAll"
+                              >
+                                全部继续
+                              </button>
+                            </template>
+                            <template #retry>
+                              <button
+                                v-if="summary.failed > 0"
+                                class="tool-btn"
+                                @click="retryFailed"
+                              >
+                                重试失败
+                              </button>
+                            </template>
+                            <template #clear>
+                              <button
+                                v-if="summary.completed > 0"
+                                class="tool-btn danger"
+                                @click="clearCompleted"
+                              >
+                                清空已完成
+                              </button>
+                            </template>
+                          </InterfaceLayout>
+                        </div>
+                      </template>
+                    </InterfaceLayout>
+                  </div>
+                </template>
+              </InterfaceLayout>
+            </header>
+          </template>
+
+          <template #body>
+            <div class="dl-body">
+              <div v-if="!filteredTasks.length" class="dl-empty">
+                <InterfaceLayout
+                  name="download.empty"
+                  :values="{ activeTab, title: emptyHintTitle }"
                 >
-                  <span class="done-badge">✓ 已完成</span>
-                  <span v-if="task.ext" class="tag-chip">{{
-                    task.ext.toUpperCase()
-                  }}</span>
-                  <span v-if="task.wroteCover" class="tag-chip ok"
-                    >内嵌封面</span
-                  >
-                  <span v-if="task.wroteLyric" class="tag-chip ok"
-                    >内嵌歌词</span
-                  >
-                  <span v-if="task.wroteLrcFile" class="tag-chip ok">.lrc</span>
-                </div>
-
-                <!-- 暂停/失败态 -->
-                <div v-else class="item-error-row">
-                  <span class="status-label">{{ stageText(task) }}</span>
-                  <span v-if="task.error" class="err-msg" :title="task.error">
-                    {{ task.error }}
-                  </span>
-                </div>
+                  <template #icon>
+                    <div class="empty-icon">↓</div>
+                  </template>
+                  <template #title>
+                    <div class="empty-title">{{ emptyHintTitle }}</div>
+                  </template>
+                  <template #description>
+                    <div class="empty-desc">
+                      在歌单、专辑或每日推荐页点击「多选」勾选歌曲，或右键单曲加入多线程队列（支持按音质下载、自动写标签并内嵌封面歌词、按列表分目录）
+                    </div>
+                  </template>
+                </InterfaceLayout>
               </div>
 
-              <div class="item-actions">
-                <button
-                  v-if="
-                    isInProgress(task.status) && task.status !== 'publishing'
-                  "
-                  class="icon-action"
-                  title="暂停"
-                  @click="pauseTask(task.id)"
-                >
-                  ⏸
-                </button>
-                <button
-                  v-else-if="task.status === 'paused'"
-                  class="icon-action primary"
-                  title="继续下载"
-                  @click="resumeTask(task.id)"
-                >
-                  ▶
-                </button>
-                <button
-                  v-else-if="
-                    task.status === 'failed' || task.status === 'cancelled'
-                  "
-                  class="icon-action primary"
-                  title="重试"
-                  @click="resumeTask(task.id)"
-                >
-                  ↻
-                </button>
-                <button
-                  v-if="
-                    task.status === 'completed' && !isAndroid && task.savedPath
-                  "
-                  class="icon-action"
-                  title="打开所在目录"
-                  @click="openFolder(task.savedPath)"
-                >
-                  📂
-                </button>
-                <button
-                  class="icon-action danger"
-                  title="移除记录"
-                  @click="removeTask(task.id)"
-                >
-                  ✕
-                </button>
+              <div
+                v-for="task in filteredTasks"
+                :key="task.id"
+                class="dl-item"
+                :class="`status-${task.status}`"
+              >
+                <div class="item-main">
+                  <InterfaceLayout
+                    name="download.row"
+                    :values="{
+                      title: task.title,
+                      artist: task.artist,
+                      status: task.status,
+                      percent: task.percent,
+                      quality: qualityDisplay(task),
+                    }"
+                  >
+                    <template #cover>
+                      <img
+                        v-if="coverOf(task)"
+                        decoding="async"
+                        class="item-cover"
+                        :src="coverOf(task)"
+                        loading="lazy"
+                        alt=""
+                      />
+                      <div v-else class="item-cover placeholder">♪</div>
+                    </template>
+
+                    <template #info>
+                      <div class="item-info">
+                        <InterfaceLayout
+                          name="download.metadata"
+                          :values="{
+                            title: task.title,
+                            artist: task.artist,
+                            status: task.status,
+                            percent: task.percent,
+                            quality: qualityDisplay(task),
+                          }"
+                        >
+                          <template #heading>
+                            <div class="item-top">
+                              <span class="item-title" :title="task.title">{{
+                                task.title
+                              }}</span>
+                              <span
+                                v-if="
+                                  task.actualQuality || task.requestedQuality
+                                "
+                                class="quality-chip"
+                                :class="qualityChipClass(task)"
+                              >
+                                {{ qualityDisplay(task) }}
+                              </span>
+                            </div>
+                          </template>
+
+                          <template #artist>
+                            <div class="item-sub">
+                              <span class="item-artist">{{ task.artist }}</span>
+                              <span
+                                v-if="task.listName"
+                                class="list-chip"
+                                :title="task.relativeDir || task.listName"
+                              >
+                                📁 {{ task.listName }}
+                              </span>
+                              <span v-if="task.sourceLabel" class="source-chip">
+                                {{ task.sourceLabel }}
+                              </span>
+                            </div>
+                          </template>
+
+                          <template #progress>
+                            <!-- 进度条与状态行 -->
+                            <div
+                              v-if="isInProgress(task.status)"
+                              class="item-progress-wrap"
+                            >
+                              <div class="progress-track">
+                                <div
+                                  class="progress-fill"
+                                  :class="{
+                                    indeterminate:
+                                      task.status === 'resolving' ||
+                                      task.status === 'tagging' ||
+                                      task.status === 'publishing',
+                                  }"
+                                  :style="{
+                                    width:
+                                      task.status === 'resolving'
+                                        ? '28%'
+                                        : task.status === 'tagging' ||
+                                            task.status === 'publishing'
+                                          ? '99%'
+                                          : `${Math.max(4, Math.min(100, task.percent || 0))}%`,
+                                  }"
+                                ></div>
+                              </div>
+                              <div class="progress-meta">
+                                <span>{{ stageText(task) }}</span>
+                                <span
+                                  v-if="task.status === 'downloading'"
+                                  class="nums"
+                                >
+                                  {{ formatBytes(task.downloadedBytes)
+                                  }}<template v-if="task.totalBytes > 0">
+                                    /
+                                    {{ formatBytes(task.totalBytes) }}</template
+                                  >
+                                  <template v-if="task.speedBytesPerSec > 0">
+                                    ·
+                                    {{
+                                      formatSpeed(task.speedBytesPerSec)
+                                    }}</template
+                                  >
+                                </span>
+                              </div>
+                            </div>
+
+                            <!-- 完成态：标签/封面/歌词写入明细 -->
+                            <div
+                              v-else-if="task.status === 'completed'"
+                              class="item-done-row"
+                            >
+                              <span class="done-badge">✓ 已完成</span>
+                              <span v-if="task.ext" class="tag-chip">{{
+                                task.ext.toUpperCase()
+                              }}</span>
+                              <span v-if="task.wroteCover" class="tag-chip ok"
+                                >内嵌封面</span
+                              >
+                              <span v-if="task.wroteLyric" class="tag-chip ok"
+                                >内嵌歌词</span
+                              >
+                              <span v-if="task.wroteLrcFile" class="tag-chip ok"
+                                >.lrc</span
+                              >
+                            </div>
+
+                            <!-- 暂停/失败态 -->
+                            <div v-else class="item-error-row">
+                              <span class="status-label">{{
+                                stageText(task)
+                              }}</span>
+                              <span
+                                v-if="task.error"
+                                class="err-msg"
+                                :title="task.error"
+                              >
+                                {{ task.error }}
+                              </span>
+                            </div>
+                          </template>
+                        </InterfaceLayout>
+                      </div>
+                    </template>
+
+                    <template #actions>
+                      <div class="item-actions">
+                        <InterfaceLayout
+                          name="download.actions"
+                          :values="{ status: task.status }"
+                        >
+                          <template #pause>
+                            <button
+                              v-if="
+                                isInProgress(task.status) &&
+                                task.status !== 'publishing'
+                              "
+                              class="icon-action"
+                              title="暂停"
+                              @click="pauseTask(task.id)"
+                            >
+                              ⏸
+                            </button>
+                          </template>
+                          <template #resume>
+                            <button
+                              v-if="task.status === 'paused'"
+                              class="icon-action primary"
+                              title="继续下载"
+                              @click="resumeTask(task.id)"
+                            >
+                              ▶
+                            </button>
+                          </template>
+                          <template #retry>
+                            <button
+                              v-if="
+                                task.status === 'failed' ||
+                                task.status === 'cancelled'
+                              "
+                              class="icon-action primary"
+                              title="重试"
+                              @click="resumeTask(task.id)"
+                            >
+                              ↻
+                            </button>
+                          </template>
+                          <template #folder>
+                            <button
+                              v-if="
+                                task.status === 'completed' &&
+                                !isAndroid &&
+                                task.savedPath
+                              "
+                              class="icon-action"
+                              title="打开所在目录"
+                              @click="openFolder(task.savedPath)"
+                            >
+                              📂
+                            </button>
+                          </template>
+                          <template #remove>
+                            <button
+                              class="icon-action danger"
+                              title="移除记录"
+                              @click="removeTask(task.id)"
+                            >
+                              ✕
+                            </button>
+                          </template>
+                        </InterfaceLayout>
+                      </div>
+                    </template>
+                  </InterfaceLayout>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
+          </template>
+        </InterfaceLayout>
       </aside>
     </div>
   </transition>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapState } from 'vuex';
 import { isAndroidEnv } from '@/utils/mobile';
 import { createBackdropMaskTracker } from '@/utils/backdropMask';
@@ -312,6 +504,8 @@ const QUALITY_LABELS = {
 
 export default {
   name: 'DownloadDrawer',
+  components: { InterfaceLayout },
+  inject: { themeSurface: { default: null } },
   data() {
     return {
       activeTab: 'active',
@@ -398,7 +592,10 @@ export default {
     onDrawerEnter() {
       this.$nextTick(() => {
         if (this.$refs.drawer) {
-          this._maskTracker?.enter(this.$refs.drawer);
+          this._maskTracker?.enter(
+            this.$refs.drawer,
+            this.themeSurface?.drawerRadius ?? 0
+          );
         }
       });
     },

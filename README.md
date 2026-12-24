@@ -2,11 +2,11 @@
 
 YesPlayMusic-T 是基于 **Tauri 2、Rust 和 Vue 3** 的音乐播放器，支持 Windows 和 Android。你可以播放在线与本地音乐，管理歌单和下载，通过主题包重新编排界面。Windows 版集成桌面歌词、系统媒体控制和任务栏按钮，Android 版通过 Media3 接入后台播放与媒体控制。
 
-[下载最新版](https://github.com/Saki201/YesPlayMusic-T/releases/latest) · [安装示例主题](#主题包) · [主题制作教程](docs/THEME-GUIDE.md) · [主题接口参考](docs/THEME-API.md)
+[下载最新版](https://github.com/Saki201/YesPlayMusic-T/releases/latest) · [安装示例主题](#主题包) · [主题制作教程](docs/THEME-GUIDE.md) · [主题接口参考](docs/THEME-API.md) · [桌面界面模板](docs/THEME-INTERFACE.md)
 
 ## 下载与升级
 
-在 [v2.0.0 发布页](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v2.0.0) 的 **Assets** 中按设备选择文件。
+在 [v2.0.1 发布页](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v2.0.1) 的 **Assets** 中按设备选择文件。
 
 | 设备 | 安装版文件后缀 | 便携版文件后缀 |
 | --- | --- | --- |
@@ -16,17 +16,21 @@ YesPlayMusic-T 是基于 **Tauri 2、Rust 和 Vue 3** 的音乐播放器，支�
 
 Windows 便携版请完整解压，升级前退出客户端，保留原有 `data` 目录。下载主题时选择 `.ypmplugin` 文件。
 
-> **Android 从 v1.4.7 升级**　两个版本使用不同的签名证书，无法覆盖安装。卸载会清除应用私有数据，请先备份能导出的数据，确认可以接受其余本地数据丢失后再卸载旧版、安装新版。首次安装不受影响。
+> **Android 升级**　如果新版 APK 的签名与旧版不同，系统会拒绝覆盖安装。卸载会清除应用私有数据，请先备份能导出的内容。首次安装不受影响。
 
 ## 主题包
+
+v2.0.1 支持[主题引擎 3.0](docs/THEME-V3.md)，可从外部包加载[默认桌面界面](docs/THEME-INTERFACE.md)，也可调整导航、歌曲行、播放队列和桌面歌词。继续兼容[主题引擎 2.0](docs/THEME-V2.md)及 v1 主题。v2.0.0 用户可使用海岬、余晖和松墨。
 
 打开 **设置 → 插件与外观 → 导入 .ypmplugin**，选中文件，核对权限后点「安装并应用」。已安装的主题可随时点「应用整套主题」。也可以单独切换某一页的来源，例如使用海岬的歌单布局和松墨的播放页。
 
 | 示例 | 适用界面 | 可以体验的变化 |
 | --- | --- | --- |
-| [海岬 · Cape](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.0/Cape.ypmplugin) | 桌面 | 歌单、专辑、搜索、音乐库、设置独立编排，内置字体、图标、背景、纹理和进度可视化 |
-| [余晖 · Ember](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.0/Ember.ypmplugin) | 桌面 | 暖色侧栏、横向唱片架、歌词和纯享封面切换 |
-| [松墨 · Pine](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.0/Pine.ypmplugin) | 桌面、移动 | 松绿与暖纸配色、深色模式、两端独立的播放栏和播放页 |
+| [经典 · Default](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.1/Default.ypmplugin) | 桌面 | 通过公开模板复现默认桌面布局，附 127 个模板的完整定义 |
+| [澄光 · Lumi 2](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.1/Lumi-2.ypmplugin) | 桌面、移动 | 玻璃材质、封面环境光、逐词歌词和可选音频可视化 |
+| [海岬 · Cape](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.1/Cape.ypmplugin) | 桌面 | 歌单、专辑、搜索、音乐库、设置独立编排，内置字体、图标、背景、纹理和进度可视化 |
+| [余晖 · Ember](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.1/Ember.ypmplugin) | 桌面 | 暖色侧栏、横向唱片架、歌词和纯享封面切换 |
+| [松墨 · Pine](https://github.com/Saki201/YesPlayMusic-T/releases/download/v2.0.1/Pine.ypmplugin) | 桌面、移动 | 松绿与暖纸配色、深色模式、两端独立的播放栏和播放页 |
 
 想暂时停用所有扩展，可打开「安全模式」。要清空当前平台的槽位选择，点击「恢复默认界面」。制作自己的主题可从两份 JSON 文件开始，或解压示例修改。
 
@@ -45,6 +49,11 @@ Windows 便携版请完整解压，升级前退出客户端，保留原有 `data
 | UNM 解灰音源 | 在「设置 → 解灰与网络」启用 UnblockNeteaseMusic | UNM → 网易云 → LX |
 
 ![播放与音效页面中的优先播放音源设置](images/screenshots/v1.4.1/playback-settings.png)
+
+### v2.0.1 更新
+
+- 桌面主题可以组合具名部件，绑定列表数据和局部动作，定义关键帧动画。按 Ctrl+Shift+F8 可在外部桌面布局启用时进入安全模式。
+- 修复 Windows 系统材质下歌手、专辑和歌单简介弹窗空白的问题，离开页面时释放滚动锁。
 
 ### v2.0.0 更新
 

@@ -1,6 +1,12 @@
 # 整套主题包
 
-[从两个文件开始制作](../../docs/THEME-GUIDE.md) · [主题接口参考](../../docs/THEME-API.md) · [下载 v2.0.0](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v2.0.0)
+**主题引擎 3.0**　[经典 · 默认桌面界面](Default.ypmplugin) 可直接导入支持 `client.interface` 的构建。参阅[制作教程](../../docs/THEME-INTERFACE.md)与[模板速查表](../../docs/THEME-TEMPLATES.md)。
+
+**主题引擎 2.0 示例**　[澄光 · Lumi 2](Lumi-2.ypmplugin) 支持桌面与移动端。使用前请阅读[兼容范围与制作方法](../../docs/THEME-V2.md)。它和旧版澄光共用 ID，安装后会更新已有澄光。客户端 v2.0.1 同时兼容 v1、v2 和 v3 主题。
+
+[主题引擎 3.0 桌面布局与外部样式](../../docs/THEME-V3.md)
+
+[从两个文件开始制作](../../docs/THEME-GUIDE.md) · [主题接口参考](../../docs/THEME-API.md) · [下载 v2.0.1](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v2.0.1)
 
 在设置的「插件与外观」里导入 [松墨 · Pine](Pine.ypmplugin)，核对权限后点「安装并应用」。在已安装的主题卡片上点「应用整套主题」也可以随时切换。整套切换会启用包并选择当前平台的全局主题和包内播放视图，缺少的播放视图回到宿主默认。自动选曲策略和另一平台的槽位单独管理。只想改配色和页面布局时，在启用后仅选择「全局主题与布局」。
 

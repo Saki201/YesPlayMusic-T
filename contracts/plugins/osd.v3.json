@@ -1,0 +1,20 @@
+{
+  "order": "primary-first",
+  "align": "user",
+  "layout": "user",
+  "font": "user",
+  "sizePercent": 100,
+  "subSizePercent": 55,
+  "weight": 700,
+  "subWeight": 600,
+  "subOpacity": 100,
+  "gap": 6,
+  "angle": 90,
+  "start": "user",
+  "end": "user",
+  "base": "user",
+  "preview": "user",
+  "motion": "none",
+  "curve": "ease-out",
+  "durationMs": 240
+}

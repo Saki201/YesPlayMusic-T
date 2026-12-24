@@ -1,0 +1,348 @@
+{
+  "player.bar": [
+    {
+      "type": "Part",
+      "name": "progress"
+    },
+    {
+      "type": "Part",
+      "name": "controls"
+    }
+  ],
+  "player.controls": [
+    {
+      "type": "Part",
+      "name": "track"
+    },
+    {
+      "type": "Part",
+      "name": "transport"
+    },
+    {
+      "type": "Part",
+      "name": "tools"
+    }
+  ],
+  "player.track": [
+    {
+      "type": "Part",
+      "name": "cover"
+    },
+    {
+      "type": "Part",
+      "name": "metadata"
+    },
+    {
+      "type": "Part",
+      "name": "like"
+    }
+  ],
+  "player.metadata": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "subtitle"
+    }
+  ],
+  "player.title": [
+    {
+      "type": "Part",
+      "name": "name"
+    },
+    {
+      "type": "Part",
+      "name": "quality"
+    },
+    {
+      "type": "Part",
+      "name": "loading"
+    }
+  ],
+  "player.subtitle": [
+    {
+      "type": "Part",
+      "name": "artist"
+    },
+    {
+      "type": "Part",
+      "name": "time"
+    }
+  ],
+  "player.transport": [
+    {
+      "type": "Part",
+      "name": "previous"
+    },
+    {
+      "type": "Part",
+      "name": "dislike"
+    },
+    {
+      "type": "Part",
+      "name": "toggle"
+    },
+    {
+      "type": "Part",
+      "name": "next"
+    }
+  ],
+  "player.tools": [
+    {
+      "type": "Part",
+      "name": "sleep"
+    },
+    {
+      "type": "Part",
+      "name": "queue"
+    },
+    {
+      "type": "Part",
+      "name": "repeat"
+    },
+    {
+      "type": "Part",
+      "name": "shuffle"
+    },
+    {
+      "type": "Part",
+      "name": "reverse"
+    },
+    {
+      "type": "Part",
+      "name": "volume"
+    },
+    {
+      "type": "Part",
+      "name": "desktopLyrics"
+    },
+    {
+      "type": "Part",
+      "name": "lyrics"
+    }
+  ],
+  "player.volume": [
+    {
+      "type": "Part",
+      "name": "mute"
+    },
+    {
+      "type": "Part",
+      "name": "slider"
+    }
+  ],
+  "player.page": [
+    {
+      "type": "Part",
+      "name": "background"
+    },
+    {
+      "type": "Part",
+      "name": "gradient"
+    },
+    {
+      "type": "Part",
+      "name": "nowPlaying"
+    },
+    {
+      "type": "Part",
+      "name": "panel"
+    }
+  ],
+  "player.cover": [
+    {
+      "type": "Part",
+      "name": "clock"
+    },
+    {
+      "type": "Part",
+      "name": "cover"
+    },
+    {
+      "type": "Part",
+      "name": "controls"
+    }
+  ],
+  "player.details": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "progress"
+    },
+    {
+      "type": "Part",
+      "name": "media"
+    }
+  ],
+  "player.heading": [
+    {
+      "type": "Part",
+      "name": "info"
+    },
+    {
+      "type": "Part",
+      "name": "extras"
+    }
+  ],
+  "player.info": [
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "byline"
+    }
+  ],
+  "player.byline": [
+    {
+      "type": "Part",
+      "name": "artist"
+    },
+    {
+      "type": "Part",
+      "name": "album"
+    }
+  ],
+  "player.extras": [
+    {
+      "type": "Part",
+      "name": "volume"
+    },
+    {
+      "type": "Part",
+      "name": "library"
+    }
+  ],
+  "player.library": [
+    {
+      "type": "Part",
+      "name": "like"
+    },
+    {
+      "type": "Part",
+      "name": "add"
+    }
+  ],
+  "player.progress": [
+    {
+      "type": "Part",
+      "name": "elapsed"
+    },
+    {
+      "type": "Part",
+      "name": "slider"
+    },
+    {
+      "type": "Part",
+      "name": "duration"
+    }
+  ],
+  "player.media": [
+    {
+      "type": "Part",
+      "name": "repeat"
+    },
+    {
+      "type": "Part",
+      "name": "transport"
+    },
+    {
+      "type": "Part",
+      "name": "shuffle"
+    },
+    {
+      "type": "Part",
+      "name": "quality"
+    },
+    {
+      "type": "Part",
+      "name": "comments"
+    },
+    {
+      "type": "Part",
+      "name": "translation"
+    },
+    {
+      "type": "Part",
+      "name": "romanization"
+    }
+  ],
+  "player.panel": [
+    {
+      "type": "Part",
+      "name": "lyrics"
+    },
+    {
+      "type": "Part",
+      "name": "resume"
+    },
+    {
+      "type": "Part",
+      "name": "comments"
+    }
+  ],
+  "lyrics.line": [
+    {
+      "type": "Part",
+      "name": "original"
+    },
+    {
+      "type": "Part",
+      "name": "break"
+    },
+    {
+      "type": "Part",
+      "name": "translation"
+    }
+  ],
+  "player.comments": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "list"
+    },
+    {
+      "type": "Part",
+      "name": "composer"
+    }
+  ],
+  "slider.rail": [
+    {
+      "type": "Part",
+      "name": "progress"
+    },
+    {
+      "type": "Part",
+      "name": "thumb"
+    }
+  ],
+  "slider.thumb": [
+    {
+      "type": "Part",
+      "name": "handle"
+    },
+    {
+      "type": "Part",
+      "name": "tooltip"
+    }
+  ],
+  "button.twoTone": [
+    {
+      "type": "Part",
+      "name": "icon"
+    },
+    {
+      "type": "Part",
+      "name": "label"
+    }
+  ]
+}

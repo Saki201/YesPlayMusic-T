@@ -12,6 +12,7 @@
     "player.queue": { "type": "QueuePreview" }
   },
   "slots": {
+    "client.interface": { "status": "implemented", "surfaces": ["desktop"] },
     "client.playlist": { "status": "implemented", "surfaces": ["desktop"] },
     "client.album": { "status": "implemented", "surfaces": ["desktop"] },
     "client.search": { "status": "implemented", "surfaces": ["desktop"] },
@@ -44,7 +45,7 @@
     "ui.player.replace": { "status": "implemented", "surfaces": ["declarative-view"] },
     "ui.contribute": { "status": "implemented", "surfaces": ["theme-tokens", "declarative-view"] },
     "storage.own": { "status": "implemented", "surfaces": ["script"] },
-    "visualization.read": { "status": "planned", "surfaces": [] },
+    "visualization.read": { "status": "implemented", "surfaces": ["declarative-view"] },
     "network.fetch": { "status": "planned", "surfaces": [] },
     "files.selected": { "status": "planned", "surfaces": [] }
   }

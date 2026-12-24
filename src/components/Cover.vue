@@ -7,37 +7,51 @@
     @click="clickCoverToPlay ? play() : goTo()"
   >
     <div class="cover-container">
-      <div class="shade">
-        <button
-          v-if="focus"
-          class="play-button"
-          :style="playButtonStyles"
-          @click.stop="play()"
-          ><svg-icon icon-class="play" />
-        </button>
-      </div>
-      <img
-        :src="imageUrl"
-        :style="imageStyles"
-        loading="lazy"
-        decoding="async"
-      />
-      <transition v-if="coverHover || alwaysShowShadow" name="fade">
-        <div
-          v-if="focus || alwaysShowShadow"
-          class="shadow"
-          :class="{ 'is-preblurred': Boolean(preblurredShadowUrl) }"
-          :style="shadowStyles"
-        ></div>
-      </transition>
+      <InterfaceLayout
+        name="cover.art"
+        :values="{ focused: focus, kind: type }"
+        :actions="{ play, open: goTo }"
+      >
+        <template #shade>
+          <div class="shade">
+            <button
+              v-if="focus"
+              class="play-button"
+              :style="playButtonStyles"
+              @click.stop="play()"
+              ><svg-icon icon-class="play" />
+            </button>
+          </div>
+        </template>
+        <template #image>
+          <img
+            :src="imageUrl"
+            :style="imageStyles"
+            loading="lazy"
+            decoding="async"
+          />
+        </template>
+        <template #shadow>
+          <transition v-if="coverHover || alwaysShowShadow" name="fade">
+            <div
+              v-if="focus || alwaysShowShadow"
+              class="shadow"
+              :class="{ 'is-preblurred': Boolean(preblurredShadowUrl) }"
+              :style="shadowStyles"
+            ></div>
+          </transition>
+        </template>
+      </InterfaceLayout>
     </div>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { getBlurredImage, peekBlurredImage } from '@/utils/blurImage';
 
 export default {
+  components: { InterfaceLayout },
   props: {
     id: { type: Number, required: true },
     type: { type: String, required: true },

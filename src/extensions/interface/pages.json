@@ -1,0 +1,1146 @@
+{
+  "page.home": [
+    {
+      "type": "Part",
+      "name": "editorial"
+    },
+    {
+      "type": "Part",
+      "name": "playlists"
+    },
+    {
+      "type": "Part",
+      "name": "forYou"
+    },
+    {
+      "type": "Part",
+      "name": "artists"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    },
+    {
+      "type": "Part",
+      "name": "charts"
+    }
+  ],
+  "page.forYou": [
+    {
+      "type": "Part",
+      "name": "daily"
+    },
+    {
+      "type": "Part",
+      "name": "fm"
+    }
+  ],
+  "page.playlist": [
+    {
+      "type": "Part",
+      "name": "hero"
+    },
+    {
+      "type": "Part",
+      "name": "special"
+    },
+    {
+      "type": "Part",
+      "name": "liked"
+    },
+    {
+      "type": "Part",
+      "name": "toolbar"
+    },
+    {
+      "type": "Part",
+      "name": "tracks"
+    }
+  ],
+  "page.playlistHero": [
+    {
+      "type": "Part",
+      "name": "cover"
+    },
+    {
+      "type": "Part",
+      "name": "info"
+    }
+  ],
+  "page.playlistInfo": [
+    {
+      "type": "Part",
+      "name": "badge"
+    },
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "creator"
+    },
+    {
+      "type": "Part",
+      "name": "summary"
+    },
+    {
+      "type": "Part",
+      "name": "description"
+    },
+    {
+      "type": "Part",
+      "name": "actions"
+    }
+  ],
+  "page.playlistActions": [
+    {
+      "type": "Part",
+      "name": "play"
+    },
+    {
+      "type": "Part",
+      "name": "save"
+    },
+    {
+      "type": "Part",
+      "name": "select"
+    },
+    {
+      "type": "Part",
+      "name": "more"
+    }
+  ],
+  "page.specialPlaylist": [
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "subtitle"
+    },
+    {
+      "type": "Part",
+      "name": "actions"
+    }
+  ],
+  "page.specialPlaylistActions": [
+    {
+      "type": "Part",
+      "name": "play"
+    },
+    {
+      "type": "Part",
+      "name": "save"
+    },
+    {
+      "type": "Part",
+      "name": "select"
+    },
+    {
+      "type": "Part",
+      "name": "more"
+    }
+  ],
+  "page.playlistToolbar": [
+    {
+      "type": "Part",
+      "name": "search"
+    },
+    {
+      "type": "Part",
+      "name": "sort"
+    }
+  ],
+  "page.playlistSort": [
+    {
+      "type": "Part",
+      "name": "status"
+    },
+    {
+      "type": "Part",
+      "name": "select"
+    },
+    {
+      "type": "Part",
+      "name": "options"
+    }
+  ],
+  "page.playlistTracks": [
+    {
+      "type": "Part",
+      "name": "list"
+    },
+    {
+      "type": "Part",
+      "name": "selection"
+    },
+    {
+      "type": "Part",
+      "name": "loadMore"
+    }
+  ],
+  "page.album": [
+    {
+      "type": "Part",
+      "name": "hero"
+    },
+    {
+      "type": "Part",
+      "name": "tracks"
+    },
+    {
+      "type": "Part",
+      "name": "selection"
+    },
+    {
+      "type": "Part",
+      "name": "credits"
+    },
+    {
+      "type": "Part",
+      "name": "related"
+    }
+  ],
+  "page.albumHero": [
+    {
+      "type": "Part",
+      "name": "cover"
+    },
+    {
+      "type": "Part",
+      "name": "info"
+    }
+  ],
+  "page.albumInfo": [
+    {
+      "type": "Part",
+      "name": "badge"
+    },
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "subtitle"
+    },
+    {
+      "type": "Part",
+      "name": "artist"
+    },
+    {
+      "type": "Part",
+      "name": "summary"
+    },
+    {
+      "type": "Part",
+      "name": "description"
+    },
+    {
+      "type": "Part",
+      "name": "actions"
+    }
+  ],
+  "page.albumActions": [
+    {
+      "type": "Part",
+      "name": "play"
+    },
+    {
+      "type": "Part",
+      "name": "save"
+    },
+    {
+      "type": "Part",
+      "name": "select"
+    },
+    {
+      "type": "Part",
+      "name": "more"
+    }
+  ],
+  "page.albumCredits": [
+    {
+      "type": "Part",
+      "name": "time"
+    },
+    {
+      "type": "Part",
+      "name": "date"
+    },
+    {
+      "type": "Part",
+      "name": "company"
+    }
+  ],
+  "page.search": [
+    {
+      "type": "Part",
+      "name": "overview"
+    },
+    {
+      "type": "Part",
+      "name": "tracks"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    },
+    {
+      "type": "Part",
+      "name": "playlists"
+    },
+    {
+      "type": "Part",
+      "name": "empty"
+    }
+  ],
+  "page.searchOverview": [
+    {
+      "type": "Part",
+      "name": "artists"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    }
+  ],
+  "page.searchArtists": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "results"
+    }
+  ],
+  "page.searchAlbums": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "results"
+    }
+  ],
+  "page.searchTracks": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "results"
+    }
+  ],
+  "page.searchVideos": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "results"
+    }
+  ],
+  "page.searchPlaylists": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "results"
+    }
+  ],
+  "page.settings": [
+    {
+      "type": "Part",
+      "name": "navigation"
+    },
+    {
+      "type": "Part",
+      "name": "content"
+    }
+  ],
+  "page.settingsNav": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "tabs"
+    }
+  ],
+  "page.settingsGeneral": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "language"
+    },
+    {
+      "type": "Part",
+      "name": "appearance"
+    },
+    {
+      "type": "Part",
+      "name": "material"
+    },
+    {
+      "type": "Part",
+      "name": "background"
+    },
+    {
+      "type": "Part",
+      "name": "opacity"
+    },
+    {
+      "type": "Part",
+      "name": "blur"
+    },
+    {
+      "type": "Part",
+      "name": "font"
+    },
+    {
+      "type": "Part",
+      "name": "tray"
+    },
+    {
+      "type": "Part",
+      "name": "taskbar"
+    },
+    {
+      "type": "Part",
+      "name": "time"
+    },
+    {
+      "type": "Part",
+      "name": "startup"
+    },
+    {
+      "type": "Part",
+      "name": "close"
+    },
+    {
+      "type": "Part",
+      "name": "genre"
+    },
+    {
+      "type": "Part",
+      "name": "notifications"
+    },
+    {
+      "type": "Part",
+      "name": "libraryTab"
+    },
+    {
+      "type": "Part",
+      "name": "libraryDefault"
+    },
+    {
+      "type": "Part",
+      "name": "editorial"
+    },
+    {
+      "type": "Part",
+      "name": "subtitle"
+    },
+    {
+      "type": "Part",
+      "name": "reverse"
+    },
+    {
+      "type": "Part",
+      "name": "extra"
+    }
+  ],
+  "page.settingsPlayback": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "quality"
+    },
+    {
+      "type": "Part",
+      "name": "source"
+    },
+    {
+      "type": "Part",
+      "name": "device"
+    },
+    {
+      "type": "Part",
+      "name": "signal"
+    },
+    {
+      "type": "Part",
+      "name": "gapless"
+    },
+    {
+      "type": "Part",
+      "name": "crossfade"
+    },
+    {
+      "type": "Part",
+      "name": "loudness"
+    },
+    {
+      "type": "Part",
+      "name": "preload"
+    },
+    {
+      "type": "Part",
+      "name": "equalizer"
+    },
+    {
+      "type": "Part",
+      "name": "sleep"
+    }
+  ],
+  "page.settingsLyrics": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "translation"
+    },
+    {
+      "type": "Part",
+      "name": "background"
+    },
+    {
+      "type": "Part",
+      "name": "time"
+    },
+    {
+      "type": "Part",
+      "name": "size"
+    },
+    {
+      "type": "Part",
+      "name": "desktop"
+    }
+  ],
+  "page.settingsOsd": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "window"
+    },
+    {
+      "type": "Part",
+      "name": "highlight"
+    },
+    {
+      "type": "Part",
+      "name": "layout"
+    },
+    {
+      "type": "Part",
+      "name": "translation"
+    },
+    {
+      "type": "Part",
+      "name": "align"
+    },
+    {
+      "type": "Part",
+      "name": "font"
+    },
+    {
+      "type": "Part",
+      "name": "size"
+    },
+    {
+      "type": "Part",
+      "name": "stroke"
+    },
+    {
+      "type": "Part",
+      "name": "palette"
+    }
+  ],
+  "page.settingsNetwork": [
+    {
+      "type": "Part",
+      "name": "sources"
+    },
+    {
+      "type": "Part",
+      "name": "unblock"
+    },
+    {
+      "type": "Part",
+      "name": "proxy"
+    },
+    {
+      "type": "Part",
+      "name": "address"
+    }
+  ],
+  "page.settingsIntegrations": [
+    {
+      "type": "Part",
+      "name": "shortcuts"
+    },
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "lastfm"
+    },
+    {
+      "type": "Part",
+      "name": "discord"
+    }
+  ],
+  "page.settingsStorage": [
+    {
+      "type": "Part",
+      "name": "cache"
+    },
+    {
+      "type": "Part",
+      "name": "downloads"
+    },
+    {
+      "type": "Part",
+      "name": "folders"
+    },
+    {
+      "type": "Part",
+      "name": "about"
+    }
+  ],
+  "page.settingsDownloads": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "directory"
+    },
+    {
+      "type": "Part",
+      "name": "quality"
+    },
+    {
+      "type": "Part",
+      "name": "concurrency"
+    },
+    {
+      "type": "Part",
+      "name": "organize"
+    },
+    {
+      "type": "Part",
+      "name": "naming"
+    },
+    {
+      "type": "Part",
+      "name": "metadata"
+    },
+    {
+      "type": "Part",
+      "name": "lyrics"
+    },
+    {
+      "type": "Part",
+      "name": "sidecar"
+    },
+    {
+      "type": "Part",
+      "name": "translation"
+    }
+  ],
+  "page.login": [
+    {
+      "type": "Part",
+      "name": "branding"
+    },
+    {
+      "type": "Part",
+      "name": "choices"
+    }
+  ],
+  "page.loginChoices": [
+    {
+      "type": "Part",
+      "name": "account"
+    },
+    {
+      "type": "Part",
+      "name": "username"
+    }
+  ],
+  "page.loginAccount": [
+    {
+      "type": "Part",
+      "name": "branding"
+    },
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "credentials"
+    },
+    {
+      "type": "Part",
+      "name": "methods"
+    },
+    {
+      "type": "Part",
+      "name": "notice"
+    }
+  ],
+  "page.loginUsername": [
+    {
+      "type": "Part",
+      "name": "title"
+    },
+    {
+      "type": "Part",
+      "name": "search"
+    },
+    {
+      "type": "Part",
+      "name": "results"
+    },
+    {
+      "type": "Part",
+      "name": "confirm"
+    }
+  ],
+  "page.explore": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "categories"
+    },
+    {
+      "type": "Part",
+      "name": "filters"
+    },
+    {
+      "type": "Part",
+      "name": "playlists"
+    },
+    {
+      "type": "Part",
+      "name": "loadMore"
+    }
+  ],
+  "page.exploreCategories": [
+    {
+      "type": "Part",
+      "name": "links"
+    },
+    {
+      "type": "Part",
+      "name": "more"
+    }
+  ],
+  "page.library": [
+    {
+      "type": "Part",
+      "name": "profile"
+    },
+    {
+      "type": "Part",
+      "name": "featured"
+    },
+    {
+      "type": "Part",
+      "name": "collections"
+    }
+  ],
+  "page.libraryFeatured": [
+    {
+      "type": "Part",
+      "name": "liked"
+    },
+    {
+      "type": "Part",
+      "name": "songs"
+    }
+  ],
+  "page.libraryCollections": [
+    {
+      "type": "Part",
+      "name": "toolbar"
+    },
+    {
+      "type": "Part",
+      "name": "playlists"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    },
+    {
+      "type": "Part",
+      "name": "artists"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    },
+    {
+      "type": "Part",
+      "name": "cloud"
+    },
+    {
+      "type": "Part",
+      "name": "history"
+    },
+    {
+      "type": "Part",
+      "name": "local"
+    }
+  ],
+  "page.libraryToolbar": [
+    {
+      "type": "Part",
+      "name": "tabs"
+    },
+    {
+      "type": "Part",
+      "name": "newPlaylist"
+    },
+    {
+      "type": "Part",
+      "name": "upload"
+    },
+    {
+      "type": "Part",
+      "name": "local"
+    }
+  ],
+  "page.libraryTabs": [
+    {
+      "type": "Part",
+      "name": "playlists"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    },
+    {
+      "type": "Part",
+      "name": "artists"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    },
+    {
+      "type": "Part",
+      "name": "cloud"
+    },
+    {
+      "type": "Part",
+      "name": "history"
+    },
+    {
+      "type": "Part",
+      "name": "local"
+    }
+  ],
+  "page.libraryHistory": [
+    {
+      "type": "Part",
+      "name": "week"
+    },
+    {
+      "type": "Part",
+      "name": "all"
+    },
+    {
+      "type": "Part",
+      "name": "tracks"
+    }
+  ],
+  "page.artist": [
+    {
+      "type": "Part",
+      "name": "hero"
+    },
+    {
+      "type": "Part",
+      "name": "latest"
+    },
+    {
+      "type": "Part",
+      "name": "popular"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    },
+    {
+      "type": "Part",
+      "name": "singles"
+    },
+    {
+      "type": "Part",
+      "name": "related"
+    }
+  ],
+  "page.artistHero": [
+    {
+      "type": "Part",
+      "name": "portrait"
+    },
+    {
+      "type": "Part",
+      "name": "info"
+    }
+  ],
+  "page.artistInfo": [
+    {
+      "type": "Part",
+      "name": "name"
+    },
+    {
+      "type": "Part",
+      "name": "category"
+    },
+    {
+      "type": "Part",
+      "name": "statistics"
+    },
+    {
+      "type": "Part",
+      "name": "description"
+    },
+    {
+      "type": "Part",
+      "name": "actions"
+    }
+  ],
+  "page.artistActions": [
+    {
+      "type": "Part",
+      "name": "play"
+    },
+    {
+      "type": "Part",
+      "name": "follow"
+    },
+    {
+      "type": "Part",
+      "name": "more"
+    }
+  ],
+  "page.artistLatest": [
+    {
+      "type": "Part",
+      "name": "album"
+    },
+    {
+      "type": "Part",
+      "name": "video"
+    }
+  ],
+  "page.artistPopular": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "tracks"
+    },
+    {
+      "type": "Part",
+      "name": "expand"
+    }
+  ],
+  "page.artistAlbums": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    }
+  ],
+  "page.artistVideos": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    }
+  ],
+  "page.artistSingles": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    }
+  ],
+  "page.artistRelated": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "artists"
+    }
+  ],
+  "page.artistMV": [
+    {
+      "type": "Part",
+      "name": "header"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    },
+    {
+      "type": "Part",
+      "name": "loadMore"
+    }
+  ],
+  "page.dailyTracks": [
+    {
+      "type": "Part",
+      "name": "hero"
+    },
+    {
+      "type": "Part",
+      "name": "tracks"
+    },
+    {
+      "type": "Part",
+      "name": "selection"
+    }
+  ],
+  "page.dailyTracksHero": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "description"
+    },
+    {
+      "type": "Part",
+      "name": "controls"
+    }
+  ],
+  "page.mv": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "statistics"
+    }
+  ],
+  "page.mvActions": [
+    {
+      "type": "Part",
+      "name": "like"
+    },
+    {
+      "type": "Part",
+      "name": "more"
+    }
+  ],
+  "page.mvRelated": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    }
+  ],
+  "page.newAlbum": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    }
+  ],
+  "page.searchType": [
+    {
+      "type": "Part",
+      "name": "heading"
+    },
+    {
+      "type": "Part",
+      "name": "results"
+    },
+    {
+      "type": "Part",
+      "name": "loadMore"
+    }
+  ],
+  "page.searchTypeResults": [
+    {
+      "type": "Part",
+      "name": "artists"
+    },
+    {
+      "type": "Part",
+      "name": "albums"
+    },
+    {
+      "type": "Part",
+      "name": "tracks"
+    },
+    {
+      "type": "Part",
+      "name": "videos"
+    },
+    {
+      "type": "Part",
+      "name": "playlists"
+    }
+  ]
+}

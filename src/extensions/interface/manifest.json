@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 3,
+  "sdk": {
+    "min": 3,
+    "max": 3
+  },
+  "id": "org.yesplaymusic.classic",
+  "name": "经典 · 默认桌面界面",
+  "version": "3.0.0",
+  "publisher": "YesPlayMusic-T",
+  "description": "通过公开界面协议加载桌面默认布局和歌词设置。",
+  "targets": [
+    "windows",
+    "web"
+  ],
+  "permissions": [
+    "ui.contribute",
+    "ui.layout.replace",
+    "ui.player.replace"
+  ],
+  "contributes": [
+    {
+      "slot": "theme.tokens",
+      "scope": "global",
+      "platform": "desktop",
+      "tokens": "theme.json"
+    },
+    {
+      "slot": "client.interface",
+      "platform": "desktop",
+      "view": "interface.json"
+    }
+  ],
+  "themeEngine": {}
+}

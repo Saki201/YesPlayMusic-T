@@ -7,106 +7,164 @@
     :inactive="emptySections"
     @reflow="$refs.trackList?.syncVirtualWindow?.(true)"
   >
-    <div
-      v-show="artists.length > 0 || albums.length > 0"
-      class="row page-group"
+    <InterfaceLayout
+      name="page.search"
+      :values="{
+        hasResults: haveResult,
+        artistCount: artists.length,
+        albumCount: albums.length,
+        trackCount: tracks.length,
+        videoCount: musicVideos.length,
+        playlistCount: playlists.length,
+      }"
     >
-      <div v-show="artists.length > 0" v-bind="regions.artists" class="artists">
-        <div v-show="artists.length > 0" class="section-title"
-          >{{ $t('search.artist')
-          }}<router-link :to="`/search/${keywords}/artists`">{{
-            $t('home.seeMore')
-          }}</router-link></div
+      <template #overview>
+        <div
+          v-show="artists.length > 0 || albums.length > 0"
+          class="row page-group"
         >
-        <CoverRow
-          type="artist"
-          :column-number="3"
-          :items="artists.slice(0, 3)"
-          gap="34px 24px"
-        />
-      </div>
-
-      <div
-        v-show="!regions.artists || albums.length > 0"
-        v-bind="regions.albums"
-        class="albums"
-      >
-        <div v-show="albums.length > 0" class="section-title"
-          >{{ $t('search.album')
-          }}<router-link :to="`/search/${keywords}/albums`">{{
-            $t('home.seeMore')
-          }}</router-link></div
+          <InterfaceLayout name="page.searchOverview">
+            <template #artists>
+              <div
+                v-show="artists.length > 0"
+                v-bind="regions.artists"
+                class="artists"
+              >
+                <InterfaceLayout name="page.searchArtists">
+                  <template #heading>
+                    <div v-show="artists.length > 0" class="section-title"
+                      >{{ $t('search.artist')
+                      }}<router-link :to="`/search/${keywords}/artists`">{{
+                        $t('home.seeMore')
+                      }}</router-link></div
+                    >
+                  </template>
+                  <template #results>
+                    <CoverRow
+                      type="artist"
+                      :column-number="3"
+                      :items="artists.slice(0, 3)"
+                      gap="34px 24px"
+                    />
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+            <template #albums>
+              <div
+                v-show="!regions.artists || albums.length > 0"
+                v-bind="regions.albums"
+                class="albums"
+              >
+                <InterfaceLayout name="page.searchAlbums">
+                  <template #heading>
+                    <div v-show="albums.length > 0" class="section-title"
+                      >{{ $t('search.album')
+                      }}<router-link :to="`/search/${keywords}/albums`">{{
+                        $t('home.seeMore')
+                      }}</router-link></div
+                    >
+                  </template>
+                  <template #results>
+                    <CoverRow
+                      type="album"
+                      :items="albums.slice(0, 3)"
+                      sub-text="artist"
+                      :column-number="3"
+                      sub-text-font-size="14px"
+                      gap="34px 24px"
+                      :play-button-size="26"
+                    />
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #tracks>
+        <div v-show="tracks.length > 0" v-bind="regions.tracks" class="tracks">
+          <InterfaceLayout name="page.searchTracks">
+            <template #heading>
+              <div class="section-title"
+                >{{ $t('search.song')
+                }}<router-link :to="`/search/${keywords}/tracks`">{{
+                  $t('home.seeMore')
+                }}</router-link></div
+              >
+            </template>
+            <template #results>
+              <TrackList ref="trackList" :tracks="tracks" type="tracklist" />
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #videos>
+        <div
+          v-show="musicVideos.length > 0"
+          v-bind="regions.videos"
+          class="music-videos"
         >
-        <CoverRow
-          type="album"
-          :items="albums.slice(0, 3)"
-          sub-text="artist"
-          :column-number="3"
-          sub-text-font-size="14px"
-          gap="34px 24px"
-          :play-button-size="26"
-        />
-      </div>
-    </div>
-
-    <div v-show="tracks.length > 0" v-bind="regions.tracks" class="tracks">
-      <div class="section-title"
-        >{{ $t('search.song')
-        }}<router-link :to="`/search/${keywords}/tracks`">{{
-          $t('home.seeMore')
-        }}</router-link></div
-      >
-      <TrackList ref="trackList" :tracks="tracks" type="tracklist" />
-    </div>
-
-    <div
-      v-show="musicVideos.length > 0"
-      v-bind="regions.videos"
-      class="music-videos"
-    >
-      <div class="section-title"
-        >{{ $t('search.mv')
-        }}<router-link :to="`/search/${keywords}/music-videos`">{{
-          $t('home.seeMore')
-        }}</router-link></div
-      >
-      <MvRow :mvs="musicVideos.slice(0, 5)" />
-    </div>
-
-    <div
-      v-show="playlists.length > 0"
-      v-bind="regions.playlists"
-      class="playlists"
-    >
-      <div class="section-title"
-        >{{ $t('search.playlist')
-        }}<router-link :to="`/search/${keywords}/playlists`">{{
-          $t('home.seeMore')
-        }}</router-link></div
-      >
-      <CoverRow
-        type="playlist"
-        :items="playlists.slice(0, 12)"
-        sub-text="title"
-        :column-number="6"
-        sub-text-font-size="14px"
-        gap="34px 24px"
-        :play-button-size="26"
-      />
-    </div>
-
-    <div v-show="!haveResult" class="no-results">
-      <div
-        ><svg-icon icon-class="search" />
-        {{
-          keywords.length === 0 ? '输入关键字搜索' : $t('search.noResult')
-        }}</div
-      >
-    </div>
+          <InterfaceLayout name="page.searchVideos">
+            <template #heading>
+              <div class="section-title"
+                >{{ $t('search.mv')
+                }}<router-link :to="`/search/${keywords}/music-videos`">{{
+                  $t('home.seeMore')
+                }}</router-link></div
+              >
+            </template>
+            <template #results>
+              <MvRow :mvs="musicVideos.slice(0, 5)" />
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #playlists>
+        <div
+          v-show="playlists.length > 0"
+          v-bind="regions.playlists"
+          class="playlists"
+        >
+          <InterfaceLayout name="page.searchPlaylists">
+            <template #heading>
+              <div class="section-title"
+                >{{ $t('search.playlist')
+                }}<router-link :to="`/search/${keywords}/playlists`">{{
+                  $t('home.seeMore')
+                }}</router-link></div
+              >
+            </template>
+            <template #results>
+              <CoverRow
+                type="playlist"
+                :items="playlists.slice(0, 12)"
+                sub-text="title"
+                :column-number="6"
+                sub-text-font-size="14px"
+                gap="34px 24px"
+                :play-button-size="26"
+              />
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #empty>
+        <div v-show="!haveResult" class="no-results">
+          <div
+            ><svg-icon icon-class="search" />
+            {{
+              keywords.length === 0 ? '输入关键字搜索' : $t('search.noResult')
+            }}</div
+          >
+        </div>
+      </template>
+    </InterfaceLayout>
   </PageLayout>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import PageLayout from '@/extensions/PageLayout.vue';
 import { PLUGIN_CONTRACT } from '@/extensions/contract';
 import { mapActions } from 'vuex';
@@ -120,12 +178,7 @@ import CoverRow from '@/components/CoverRow.vue';
 
 export default {
   name: 'Search',
-  components: {
-    PageLayout,
-    TrackList,
-    MvRow,
-    CoverRow,
-  },
+  components: { InterfaceLayout, PageLayout, TrackList, MvRow, CoverRow },
   data() {
     return {
       show: false,

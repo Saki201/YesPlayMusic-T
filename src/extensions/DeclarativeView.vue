@@ -17,6 +17,7 @@
     :data-ext-plugin="plugin.id"
     :data-ext-slot="slotName"
   >
+    <GlassLens v-if="lens" :material="lens" />
     <img
       v-if="ambient && currentTrackMeta.coverUrl"
       :src="currentTrackMeta.coverUrl"
@@ -73,6 +74,8 @@ import {
   resolveViewNode,
 } from '@/extensions/contract';
 import DeclarativeNode from '@/extensions/DeclarativeNode.vue';
+import GlassLens from './GlassLens.vue';
+import { glassQuality } from './glassMaterial';
 
 const EMPTY_PLAYBACK_SNAPSHOT = Object.freeze({});
 const EMPTY_LYRICS = Object.freeze({
@@ -96,7 +99,7 @@ function hasNode(node, type) {
 
 export default {
   name: 'DeclarativeView',
-  components: { DeclarativeNode },
+  components: { DeclarativeNode, GlassLens },
   props: {
     plugin: { type: Object, required: true },
     view: { type: Object, required: true },
@@ -123,6 +126,23 @@ export default {
     };
   },
   computed: {
+    activityVisible() {
+      return (
+        this.visible &&
+        !(this.slotName === 'player.bar' && this.$store.state.showLyrics)
+      );
+    },
+    lens() {
+      if (this.slotName !== 'player.bar' || !this.activityVisible) return null;
+      const material = this.manager.activeEngine?.material;
+      return glassQuality(
+        material,
+        this.manager.state?.glassQuality,
+        this.platform
+      ) === 'high'
+        ? material
+        : null;
+    },
     player() {
       return this.$store.state.player;
     },
@@ -216,10 +236,16 @@ export default {
         positionMs: canReadPlayback ? this.positionMs : 0,
         track: this.currentTrackMeta,
         focused: this.view.focusMode === true ? this.focused : null,
-        visible: this.visible,
+        visible: this.activityVisible,
         pluginState: this.manager.getPluginViewState(this.plugin.id),
         rangeLoop: canReadPlayback ? this.snapshot.rangeLoop || null : null,
         canReadPlayback,
+        motion: this.plugin.themeEngine?.motion,
+        readPositionMs: canReadPlayback ? this.readPositionMs : null,
+        canReadSpectrum:
+          canReadPlayback &&
+          this.plugin.manifestVersion >= 2 &&
+          this.grantedSet.has('visualization.read'),
         canReadQueue,
         canSeek: this.grantedSet.has('playback.seek'),
         canReadLyrics: this.grantedSet.has('lyrics.read'),
@@ -229,6 +255,7 @@ export default {
           queueIndex >= 0 && queueIndex < queueTotal ? queueIndex : null,
         canPerform: this.canPerform,
         runAction: this.runAction,
+        cyclePlayMode: this.cyclePlayMode,
         seekToMs: this.seekToMs,
         setVolume: this.setVolume,
         toggleMute: this.toggleMute,
@@ -243,7 +270,7 @@ export default {
         else this.lyricsReader.dispose();
       },
     },
-    visible(val) {
+    activityVisible(val) {
       if (!val) this.focused = false;
       this.syncTicker();
       if (val) this.refreshSnapshot();
@@ -324,10 +351,13 @@ export default {
     refreshPosition() {
       this.positionMs = Math.round(this.player.seek() * 1000);
     },
+    readPositionMs() {
+      return this.player.seek() * 1000;
+    },
     syncTicker() {
       const shouldRun =
         this.needsPosition &&
-        this.visible &&
+        this.activityVisible &&
         this.snapshot.playing &&
         !globalThis.document?.hidden;
       if (shouldRun && !this.tickTimer) {
@@ -354,6 +384,19 @@ export default {
       }
       const req = PLUGIN_CONTRACT.actions[action];
       return !req || this.grantedSet.has(req);
+    },
+    cyclePlayMode() {
+      if (
+        !this.grantedSet.has('playback.read') ||
+        !this.grantedSet.has('playback.control')
+      )
+        return;
+      const { shuffle, repeatMode } = this.snapshot;
+      // 只发送一次队列命令，避免切换时经过不需要的随机或循环状态。
+      this.player.session.send('setQueueMode', {
+        shuffle: !shuffle && repeatMode === 'one',
+        repeatMode: shuffle ? 'off' : nextRepeatMode(repeatMode),
+      });
     },
     runAction(action) {
       if (!this.canPerform(action)) return;

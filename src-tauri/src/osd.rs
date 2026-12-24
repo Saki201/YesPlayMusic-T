@@ -23,6 +23,84 @@ const LABEL: &str = "lyrics";
 const DEFAULT_WIDTH: f64 = 780.0;
 const DEFAULT_HEIGHT: f64 = 150.0;
 
+// 队列只影响当前会话内的可见性，绝不改变桌面歌词开关、位置或锁定设置。
+#[derive(Default)]
+struct QueueBounds(std::sync::Mutex<Option<[f64; 4]>>);
+
+fn intersects_queue(
+    [left, top, right, bottom]: [f64; 4],
+    [x, y, w, h]: [f64; 4],
+    [lx, ly, lw, lh]: [f64; 4],
+) -> bool {
+    0.0 <= left
+        && left < right
+        && right <= 1.0
+        && 0.0 <= top
+        && top < bottom
+        && bottom <= 1.0
+        && x + left * w < lx + lw
+        && x + right * w > lx
+        && y + top * h < ly + lh
+        && y + bottom * h > ly
+}
+
+fn sync_queue_visibility(app: &AppHandle, rect: Option<[f64; 4]>) {
+    let Some(lyrics) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let overlaps = |rect| {
+        let main = app.get_webview_window("main")?;
+        if !main.is_visible().ok()? || main.is_minimized().ok()? {
+            return None;
+        }
+        let p = main.inner_position().ok()?;
+        let s = main.inner_size().ok()?;
+        let lp = lyrics.outer_position().ok()?;
+        let ls = lyrics.outer_size().ok()?;
+        Some(intersects_queue(
+            rect,
+            [p.x.into(), p.y.into(), s.width.into(), s.height.into()],
+            [lp.x.into(), lp.y.into(), ls.width.into(), ls.height.into()],
+        ))
+    };
+    match (rect.and_then(overlaps).unwrap_or(false), lyrics.is_visible()) {
+        (true, Ok(true)) => {
+            let _ = lyrics.hide();
+        }
+        (false, Ok(false)) => {
+            let _ = lyrics.show();
+        }
+        _ => {}
+    }
+}
+
+pub fn set_queue_bounds(app: &AppHandle, rect: Option<[f64; 4]>) {
+    let state = app.state::<QueueBounds>();
+    *state.0.lock().unwrap() = rect;
+    sync_queue_visibility(app, rect);
+}
+
+fn refresh_queue_bounds(app: &AppHandle) {
+    let rect = *app.state::<QueueBounds>().0.lock().unwrap();
+    if rect.is_some() {
+        sync_queue_visibility(app, rect);
+    }
+}
+
+#[test]
+fn queue_avoids_only_overlapping_lyrics_in_physical_coordinates() {
+    let rect = [0.75, 0.05, 0.99, 0.9];
+    let main = [-2160.0, 0.0, 2160.0, 1260.0];
+    assert!(intersects_queue(rect, main, [-800.0, 100.0, 700.0, 180.0]));
+    for osd in [
+        [0.0, 100.0, 700.0, 180.0],
+        [-800.0, 1134.0, 700.0, 90.0],
+        [-1240.0, 100.0, 700.0, 180.0],
+    ] {
+        assert!(!intersects_queue(rect, main, osd));
+    }
+}
+
 #[cfg(target_os = "windows")]
 mod taskbar_visibility {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -122,6 +200,18 @@ pub fn is_locked(app: &AppHandle) -> bool {
 
 /// 启动时按持久化状态恢复窗口（在 setup 中调用）
 pub fn init(app: &AppHandle) {
+    app.manage(QueueBounds::default());
+    if let Some(main) = app.get_webview_window("main") {
+        let handle = app.clone();
+        main.on_window_event(move |event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)
+            ) {
+                refresh_queue_bounds(&handle);
+            }
+        });
+    }
     let enabled = config(app)
         .get("enabled")
         .and_then(|v| v.as_bool())
@@ -196,6 +286,9 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
 
     let app2 = app.clone();
     win.on_window_event(move |event| match event {
+        tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+            refresh_queue_bounds(&app2);
+        }
         // Alt+F4 与程序内 win.close() 都经过这里；app.exit() 不会，
         // 因此正常退出应用会保留 enabled=true，下次启动照常恢复
         tauri::WindowEvent::CloseRequested { .. } => {
@@ -208,6 +301,8 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         }
         _ => {}
     });
+    let rect = *app.state::<QueueBounds>().0.lock().unwrap();
+    sync_queue_visibility(app, rect);
     let _ = app.emit_to("main", "osdStateChanged", serde_json::json!([true]));
     Ok(())
 }

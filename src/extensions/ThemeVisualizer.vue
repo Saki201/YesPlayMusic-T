@@ -1,7 +1,10 @@
 <template>
   <div
     class="theme-visualizer"
-    :class="[effect, { running: playing }]"
+    :class="[
+      effect,
+      { running: playing && node.source !== 'spectrum', spectrum },
+    ]"
     :style="{ '--played': progress + '%' }"
     aria-hidden="true"
   >
@@ -10,21 +13,41 @@
         v-for="n in count"
         :key="n"
         :class="{ elapsed: (n - 1) / count < progress / 100 }"
-        :style="{ '--beat': n, height: height(n) }"
+        :style="{ '--beat': n, height: spectrum ? '100%' : height(n) }"
       />
     </template>
   </div>
 </template>
 
 <script>
-// 使用已有播放进度绘制时间轴。律动仅由 CSS 驱动，暂停时停止。
+import {
+  renderVisualization,
+  subscribeVisualization,
+} from './audioVisualization';
+
 export default {
   name: 'ThemeVisualizer',
   props: {
     node: { type: Object, required: true },
     ctx: { type: Object, required: true },
   },
+  data() {
+    return { inView: true, active: true };
+  },
   computed: {
+    spectrum() {
+      return this.node.source === 'spectrum' && this.ctx.canReadSpectrum;
+    },
+    sampling() {
+      return (
+        this.spectrum &&
+        this.active &&
+        this.inView &&
+        this.playing &&
+        !this.ctx.snapshot.muted &&
+        this.ctx.snapshot.volume !== 0
+      );
+    },
     effect() {
       return ['ring', 'wave'].includes(this.node.variant)
         ? this.node.variant
@@ -45,7 +68,51 @@ export default {
         : 0;
     },
   },
+  watch: {
+    sampling: 'syncSampling',
+    effect: 'syncSampling',
+    spectrum: 'observe',
+  },
+  mounted() {
+    this.observe();
+    this.syncSampling();
+  },
+  activated() {
+    this.active = true;
+  },
+  deactivated() {
+    this.active = false;
+  },
+  beforeUnmount() {
+    this.observer?.disconnect();
+    this.stopSampling?.();
+  },
   methods: {
+    observe() {
+      this.observer?.disconnect();
+      if (this.spectrum && window.IntersectionObserver) {
+        this.inView = false;
+        this.observer = new window.IntersectionObserver(entries => {
+          this.inView = entries[entries.length - 1]?.isIntersecting === true;
+        });
+        this.observer.observe(this.$el);
+      } else {
+        this.inView = true;
+      }
+    },
+    syncSampling() {
+      this.stopSampling?.();
+      this.stopSampling = null;
+      const el = this.$el;
+      if (!el) return;
+      el.style.transform = '';
+      renderVisualization(el, 'bars', null);
+      const player = this.$store?.state?.player;
+      if (this.sampling && player)
+        this.stopSampling = subscribeVisualization(player, frame =>
+          renderVisualization(el, this.effect, frame)
+        );
+    },
     height(n) {
       const phase =
         this.effect === 'wave' ? (n * 3 * Math.PI) / this.count : n * 7.74;
@@ -83,6 +150,9 @@ i.elapsed {
 .bars i {
   transform-origin: center bottom;
 }
+.spectrum i {
+  transform: scaleY(0.06);
+}
 .ring {
   width: 64px;
   height: 64px;
@@ -95,6 +165,10 @@ i.elapsed {
   mask-image: radial-gradient(closest-side, transparent 82%, black 86%);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .spectrum i,
+  .spectrum.ring {
+    transition: transform 90ms ease-out;
+  }
   .running i {
     animation: pulse 780ms ease-in-out infinite alternate;
     animation-delay: calc(-117ms * var(--beat));

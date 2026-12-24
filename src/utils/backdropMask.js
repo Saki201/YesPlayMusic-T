@@ -96,6 +96,8 @@ function applyMaskNow() {
       cutouts.delete(id);
       continue;
     }
+    // 主区域的裁剪也作用于其子树，内嵌浮层不能在自身位置挖空。
+    if (hostEl.contains(entry.el)) continue;
     const rect = entry.el.getBoundingClientRect();
     if (rect.width <= 0.5 || rect.height <= 0.5) continue;
     const sub = buildRoundedHole(rect, mainRect, entry.radius);
@@ -214,9 +216,9 @@ export function createBackdropMaskTracker(
   return {
     start,
     stop,
-    enter(el) {
+    enter(el, cornerRadius = radius) {
       if (!el) return;
-      observeBackdropCutout(id, el, radius);
+      observeBackdropCutout(id, el, cornerRadius);
       start(defaultDurationMs);
     },
     afterEnter() {

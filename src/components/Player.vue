@@ -1,281 +1,461 @@
 <template>
   <div class="player" @click="handleClick" @mousedown="handleMouseDown">
-    <div
-      class="progress-bar"
-      :class="{
-        nyancat: settings.nyancatStyle,
-        'nyancat-stop': settings.nyancatStyle && !playing,
+    <InterfaceLayout
+      name="player.bar"
+      :values="{
+        playing,
+        loading: player.playbackState.loading,
+        title: currentTrack?.name,
       }"
-      @click.stop
-      @mousedown.stop
+      :actions="{
+        toggle: playOrPause,
+        lyrics: toggleLyrics,
+        queue: goToNextTracksPage,
+      }"
     >
-      <vue-slider
-        v-model="player.progress"
-        :min="0"
-        :max="player.currentTrackDuration"
-        :interval="1"
-        :drag-on-click="true"
-        :duration="0"
-        :dot-size="12"
-        :height="2"
-        :tooltip-formatter="formatTrackTime"
-        :lazy="true"
-        :silent="true"
-      ></vue-slider>
-    </div>
-    <div class="controls">
-      <div class="playing">
-        <div class="container" @click.stop>
-          <div
-            class="cover-wrap"
-            :class="{ 'is-loading': player.playbackState.loading }"
-            :title="
-              player.playbackState.loading
-                ? player.loadingStage || '正在加载音源…'
-                : undefined
-            "
-            @click="handleCoverClick"
+      <template #progress>
+        <div
+          class="progress-bar"
+          :class="{
+            nyancat: settings.nyancatStyle,
+            'nyancat-stop': settings.nyancatStyle && !playing,
+          }"
+          @click.stop
+          @mousedown.stop
+        >
+          <vue-slider
+            v-model="player.progress"
+            :min="0"
+            :max="player.currentTrackDuration"
+            :interval="1"
+            :drag-on-click="true"
+            :duration="0"
+            :dot-size="12"
+            :height="2"
+            :tooltip-formatter="formatTrackTime"
+            :lazy="true"
+            :silent="true"
+          ></vue-slider>
+        </div>
+      </template>
+      <template #controls>
+        <div class="controls">
+          <InterfaceLayout
+            name="player.controls"
+            :values="{ playing, fm: player.isPersonalFM }"
           >
-            <img v-if="coverSrc" :src="coverSrc" loading="eager" />
-            <div v-else class="cover-fallback">♪</div>
-            <div
-              v-if="player.playbackState.loading"
-              class="cover-loading-overlay"
-            >
-              <span class="cover-spinner"></span>
-            </div>
-            <div v-else class="cover-hover-hint" title="查看专辑 / 歌词">
-              <svg-icon icon-class="arrow-up" />
-            </div>
-          </div>
-          <div class="track-info" :title="audioSource">
-            <div class="title-row">
-              <div
-                :class="['name', { 'has-list': hasList() }]"
-                :title="trackFullTitle"
-                @click="handleTitleClick"
-              >
-                {{ currentTrack.name
-                }}<span v-if="trackSubTitle" class="sub-title"
-                  >({{ trackSubTitle }})</span
-                >
+            <template #track>
+              <div class="playing">
+                <div class="container" @click.stop>
+                  <InterfaceLayout
+                    name="player.track"
+                    :values="{
+                      title: currentTrack?.name,
+                      artist: currentTrack?.ar?.[0]?.name,
+                      liked: player.isCurrentTrackLiked,
+                    }"
+                    :actions="{ lyrics: toggleLyrics }"
+                  >
+                    <template #cover>
+                      <div
+                        class="cover-wrap"
+                        :class="{ 'is-loading': player.playbackState.loading }"
+                        :title="
+                          player.playbackState.loading
+                            ? player.loadingStage || '正在加载音源…'
+                            : undefined
+                        "
+                        @click="handleCoverClick"
+                      >
+                        <img v-if="coverSrc" :src="coverSrc" loading="eager" />
+                        <div v-else class="cover-fallback">♪</div>
+                        <div
+                          v-if="player.playbackState.loading"
+                          class="cover-loading-overlay"
+                        >
+                          <span class="cover-spinner"></span>
+                        </div>
+                        <div
+                          v-else
+                          class="cover-hover-hint"
+                          title="查看专辑 / 歌词"
+                        >
+                          <svg-icon icon-class="arrow-up" />
+                        </div>
+                      </div>
+                    </template>
+                    <template #metadata>
+                      <div class="track-info" :title="audioSource">
+                        <InterfaceLayout
+                          name="player.metadata"
+                          :values="{
+                            title: currentTrack?.name,
+                            subtitle: trackSubTitle,
+                            artist: currentTrack?.ar?.[0]?.name,
+                          }"
+                        >
+                          <template #heading>
+                            <div class="title-row">
+                              <InterfaceLayout
+                                name="player.title"
+                                :values="{
+                                  title: currentTrack?.name,
+                                  subtitle: trackSubTitle,
+                                  quality: qualityBadgeLabel,
+                                  loading: player.playbackState.loading,
+                                }"
+                              >
+                                <template #name>
+                                  <div
+                                    :class="['name', { 'has-list': hasList() }]"
+                                    :title="trackFullTitle"
+                                    @click="handleTitleClick"
+                                  >
+                                    {{ currentTrack.name
+                                    }}<span
+                                      v-if="trackSubTitle"
+                                      class="sub-title"
+                                      >({{ trackSubTitle }})</span
+                                    >
+                                  </div>
+                                </template>
+                                <template #quality>
+                                  <button
+                                    v-if="qualityBadgeLabel"
+                                    class="quality-pill"
+                                    :class="{
+                                      lx: isLxSource,
+                                      unm: isUnmSource,
+                                      local: isLocalSource,
+                                      hires: isHiResSource,
+                                    }"
+                                    :title="qualityBadgeTooltip"
+                                    @click="openQualityMenu"
+                                  >
+                                    {{ qualityBadgeLabel }}
+                                  </button>
+                                </template>
+                                <template #loading>
+                                  <span
+                                    v-if="player.playbackState.loading"
+                                    class="loading-pill"
+                                    :title="
+                                      player.loadingStage || '正在加载音源…'
+                                    "
+                                  >
+                                    {{ loadingPillLabel }}
+                                  </span>
+                                </template>
+                              </InterfaceLayout>
+                            </div>
+                          </template>
+                          <template #subtitle>
+                            <div class="sub-row">
+                              <InterfaceLayout
+                                name="player.subtitle"
+                                :values="{
+                                  artist: currentTrack?.ar?.[0]?.name,
+                                  elapsed: formattedProgress,
+                                  duration: formattedDuration,
+                                }"
+                              >
+                                <template #artist>
+                                  <div class="artist">
+                                    <span
+                                      v-for="(ar, index) in currentTrack.ar"
+                                      :key="`${ar.id}-${index}`"
+                                      @click="ar.id && goToArtist(ar.id)"
+                                    >
+                                      <span :class="{ ar: ar.id }">
+                                        {{ ar.name }} </span><span
+                                        v-if="
+                                          index !== currentTrack.ar.length - 1
+                                        "
+                                        >,
+                                      </span>
+                                    </span>
+                                  </div>
+                                </template>
+                                <template #time>
+                                  <span
+                                    v-if="
+                                      settings.showPlayerTime !== false &&
+                                      player.currentTrackDuration > 0
+                                    "
+                                    class="time-display"
+                                  >
+                                    {{ formattedProgress }} /
+                                    {{ formattedDuration }}
+                                  </span>
+                                </template>
+                              </InterfaceLayout>
+                            </div>
+                          </template>
+                        </InterfaceLayout>
+                      </div>
+                    </template>
+                    <template #like>
+                      <div class="like-button">
+                        <button-icon
+                          :class="{ 'is-liked': player.isCurrentTrackLiked }"
+                          :title="
+                            player.isCurrentTrackLiked
+                              ? $t('player.unlike')
+                              : $t('player.like')
+                          "
+                          @click="likeATrack(player.currentTrack.id)"
+                        >
+                          <svg-icon
+                            v-show="!player.isCurrentTrackLiked"
+                            icon-class="heart"
+                          ></svg-icon>
+                          <svg-icon
+                            v-show="player.isCurrentTrackLiked"
+                            icon-class="heart-solid"
+                          ></svg-icon>
+                        </button-icon>
+                      </div>
+                    </template>
+                  </InterfaceLayout>
+                </div>
+                <div class="blank"></div>
               </div>
-              <button
-                v-if="qualityBadgeLabel"
-                class="quality-pill"
-                :class="{
-                  lx: isLxSource,
-                  unm: isUnmSource,
-                  local: isLocalSource,
-                  hires: isHiResSource,
-                }"
-                :title="qualityBadgeTooltip"
-                @click="openQualityMenu"
-              >
-                {{ qualityBadgeLabel }}
-              </button>
-              <span
-                v-if="player.playbackState.loading"
-                class="loading-pill"
-                :title="player.loadingStage || '正在加载音源…'"
-              >
-                {{ loadingPillLabel }}
-              </span>
-            </div>
-            <div class="sub-row">
-              <div class="artist">
-                <span
-                  v-for="(ar, index) in currentTrack.ar"
-                  :key="`${ar.id}-${index}`"
-                  @click="ar.id && goToArtist(ar.id)"
-                >
-                  <span :class="{ ar: ar.id }"> {{ ar.name }} </span><span
-                    v-if="index !== currentTrack.ar.length - 1"
-                    >,
-                  </span>
-                </span>
+            </template>
+            <template #transport>
+              <div class="middle-control-buttons">
+                <div class="blank"></div>
+                <div class="container" @click.stop>
+                  <InterfaceLayout
+                    name="player.transport"
+                    :values="{
+                      playing: player.playing,
+                      fm: player.isPersonalFM,
+                    }"
+                    :actions="{
+                      previous: () => !player.isPersonalFM && playPrevTrack(),
+                      toggle: playOrPause,
+                      next: playNextTrack,
+                    }"
+                  >
+                    <template #previous>
+                      <button-icon
+                        v-show="!player.isPersonalFM"
+                        class="prev-btn"
+                        :title="$t('player.previous')"
+                        @click="playPrevTrack"
+                        ><svg-icon icon-class="previous"
+                      /></button-icon>
+                    </template>
+                    <template #dislike>
+                      <button-icon
+                        v-show="player.isPersonalFM"
+                        class="fm-trash-btn"
+                        title="不喜欢"
+                        @click="moveToFMTrash"
+                        ><svg-icon icon-class="thumbs-down"
+                      /></button-icon>
+                    </template>
+                    <template #toggle>
+                      <button-icon
+                        class="play"
+                        :title="$t(playing ? 'player.pause' : 'player.play')"
+                        @click="playOrPause"
+                      >
+                        <svg-icon :icon-class="playing ? 'pause' : 'play'"
+                      /></button-icon>
+                    </template>
+                    <template #next>
+                      <button-icon
+                        class="next-btn"
+                        :title="$t('player.next')"
+                        @click="playNextTrack"
+                        ><svg-icon icon-class="next"
+                      /></button-icon>
+                    </template>
+                  </InterfaceLayout>
+                </div>
+                <div class="blank"></div>
               </div>
-              <span
-                v-if="
-                  settings.showPlayerTime !== false &&
-                  player.currentTrackDuration > 0
-                "
-                class="time-display"
-              >
-                {{ formattedProgress }} / {{ formattedDuration }}
-              </span>
-            </div>
-          </div>
-          <div class="like-button">
-            <button-icon
-              :class="{ 'is-liked': player.isCurrentTrackLiked }"
-              :title="
-                player.isCurrentTrackLiked
-                  ? $t('player.unlike')
-                  : $t('player.like')
-              "
-              @click="likeATrack(player.currentTrack.id)"
-            >
-              <svg-icon
-                v-show="!player.isCurrentTrackLiked"
-                icon-class="heart"
-              ></svg-icon>
-              <svg-icon
-                v-show="player.isCurrentTrackLiked"
-                icon-class="heart-solid"
-              ></svg-icon>
-            </button-icon>
-          </div>
+            </template>
+            <template #tools>
+              <div class="right-control-buttons">
+                <div class="blank"></div>
+                <div class="container" @click.stop>
+                  <InterfaceLayout
+                    name="player.tools"
+                    :values="{
+                      queueOpen: showQueueDrawer,
+                      repeat: player.repeatMode,
+                      shuffle: player.shuffle,
+                      reversed: player.reversed,
+                      fm: player.isPersonalFM,
+                      volume,
+                    }"
+                    :actions="{
+                      queue: goToNextTracksPage,
+                      lyrics: toggleLyrics,
+                      mute,
+                      repeat: () => !player.isPersonalFM && switchRepeatMode(),
+                      shuffle: () => !player.isPersonalFM && switchShuffle(),
+                    }"
+                  >
+                    <template #sleep>
+                      <button
+                        class="sleep-pill"
+                        :class="{ active: sleepTimer.mode !== 'off' }"
+                        :title="sleepTimerTooltip"
+                        @click="openSleepMenu"
+                      >
+                        <svg viewBox="0 0 24 24" class="sleep-icon">
+                          <path
+                            fill="currentColor"
+                            d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.1.8-1.2-4.5-2.7z"
+                          />
+                        </svg>
+                        <span v-if="sleepTimerLabel" class="sleep-text">{{
+                          sleepTimerLabel
+                        }}</span>
+                      </button>
+                    </template>
+                    <template #queue>
+                      <button-icon
+                        class="queue-btn"
+                        :title="$t('player.nextUp')"
+                        :class="{
+                          active: showQueueDrawer || $route.name === 'next',
+                          disabled: player.isPersonalFM,
+                        }"
+                        @click="goToNextTracksPage"
+                        ><svg-icon icon-class="list"
+                      /></button-icon>
+                    </template>
+                    <template #repeat>
+                      <button-icon
+                        class="repeat-btn"
+                        :class="{
+                          active: player.repeatMode !== 'off',
+                          disabled: player.isPersonalFM,
+                        }"
+                        :title="
+                          player.repeatMode === 'one'
+                            ? $t('player.repeatTrack')
+                            : $t('player.repeat')
+                        "
+                        @click="switchRepeatMode"
+                      >
+                        <svg-icon
+                          v-show="player.repeatMode !== 'one'"
+                          icon-class="repeat"
+                        />
+                        <svg-icon
+                          v-show="player.repeatMode === 'one'"
+                          icon-class="repeat-1"
+                        />
+                      </button-icon>
+                    </template>
+                    <template #shuffle>
+                      <button-icon
+                        class="shuffle-btn"
+                        :class="{
+                          active: player.shuffle,
+                          disabled: player.isPersonalFM,
+                        }"
+                        :title="$t('player.shuffle')"
+                        @click="switchShuffle"
+                        ><svg-icon icon-class="shuffle"
+                      /></button-icon>
+                    </template>
+                    <template #reverse>
+                      <button-icon
+                        v-if="settings.enableReversedMode"
+                        class="reversed-btn"
+                        :class="{
+                          active: player.reversed,
+                          disabled: player.isPersonalFM,
+                        }"
+                        :title="$t('player.reversed')"
+                        @click="switchReversed"
+                        ><svg-icon icon-class="sort-up"
+                      /></button-icon>
+                    </template>
+                    <template #volume>
+                      <div
+                        class="volume-control"
+                        title="悬停滚轮可微调音量"
+                        @wheel.prevent="handleVolumeWheel"
+                      >
+                        <InterfaceLayout
+                          name="player.volume"
+                          :values="{ volume }"
+                          :actions="{ mute }"
+                        >
+                          <template #mute>
+                            <button-icon
+                              :title="$t('player.mute')"
+                              @click="mute"
+                            >
+                              <svg-icon
+                                v-show="volume > 0.5"
+                                icon-class="volume"
+                              />
+                              <svg-icon
+                                v-show="volume === 0"
+                                icon-class="volume-mute"
+                              />
+                              <svg-icon
+                                v-show="volume <= 0.5 && volume !== 0"
+                                icon-class="volume-half"
+                              />
+                            </button-icon>
+                          </template>
+                          <template #slider>
+                            <div class="volume-bar">
+                              <vue-slider
+                                v-model="volume"
+                                :min="0"
+                                :max="1"
+                                :interval="0.01"
+                                :drag-on-click="true"
+                                :duration="0"
+                                tooltip="none"
+                                :dot-size="12"
+                              ></vue-slider>
+                            </div>
+                          </template>
+                        </InterfaceLayout>
+                      </div>
+                    </template>
+                    <template #desktopLyrics>
+                      <button-icon
+                        v-if="isDesktopApp"
+                        class="desktop-lyric-btn"
+                        :class="{ active: desktopLyricOn }"
+                        :title="
+                          desktopLyricOn ? '关闭桌面歌词' : '开启桌面歌词'
+                        "
+                        @click="toggleDesktopLyric"
+                      >
+                        <svg-icon icon-class="desktop-lyric" />
+                      </button-icon>
+                    </template>
+                    <template #lyrics>
+                      <button-icon
+                        class="lyrics-button"
+                        title="歌词"
+                        style="margin-left: 12px"
+                        @mousedown.left.prevent.stop="onLyricsBtnMouseDown"
+                        @click.stop="onLyricsBtnClick"
+                        ><svg-icon icon-class="arrow-up"
+                      /></button-icon>
+                    </template>
+                  </InterfaceLayout>
+                </div>
+              </div>
+            </template>
+          </InterfaceLayout>
         </div>
-        <div class="blank"></div>
-      </div>
-      <div class="middle-control-buttons">
-        <div class="blank"></div>
-        <div class="container" @click.stop>
-          <button-icon
-            v-show="!player.isPersonalFM"
-            class="prev-btn"
-            :title="$t('player.previous')"
-            @click="playPrevTrack"
-            ><svg-icon icon-class="previous"
-          /></button-icon>
-          <button-icon
-            v-show="player.isPersonalFM"
-            class="fm-trash-btn"
-            title="不喜欢"
-            @click="moveToFMTrash"
-            ><svg-icon icon-class="thumbs-down"
-          /></button-icon>
-          <button-icon
-            class="play"
-            :title="$t(playing ? 'player.pause' : 'player.play')"
-            @click="playOrPause"
-          >
-            <svg-icon :icon-class="playing ? 'pause' : 'play'"
-          /></button-icon>
-          <button-icon
-            class="next-btn"
-            :title="$t('player.next')"
-            @click="playNextTrack"
-            ><svg-icon icon-class="next"
-          /></button-icon>
-        </div>
-        <div class="blank"></div>
-      </div>
-      <div class="right-control-buttons">
-        <div class="blank"></div>
-        <div class="container" @click.stop>
-          <button
-            class="sleep-pill"
-            :class="{ active: sleepTimer.mode !== 'off' }"
-            :title="sleepTimerTooltip"
-            @click="openSleepMenu"
-          >
-            <svg viewBox="0 0 24 24" class="sleep-icon">
-              <path
-                fill="currentColor"
-                d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.1.8-1.2-4.5-2.7z"
-              />
-            </svg>
-            <span v-if="sleepTimerLabel" class="sleep-text">{{
-              sleepTimerLabel
-            }}</span>
-          </button>
-          <button-icon
-            class="queue-btn"
-            :title="$t('player.nextUp')"
-            :class="{
-              active: showQueueDrawer || $route.name === 'next',
-              disabled: player.isPersonalFM,
-            }"
-            @click="goToNextTracksPage"
-            ><svg-icon icon-class="list"
-          /></button-icon>
-          <button-icon
-            class="repeat-btn"
-            :class="{
-              active: player.repeatMode !== 'off',
-              disabled: player.isPersonalFM,
-            }"
-            :title="
-              player.repeatMode === 'one'
-                ? $t('player.repeatTrack')
-                : $t('player.repeat')
-            "
-            @click="switchRepeatMode"
-          >
-            <svg-icon
-              v-show="player.repeatMode !== 'one'"
-              icon-class="repeat"
-            />
-            <svg-icon
-              v-show="player.repeatMode === 'one'"
-              icon-class="repeat-1"
-            />
-          </button-icon>
-          <button-icon
-            class="shuffle-btn"
-            :class="{ active: player.shuffle, disabled: player.isPersonalFM }"
-            :title="$t('player.shuffle')"
-            @click="switchShuffle"
-            ><svg-icon icon-class="shuffle"
-          /></button-icon>
-          <button-icon
-            v-if="settings.enableReversedMode"
-            class="reversed-btn"
-            :class="{ active: player.reversed, disabled: player.isPersonalFM }"
-            :title="$t('player.reversed')"
-            @click="switchReversed"
-            ><svg-icon icon-class="sort-up"
-          /></button-icon>
-          <div
-            class="volume-control"
-            title="悬停滚轮可微调音量"
-            @wheel.prevent="handleVolumeWheel"
-          >
-            <button-icon :title="$t('player.mute')" @click="mute">
-              <svg-icon v-show="volume > 0.5" icon-class="volume" />
-              <svg-icon v-show="volume === 0" icon-class="volume-mute" />
-              <svg-icon
-                v-show="volume <= 0.5 && volume !== 0"
-                icon-class="volume-half"
-              />
-            </button-icon>
-            <div class="volume-bar">
-              <vue-slider
-                v-model="volume"
-                :min="0"
-                :max="1"
-                :interval="0.01"
-                :drag-on-click="true"
-                :duration="0"
-                tooltip="none"
-                :dot-size="12"
-              ></vue-slider>
-            </div>
-          </div>
-
-          <button-icon
-            v-if="isDesktopApp"
-            class="desktop-lyric-btn"
-            :class="{ active: desktopLyricOn }"
-            :title="desktopLyricOn ? '关闭桌面歌词' : '开启桌面歌词'"
-            @click="toggleDesktopLyric"
-          >
-            <svg-icon icon-class="desktop-lyric" />
-          </button-icon>
-
-          <button-icon
-            class="lyrics-button"
-            title="歌词"
-            style="margin-left: 12px"
-            @mousedown.left.prevent.stop="onLyricsBtnMouseDown"
-            @click.stop="onLyricsBtnClick"
-            ><svg-icon icon-class="arrow-up"
-          /></button-icon>
-        </div>
-      </div>
-    </div>
+      </template>
+    </InterfaceLayout>
 
     <ContextMenu ref="qualityMenu">
       <div class="item" @click="selectQuality('auto')">
@@ -316,6 +496,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapState, mapMutations, mapActions } from 'vuex';
 import '@/assets/css/slider.css';
 
@@ -334,6 +515,7 @@ import { getPlatformAdapter } from '@/utils/platformAdapter';
 export default {
   name: 'Player',
   components: {
+    InterfaceLayout,
     ButtonIcon,
     ContextMenu,
     VueSlider,

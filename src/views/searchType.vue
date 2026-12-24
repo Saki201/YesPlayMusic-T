@@ -1,53 +1,77 @@
 <template>
   <div v-show="show" class="search">
-    <h1>
-      <span>{{ $t('search.searchFor') }} {{ typeNameTable[type] }}</span> "{{
-        keywords
-      }}"
-    </h1>
-
-    <PageLayout
-      v-slot="{ regions }"
-      name="client.search"
-      :inactive="inactiveSections"
-      @reflow="$refs.trackList?.syncVirtualWindow?.(true)"
+    <InterfaceLayout
+      name="page.searchType"
+      :values="{ count: result.length, category: type, hasMore }"
     >
-      <div v-if="type === 'artists'" v-bind="regions.artists">
-        <CoverRow type="artist" :items="result" :column-number="6" />
-      </div>
-      <div v-if="type === 'albums'" v-bind="regions.albums">
-        <CoverRow
-          type="album"
-          :items="result"
-          sub-text="artist"
-          sub-text-font-size="14px"
-        />
-      </div>
-      <div v-if="type === 'tracks'" v-bind="regions.tracks">
-        <TrackList
-          ref="trackList"
-          :tracks="result"
-          type="playlist"
-          dbclick-track-func="playAList"
-        />
-      </div>
-      <div v-if="type === 'musicVideos'" v-bind="regions.videos">
-        <MvRow :mvs="result" />
-      </div>
-      <div v-if="type === 'playlists'" v-bind="regions.playlists">
-        <CoverRow type="playlist" :items="result" sub-text="title" />
-      </div>
-    </PageLayout>
-
-    <div class="load-more">
-      <ButtonTwoTone v-show="hasMore" color="grey" @click="fetchData">{{
-        $t('explore.loadMore')
-      }}</ButtonTwoTone>
-    </div>
+      <template #heading>
+        <h1>
+          <span>{{ $t('search.searchFor') }} {{ typeNameTable[type] }}</span>
+          "{{ keywords }}"
+        </h1>
+      </template>
+      <template #results>
+        <PageLayout
+          v-slot="{ regions }"
+          name="client.search"
+          :inactive="inactiveSections"
+          @reflow="$refs.trackList?.syncVirtualWindow?.(true)"
+        >
+          <InterfaceLayout
+            name="page.searchTypeResults"
+            :values="{ category: type }"
+          >
+            <template #artists>
+              <div v-if="type === 'artists'" v-bind="regions.artists">
+                <CoverRow type="artist" :items="result" :column-number="6" />
+              </div>
+            </template>
+            <template #albums>
+              <div v-if="type === 'albums'" v-bind="regions.albums">
+                <CoverRow
+                  type="album"
+                  :items="result"
+                  sub-text="artist"
+                  sub-text-font-size="14px"
+                />
+              </div>
+            </template>
+            <template #tracks>
+              <div v-if="type === 'tracks'" v-bind="regions.tracks">
+                <TrackList
+                  ref="trackList"
+                  :tracks="result"
+                  type="playlist"
+                  dbclick-track-func="playAList"
+                />
+              </div>
+            </template>
+            <template #videos>
+              <div v-if="type === 'musicVideos'" v-bind="regions.videos">
+                <MvRow :mvs="result" />
+              </div>
+            </template>
+            <template #playlists>
+              <div v-if="type === 'playlists'" v-bind="regions.playlists">
+                <CoverRow type="playlist" :items="result" sub-text="title" />
+              </div>
+            </template>
+          </InterfaceLayout>
+        </PageLayout>
+      </template>
+      <template #loadMore>
+        <div class="load-more">
+          <ButtonTwoTone v-show="hasMore" color="grey" @click="fetchData">{{
+            $t('explore.loadMore')
+          }}</ButtonTwoTone>
+        </div>
+      </template>
+    </InterfaceLayout>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import PageLayout from '@/extensions/PageLayout.vue';
 import { PLUGIN_CONTRACT } from '@/extensions/contract';
 import { getTrackDetail } from '@/api/track';
@@ -66,6 +90,7 @@ import ButtonTwoTone from '@/components/ButtonTwoTone.vue';
 export default {
   name: 'SearchType',
   components: {
+    InterfaceLayout,
     PageLayout,
     TrackList,
     MvRow,

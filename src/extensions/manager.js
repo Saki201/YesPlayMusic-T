@@ -1,8 +1,12 @@
-import { reactive, watch } from 'vue';
+import { computed, reactive, watch } from 'vue';
 import { isLoggedIn } from '@/utils/auth';
 import { mobileState } from '@/utils/mobile';
 import { BUILTIN_DEFAULT_ID, BUILTIN_PRESETS } from '@/extensions/builtins';
 import { compileClientTheme, themeRoot } from './clientTheme';
+import { validateEngineManifest, validateThemeV2 } from './themeV2';
+import { compileSurface, preferenceKey } from './surface';
+import { compileLayoutV2 } from './layoutV2';
+import { compileMaterial, readGlassQuality } from './glassMaterial';
 import { mountThemeAssets } from './themeAssets';
 import { startOsdTheme } from './osdTheme';
 import {
@@ -48,6 +52,17 @@ function packageCapabilities(manifest, runtimeAvailable) {
     ...issues.unsupportedSlots.map(id => 'slot:' + id),
     ...issues.unavailableSlots.map(id => 'unavailable-slot:' + id),
   ];
+  if (manifest.manifestVersion >= 2) {
+    try {
+      validateEngineManifest(
+        manifest,
+        manifest.permissions || [],
+        manifest.optionalPermissions || []
+      );
+    } catch {
+      unsupportedCapabilities.push('invalid:themeEngine');
+    }
+  }
   return {
     runnable: unsupportedCapabilities.length === 0,
     unsupportedCapabilities,
@@ -104,6 +119,7 @@ function clonePreset(preset, enabled = false) {
 export class ExtensionManager {
   constructor() {
     this.state = reactive({
+      glassQuality: readGlassQuality(),
       ready: false,
       safeMode: false,
       scriptsEnabled: true,
@@ -120,6 +136,20 @@ export class ExtensionManager {
       runtimeDiagnostics: {},
       userTokenOverrides: {},
       lastError: null,
+    });
+    // 一套布局只解析一次。所有列表行共享同一份只读解析结果。
+    this._interface = computed(() => {
+      if (this.currentPlatform !== 'desktop' || this.state.safeMode)
+        return null;
+      const result = this.resolveSlot('desktop', 'client.interface');
+      if (
+        result.mode !== 'plugin' ||
+        result.plugin.id !==
+          this.getSelectedPluginId('desktop', 'theme.tokens') ||
+        !this.activeEngine
+      )
+        return null;
+      return result;
     });
     this._store = null;
     this._invoke = null;
@@ -140,6 +170,39 @@ export class ExtensionManager {
 
   get currentPlatform() {
     return mobileState.isMobile ? 'mobile' : 'desktop';
+  }
+
+  get activeInterface() {
+    return this._interface.value;
+  }
+
+  get activeEngine() {
+    const platform = this.currentPlatform;
+    if (this.state.safeMode) return null;
+    const pkg = this.getPlugin(
+      this.getSelectedPluginId(platform, 'theme.tokens')
+    );
+    if (
+      !(pkg?.manifestVersion >= 2) ||
+      !pkg.enabled ||
+      pkg.quarantined ||
+      pkg.runnable === false ||
+      !this.supportsTheme(pkg, platform) ||
+      this.state.slotErrors[platform + ':theme.tokens']?.pluginId === pkg.id
+    )
+      return null;
+    return pkg.themeEngine;
+  }
+
+  setGlassQuality(quality) {
+    if (!['theme', 'off', 'standard', 'high'].includes(quality)) return;
+    this.state.glassQuality = quality;
+    try {
+      localStorage.setItem('ypm.glassQuality', quality);
+    } catch {
+      // 存储不可用时仅本次会话生效。
+    }
+    this.applyGlobalThemeTokens();
   }
 
   getResourceStats() {
@@ -300,6 +363,8 @@ export class ExtensionManager {
           this.currentPlatform,
           this.state.safeMode,
           this.state.selections.desktop['theme.tokens'],
+          this.state.selections.desktop['client.interface'],
+          this.state.slotErrors['desktop:client.interface'],
           this.state.selections.mobile['theme.tokens'],
           this.state.packages
             .map(p => `${p.id}:${p.enabled}:${p.generation}`)
@@ -484,6 +549,11 @@ export class ExtensionManager {
       return {
         id: rec.id,
         name: rec.manifest.name,
+        manifestVersion: rec.manifest.manifestVersion,
+        themeEngine:
+          rec.manifest.manifestVersion >= 2
+            ? rec.manifest.themeEngine
+            : undefined,
         version: rec.version,
         publisher: rec.manifest.publisher || '',
         description: rec.manifest.description || '',
@@ -613,7 +683,7 @@ export class ExtensionManager {
       if (!pkg.grantedPermissions.includes('ui.layout.replace'))
         return { mode: 'builtin', reason: 'permission' };
       try {
-        validateClientLayout(slotId, view);
+        validateClientLayout(slotId, view, pkg);
       } catch {
         return { mode: 'builtin', reason: 'invalid-layout' };
       }
@@ -742,21 +812,40 @@ export class ExtensionManager {
       if (
         !this.state.safeMode &&
         pkg?.enabled &&
+        pkg.runnable !== false &&
         !pkg.quarantined &&
         this.supportsTheme(pkg, platform)
       ) {
         tokens = this._themeTokens(pkg, platform);
         Object.assign(tokens, this.state.userTokenOverrides.global || {});
         css = compileClientTheme(platform, tokens);
+        if (pkg.manifestVersion >= 2) {
+          const { layout, material } = validateThemeV2(pkg.themeEngine);
+          const root = themeRoot(platform);
+          if (layout && pkg.grantedPermissions.includes('ui.layout.replace'))
+            css += compileLayoutV2(root, layout, platform === 'mobile');
+          if (material)
+            css += compileMaterial(
+              root,
+              material,
+              this.state.glassQuality,
+              platform
+            );
+        }
         active = pkg;
       }
       this.clearSlotFailure(platform, 'theme.tokens');
     } catch (error) {
       tokens = {};
+      css = '';
       this.reportSlotFailure(platform, 'theme.tokens', selectedId, error);
     }
     void this._updateThemeAssets(platform, active);
-    if (platform === 'desktop') this._osdTheme?.update(tokens);
+    if (platform === 'desktop') {
+      const view = active && this.activeInterface?.view;
+      if (view?.rules) css += compileSurface(view, ' #app[data-theme-surface]');
+      this._osdTheme?.update(tokens, view?.osd);
+    }
     let el = this._styleElements.get(platform);
     if (!css) {
       el?.remove();
@@ -1267,18 +1356,30 @@ export class ExtensionManager {
   }
 
   async uninstallPackage(pluginId, removeConfig = false) {
+    const key = preferenceKey(this.state.profile, pluginId);
+    const clearPreferences = () => {
+      if (!removeConfig) return;
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // 存储不可用时不阻止卸载。
+      }
+    };
     const pkg = this.getPlugin(pluginId);
     if (pkg) pkg.enabled = false;
     this._stopScript(pluginId);
     this._clearErrorsForPlugin(pluginId);
     delete this.state.runtimeDiagnostics[pluginId];
-    if (this._invoke)
-      return this._nativeChange(
+    if (this._invoke) {
+      const state = await this._nativeChange(
         'ext_uninstall_package',
         { pluginId, removeConfig: Boolean(removeConfig) },
         'enabled:' + pluginId,
         true
       );
+      clearPreferences();
+      return state;
+    }
     const ws = this._webStore || readWebState();
     delete ws.packages[pluginId];
     ws.quarantined = (ws.quarantined || []).filter(q => q !== pluginId);
@@ -1293,6 +1394,7 @@ export class ExtensionManager {
     writeWebState(ws);
     this._webStore = ws;
     this._syncFromWeb();
+    clearPreferences();
     return this.state;
   }
 

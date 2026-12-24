@@ -15,6 +15,7 @@
     "maxScriptBytes": 262144
   },
   "slots": {
+    "client.interface": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
     "client.playlist": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
     "client.album": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
     "client.search": { "mode": "single", "platforms": ["desktop"], "requiredPermission": "ui.layout.replace" },
@@ -117,6 +118,7 @@
     "Row",
     "Column",
     "Card",
+    "Glass",
     "Spacer",
     "Divider",
     "Text",

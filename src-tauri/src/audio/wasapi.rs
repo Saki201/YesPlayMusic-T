@@ -91,6 +91,7 @@ impl ControlAck {
 }
 
 pub struct SinkRuntime {
+    pub(super) spectrum: super::spectrum::SpectrumTap,
     renderer: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     observer: OnceLock<thread::Thread>,
     event_pending: AtomicBool,
@@ -120,6 +121,7 @@ pub struct SinkRuntime {
 impl SinkRuntime {
     pub fn new() -> Self {
         Self {
+            spectrum: super::spectrum::SpectrumTap::new(),
             renderer: OnceLock::new(),
             observer: OnceLock::new(),
             event_pending: AtomicBool::new(false),
@@ -148,6 +150,7 @@ impl SinkRuntime {
     }
 
     fn reset(&self) {
+        self.spectrum.reset();
         self.refill_below.store(0, Ordering::Release);
         self.event_pending.store(false, Ordering::Release);
         self.playing.store(false, Ordering::Release);
@@ -861,6 +864,7 @@ impl RenderMixer {
             &rt.gain,
             rt.limiter_active.load(Ordering::Relaxed),
         );
+        rt.spectrum.capture(&samples[..got * 2]);
         rt.played_frames.fetch_add(got as u64, Ordering::Relaxed);
         let low = rt.refill_below.load(Ordering::Acquire);
         if low != 0 && input.ring.available_read() <= low {

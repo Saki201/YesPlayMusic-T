@@ -1,69 +1,97 @@
 <template>
   <div class="explore-page">
-    <h1>{{ $t('explore.explore') }}</h1>
-    <div class="buttons">
-      <div
-        v-for="category in settings.enabledPlaylistCategories"
-        :key="category"
-        class="button"
-        :class="{ active: category === activeCategory && !showCatOptions }"
-        @click="goToCategory(category)"
-      >
-        {{ category }}
-      </div>
-      <div
-        class="button more"
-        :class="{ active: showCatOptions }"
-        @click="showCatOptions = !showCatOptions"
-      >
-        <svg-icon icon-class="more"></svg-icon>
-      </div>
-    </div>
-
-    <div v-show="showCatOptions" class="panel">
-      <div v-for="bigCat in allBigCats" :key="bigCat" class="big-cat">
-        <div class="name">{{ bigCat }}</div>
-        <div class="cats">
-          <div
-            v-for="cat in getCatsByBigCat(bigCat)"
-            :key="cat.name"
-            class="cat"
-            :class="{
-              active: settings.enabledPlaylistCategories.includes(cat.name),
-            }"
-            @click="toggleCat(cat.name)"
-            ><span>{{ cat.name }}</span></div
+    <InterfaceLayout
+      name="page.explore"
+      :values="{
+        category: activeCategory,
+        expanded: showCatOptions,
+        loading: loadingMore,
+        hasMore,
+      }"
+      :actions="{ toggleFilters: () => (showCatOptions = !showCatOptions) }"
+    >
+      <template #heading>
+        <h1>{{ $t('explore.explore') }}</h1>
+      </template>
+      <template #categories>
+        <div class="buttons">
+          <InterfaceLayout name="page.exploreCategories">
+            <template #links>
+              <div
+                v-for="category in settings.enabledPlaylistCategories"
+                :key="category"
+                class="button"
+                :class="{
+                  active: category === activeCategory && !showCatOptions,
+                }"
+                @click="goToCategory(category)"
+              >
+                {{ category }}
+              </div>
+            </template>
+            <template #more>
+              <div
+                class="button more"
+                :class="{ active: showCatOptions }"
+                @click="showCatOptions = !showCatOptions"
+              >
+                <svg-icon icon-class="more"></svg-icon>
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #filters>
+        <div v-show="showCatOptions" class="panel">
+          <div v-for="bigCat in allBigCats" :key="bigCat" class="big-cat">
+            <div class="name">{{ bigCat }}</div>
+            <div class="cats">
+              <div
+                v-for="cat in getCatsByBigCat(bigCat)"
+                :key="cat.name"
+                class="cat"
+                :class="{
+                  active: settings.enabledPlaylistCategories.includes(cat.name),
+                }"
+                @click="toggleCat(cat.name)"
+                ><span>{{ cat.name }}</span></div
+              >
+            </div>
+          </div>
+        </div>
+      </template>
+      <template #playlists>
+        <div class="playlists">
+          <CoverRow
+            type="playlist"
+            :items="playlists"
+            :sub-text="subText"
+            :show-play-button="true"
+            :show-play-count="activeCategory !== '排行榜' ? true : false"
+            :image-size="activeCategory !== '排行榜' ? 512 : 1024"
+          />
+        </div>
+      </template>
+      <template #loadMore>
+        <div
+          v-show="['推荐歌单', '排行榜'].includes(activeCategory) === false"
+          class="load-more"
+        >
+          <ButtonTwoTone
+            v-show="showLoadMoreButton && hasMore"
+            color="grey"
+            :loading="loadingMore"
+            @click="getPlaylist"
+            >{{ $t('explore.loadMore') }}</ButtonTwoTone
           >
         </div>
-      </div>
-    </div>
-
-    <div class="playlists">
-      <CoverRow
-        type="playlist"
-        :items="playlists"
-        :sub-text="subText"
-        :show-play-button="true"
-        :show-play-count="activeCategory !== '排行榜' ? true : false"
-        :image-size="activeCategory !== '排行榜' ? 512 : 1024"
-      />
-    </div>
-    <div
-      v-show="['推荐歌单', '排行榜'].includes(activeCategory) === false"
-      class="load-more"
-    >
-      <ButtonTwoTone
-        v-show="showLoadMoreButton && hasMore"
-        color="grey"
-        :loading="loadingMore"
-        @click="getPlaylist"
-        >{{ $t('explore.loadMore') }}</ButtonTwoTone
-      >
-    </div>
+      </template>
+    </InterfaceLayout>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapState, mapMutations } from 'vuex';
 import NProgress from 'nprogress';
 import { topPlaylist, highQualityPlaylist, toplists } from '@/api/playlist';
@@ -76,11 +104,7 @@ import SvgIcon from '@/components/SvgIcon.vue';
 
 export default {
   name: 'Explore',
-  components: {
-    CoverRow,
-    ButtonTwoTone,
-    SvgIcon,
-  },
+  components: { InterfaceLayout, CoverRow, ButtonTwoTone, SvgIcon },
   props: {
     active: { type: Boolean, default: true },
   },

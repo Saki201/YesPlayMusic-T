@@ -1,49 +1,68 @@
 <template>
   <div v-show="show">
-    <div class="special-playlist">
-      <div class="title gradient"> 每日歌曲推荐 </div>
-      <div class="subtitle">根据你的音乐口味生成 · 每天6:00更新</div>
-      <div v-if="dailyTracks.length" class="buttons">
-        <ButtonTwoTone
-          icon-class="list"
-          :color="selectionMode ? 'blue' : 'grey'"
-          @click="toggleSelectionMode"
-        >
-          {{ selectionMode ? '退出多选' : '多选' }}
-        </ButtonTwoTone>
-      </div>
-    </div>
-
-    <TrackList
-      :tracks="dailyTracks"
-      type="playlist"
-      list-name="每日歌曲推荐"
-      dbclick-track-func="dailyTracks"
-      :selection-mode="selectionMode"
-      :selected-ids="selectedTrackIds"
-      :allow-quick-select="true"
-      @update:selected-ids="selectedTrackIds = $event"
-      @enter-selection="selectionMode = true"
-    />
-
-    <MultiSelectBar
-      :show="selectionMode"
-      :selected-count="selectedTrackObjects.length"
-      :total-count="downloadableTracks.length"
-      :all-selected="allTracksSelected"
-      :can-download="isTauri"
-      :can-add-to-playlist="true"
-      :can-remove-from-playlist="false"
-      @select-all="selectAllTracks"
-      @clear="clearSelection"
-      @add-to-playlist="addSelectedToPlaylist"
-      @download="downloadSelectedTracks"
-      @cancel="exitSelectionMode"
-    />
+    <InterfaceLayout
+      name="page.dailyTracks"
+      :values="{ count: dailyTracks.length, selecting: selectionMode }"
+      :actions="{ toggleSelection: toggleSelectionMode }"
+    >
+      <template #hero>
+        <div class="special-playlist">
+          <InterfaceLayout name="page.dailyTracksHero">
+            <template #heading>
+              <div class="title gradient"> 每日歌曲推荐 </div>
+            </template>
+            <template #description>
+              <div class="subtitle">根据你的音乐口味生成 · 每天6:00更新</div>
+            </template>
+            <template #controls>
+              <div v-if="dailyTracks.length" class="buttons">
+                <ButtonTwoTone
+                  icon-class="list"
+                  :color="selectionMode ? 'blue' : 'grey'"
+                  @click="toggleSelectionMode"
+                >
+                  {{ selectionMode ? '退出多选' : '多选' }}
+                </ButtonTwoTone>
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #tracks>
+        <TrackList
+          :tracks="dailyTracks"
+          type="playlist"
+          list-name="每日歌曲推荐"
+          dbclick-track-func="dailyTracks"
+          :selection-mode="selectionMode"
+          :selected-ids="selectedTrackIds"
+          :allow-quick-select="true"
+          @update:selected-ids="selectedTrackIds = $event"
+          @enter-selection="selectionMode = true"
+        />
+      </template>
+      <template #selection>
+        <MultiSelectBar
+          :show="selectionMode"
+          :selected-count="selectedTrackObjects.length"
+          :total-count="downloadableTracks.length"
+          :all-selected="allTracksSelected"
+          :can-download="isTauri"
+          :can-add-to-playlist="true"
+          :can-remove-from-playlist="false"
+          @select-all="selectAllTracks"
+          @clear="clearSelection"
+          @add-to-playlist="addSelectedToPlaylist"
+          @download="downloadSelectedTracks"
+          @cancel="exitSelectionMode"
+        />
+      </template>
+    </InterfaceLayout>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapMutations, mapState } from 'vuex';
 import NProgress from 'nprogress';
 import { dailyRecommendTracks } from '@/api/playlist';
@@ -61,11 +80,7 @@ import {
 
 export default {
   name: 'DailyTracks',
-  components: {
-    TrackList,
-    ButtonTwoTone,
-    MultiSelectBar,
-  },
+  components: { InterfaceLayout, TrackList, ButtonTwoTone, MultiSelectBar },
   data() {
     return {
       show: false,

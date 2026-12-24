@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div ref="contextMenu" class="context-menu">
+    <div ref="contextMenu" class="context-menu" data-interface-menu>
       <div
         v-if="showMenu && isMobile"
         class="menu-scrim"
@@ -13,16 +13,21 @@
         :class="{ 'is-mobile-sheet': isMobile }"
         tabindex="-1"
         :style="isMobile ? {} : { top: top, left: left }"
-        @blur="onMenuBlur"
+        @focusout="onMenuBlur"
         @click="closeMenu"
       >
-        <slot></slot>
+        <InterfaceLayout name="menu.content" :actions="{ close: closeMenu }">
+          <template #items>
+            <slot></slot>
+          </template>
+        </InterfaceLayout>
       </div>
     </div>
   </Teleport>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapState } from 'vuex';
 import {
   observeBackdropCutout,
@@ -34,6 +39,7 @@ let contextMenuSeq = 0;
 
 export default {
   name: 'ContextMenu',
+  components: { InterfaceLayout },
   data() {
     return {
       cutoutId: `context-menu-${++contextMenuSeq}`,
@@ -69,6 +75,7 @@ export default {
     },
 
     closeMenu() {
+      if (!this.showMenu) return;
       this.showMenu = false;
       unobserveBackdropCutout(this.cutoutId);
       if (this.$parent.closeMenu !== undefined) {
@@ -77,8 +84,10 @@ export default {
       this.$store.commit('enableScrolling', true);
     },
 
-    onMenuBlur() {
-      if (this.isMobile) return;
+    onMenuBlur(event) {
+      // 主题可用可聚焦的按钮排列菜单，菜单内部焦点移动时不能提前关闭。
+      if (this.isMobile || this.$refs.menu?.contains(event.relatedTarget))
+        return;
       this.closeMenu();
     },
 

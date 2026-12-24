@@ -16,6 +16,8 @@ pub mod ring;
 #[cfg(desktop)]
 pub mod source;
 #[cfg(desktop)]
+mod spectrum;
+#[cfg(desktop)]
 mod timeline;
 #[cfg(desktop)]
 pub mod wasapi;
@@ -324,6 +326,25 @@ pub fn audio_read_clock(app: AppHandle, slot_id: String) -> Result<ClockReading,
 #[tauri::command]
 pub fn audio_read_clock() -> Result<serde_json::Value, String> {
     Err("UNSUPPORTED".into())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn audio_read_spectrum(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    slot_id: String,
+) -> Option<Vec<u8>> {
+    if window.label() != "main" {
+        return None;
+    }
+    app.state::<NativeAudioEngine>().read_spectrum(&slot_id)
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub fn audio_read_spectrum() -> Option<Vec<u8>> {
+    None
 }
 
 #[cfg(desktop)]

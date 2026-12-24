@@ -1,6 +1,6 @@
 [package]
 name = "yesplaymusic-t"
-version = "2.0.0"
+version = "2.0.1"
 description = "YesPlayMusic 的 Windows Tauri 重构版"
 authors = ["qier222"]
 edition = "2021"
@@ -17,6 +17,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+regex = "1"
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -73,6 +74,7 @@ tauri-plugin-autostart = "2"
 # Windows/桌面原生 SMTC 媒体控制、Discord RPC 与纯 Rust 原生音频解码（x64 / ARM64，MPL-2.0）
 souvlaki = "0.8"
 discord-rich-presence = "0.2"
+rustfft = "6.4"
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "aac", "isomp4", "wav", "pcm", "ogg", "vorbis", "alac", "opt-simd"] }
 
 [target.'cfg(windows)'.dependencies]

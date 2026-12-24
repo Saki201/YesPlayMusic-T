@@ -2,6 +2,13 @@
   <section v-if="items.length" class="theme-shelf" :class="{ strip }">
     <header>
       <h2>{{ region.title || feed.title }}</h2>
+      <button
+        v-if="feed.refreshable"
+        type="button"
+        class="feed-refresh"
+        @click="$emit('refresh')"
+        >↻ 换一批</button
+      >
       <template v-if="strip">
         <button type="button" aria-label="向前翻页" @click="scroll(-1)"
           ><svg-icon icon-class="arrow-left"
@@ -14,6 +21,7 @@
     <CoverRow
       ref="covers"
       :items="items"
+      :show-play-count="counts && feed.type === 'playlist'"
       :type="feed.type"
       :sub-text="feed.subtitle || 'none'"
       :column-number="columns"
@@ -29,9 +37,11 @@ export default {
   name: 'ThemeShelf',
   components: { CoverRow },
   props: {
+    counts: Boolean,
     region: { type: Object, required: true },
     feed: { type: Object, required: true },
   },
+  emits: ['refresh'],
   computed: {
     items() {
       const items = this.feed.items || [];

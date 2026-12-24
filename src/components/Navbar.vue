@@ -1,256 +1,430 @@
 <template>
   <div>
     <nav
+      ref="titlebar"
       :class="{
         'has-win-controls': showWin32Controls,
       }"
       data-tauri-drag-region
       @dblclick="onNavDblClick"
     >
-      <button-icon
-        class="fullscreen-button"
-        :title="isFullscreen ? '退出全屏 (F11)' : '全屏 (F11)'"
-        @click.stop="toggleFullscreen"
-        @dblclick.stop.prevent
+      <InterfaceLayout
+        name="navigation.bar"
+        :values="{ hasDock, dockCollapsed, isFullscreen, showWin32Controls }"
+        :actions="{ settings: toSettings, focusSearch }"
       >
-        <svg-icon
-          :icon-class="isFullscreen ? 'fullscreen-exit' : 'fullscreen'"
-        />
-      </button-icon>
-      <div class="navigation-buttons" data-tauri-drag-region>
-        <button-icon
-          v-if="hasDock"
-          class="dock-toggle"
-          :title="dockCollapsed ? '展开侧栏' : '收起侧栏'"
-          :aria-expanded="!dockCollapsed"
-          @click="$emit('toggle-dock')"
-          ><svg-icon icon-class="list"
-        /></button-icon>
-        <button-icon class="nav-back-btn" @click="go('back')"
-          ><svg-icon icon-class="arrow-left"
-        /></button-icon>
-        <button-icon class="nav-forward-btn" @click="go('forward')"
-          ><svg-icon icon-class="arrow-right"
-        /></button-icon>
-      </div>
-      <div
-        class="navigation-links"
-        :class="{ 'dock-active': hasDock && !dockCollapsed }"
-      >
-        <router-link
-          to="/"
-          :class="{ active: $route.name === 'home' }"
-          @mousedown.left.prevent.stop="navigatePrimary('/')"
-          @click.prevent="navigatePrimary('/')"
-          >{{ $t('nav.home') }}</router-link
-        >
-        <router-link
-          to="/explore"
-          :class="{ active: $route.name === 'explore' }"
-          @mousedown.left.prevent.stop="navigatePrimary('/explore')"
-          @click.prevent="navigatePrimary('/explore')"
-          >{{ $t('nav.explore') }}</router-link
-        >
-        <router-link
-          to="/library"
-          :class="{ active: $route.name === 'library' }"
-          @mousedown.left.prevent.stop="navigatePrimary('/library')"
-          @click.prevent="navigatePrimary('/library')"
-          >{{ $t('nav.library') }}</router-link
-        >
-      </div>
-      <div class="right-part" data-tauri-drag-region>
-        <div class="search-box">
-          <div class="container" :class="{ active: inputFocus }">
-            <svg-icon icon-class="search" />
-            <div class="input">
-              <input
-                ref="searchInput"
-                v-model="keywords"
-                type="search"
-                :placeholder="inputFocus ? '' : $t('nav.search')"
-                @input="onSearchInput"
-                @keydown.down.prevent="moveSuggestCursor(1)"
-                @keydown.up.prevent="moveSuggestCursor(-1)"
-                @keydown.enter.prevent="onSearchEnter"
-                @keydown.esc="closeSuggestions"
-                @focus="onSearchFocus"
-                @blur="onSearchBlur"
-              />
-            </div>
-          </div>
-          <transition
-            name="suggest-fade"
-            @enter="onSuggestEnter"
-            @before-leave="onSuggestBeforeLeave"
+        <template #fullscreen>
+          <button-icon
+            class="fullscreen-button"
+            :title="isFullscreen ? '退出全屏 (F11)' : '全屏 (F11)'"
+            @click.stop="toggleFullscreen"
+            @dblclick.stop.prevent
           >
-            <div
-              v-if="showSuggestPanel"
-              ref="suggestPanel"
-              class="search-suggest-panel"
-              @mousedown.prevent
+            <svg-icon
+              :icon-class="isFullscreen ? 'fullscreen-exit' : 'fullscreen'"
+            />
+          </button-icon>
+        </template>
+        <template #history>
+          <div class="navigation-buttons" data-tauri-drag-region>
+            <InterfaceLayout
+              name="navigation.history"
+              :values="{ hasDock, dockCollapsed }"
+              :actions="{
+                back: () => go('back'),
+                forward: () => go('forward'),
+              }"
             >
-              <div
-                class="suggest-search-all"
-                :class="{ highlighted: suggestActiveIdx === -1 }"
-                @mouseenter="suggestActiveIdx = -1"
-                @click="doSearch"
-              >
-                <svg-icon icon-class="search" />
-                <span class="suggest-label"
-                  >搜索「<strong>{{ keywords.trim() }}</strong
-                  >」的全部结果</span
-                >
-              </div>
-              <div
-                v-for="group in suggestGroups"
-                :key="group.key"
-                class="suggest-group"
-              >
-                <div class="suggest-group-title">{{ group.label }}</div>
-                <div
-                  v-for="item in group.items"
-                  :key="`${group.key}-${item.id}`"
-                  class="suggest-item"
-                  :class="{
-                    highlighted: suggestActiveIdx === item.flatIndex,
-                  }"
-                  @mouseenter="suggestActiveIdx = item.flatIndex"
-                  @click="selectSuggestion(item)"
-                >
-                  <img
-                    v-if="item.cover"
-                    :src="item.cover"
-                    class="suggest-thumb"
-                    :class="{ round: item.kind === 'artist' }"
-                    loading="lazy"
-                  />
-                  <div class="suggest-meta">
-                    <div class="suggest-name">{{ item.title }}</div>
-                    <div v-if="item.subtitle" class="suggest-sub">
-                      {{ item.subtitle }}
-                    </div>
-                  </div>
-                  <span v-if="item.kind === 'song'" class="suggest-badge"
-                    >播放</span
-                  >
-                </div>
-              </div>
-              <div
-                v-if="suggestLoading && suggestGroups.length === 0"
-                class="suggest-empty"
-              >
-                搜索联想中…
-              </div>
-            </div>
-          </transition>
-        </div>
-        <button
-          v-if="isTauri"
-          class="download-nav-btn"
-          :class="{
-            active: showDownloadDrawer,
-            'has-active': downloadActiveCount > 0,
-          }"
-          :title="
-            downloadActiveCount > 0
-              ? `下载管理（${downloadActiveCount} 首进行中）`
-              : '下载管理'
-          "
-          @click="toggleDownloadDrawer"
-        >
-          <svg-icon icon-class="arrow-down" />
-          <span v-if="downloadActiveCount > 0" class="dl-badge">{{
-            downloadActiveCount > 99 ? '99+' : downloadActiveCount
-          }}</span>
-        </button>
-        <img
-          class="avatar"
-          :src="avatarUrl"
-          loading="lazy"
-          @click="showUserProfileMenu"
-        />
-        <!-- Win11 融合标题栏控制按钮：释放原 32px 顶栏高度，并上报最大化按钮矩形支持 Snap Layouts -->
-        <div v-if="showWin32Controls" class="win-controls" @mousedown.stop>
-          <div class="win-btn minimize" title="最小化" @click="windowMinimize">
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M0 5h10" stroke="currentColor" stroke-width="1" />
-            </svg>
+              <template #dock>
+                <button-icon
+                  v-if="hasDock"
+                  class="dock-toggle"
+                  :title="dockCollapsed ? '展开侧栏' : '收起侧栏'"
+                  :aria-expanded="!dockCollapsed"
+                  @click="$emit('toggle-dock')"
+                  ><svg-icon icon-class="list"
+                /></button-icon>
+              </template>
+              <template #back>
+                <button-icon class="nav-back-btn" @click="go('back')"
+                  ><svg-icon icon-class="arrow-left"
+                /></button-icon>
+              </template>
+              <template #forward>
+                <button-icon class="nav-forward-btn" @click="go('forward')"
+                  ><svg-icon icon-class="arrow-right"
+                /></button-icon>
+              </template>
+            </InterfaceLayout>
           </div>
+        </template>
+        <template #links>
           <div
-            ref="maxBtn"
-            class="win-btn max-restore"
-            :title="isMaximized ? '向下还原' : '最大化'"
-            @click="windowMaxRestore"
+            class="navigation-links"
+            :class="{ 'dock-active': hasDock && !dockCollapsed }"
           >
-            <svg
-              v-if="isMaximized"
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              aria-hidden="true"
+            <InterfaceLayout
+              name="navigation.links"
+              :values="{ route: $route.name }"
+              :actions="{
+                home: () => navigatePrimary('/'),
+                explore: () => navigatePrimary('/explore'),
+                library: () => navigatePrimary('/library'),
+              }"
             >
-              <path
-                d="M2.5 2.5v-2h7v7h-2M0.5 2.5h7v7h-7z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-            </svg>
-            <svg
-              v-else
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              aria-hidden="true"
+              <template #home>
+                <router-link
+                  to="/"
+                  :class="{ active: $route.name === 'home' }"
+                  @mousedown.left.prevent.stop="navigatePrimary('/')"
+                  @click.prevent="navigatePrimary('/')"
+                  >{{ $t('nav.home') }}</router-link
+                >
+              </template>
+              <template #explore>
+                <router-link
+                  to="/explore"
+                  :class="{ active: $route.name === 'explore' }"
+                  @mousedown.left.prevent.stop="navigatePrimary('/explore')"
+                  @click.prevent="navigatePrimary('/explore')"
+                  >{{ $t('nav.explore') }}</router-link
+                >
+              </template>
+              <template #library>
+                <router-link
+                  to="/library"
+                  :class="{ active: $route.name === 'library' }"
+                  @mousedown.left.prevent.stop="navigatePrimary('/library')"
+                  @click.prevent="navigatePrimary('/library')"
+                  >{{ $t('nav.library') }}</router-link
+                >
+              </template>
+            </InterfaceLayout>
+          </div>
+        </template>
+        <template #tools>
+          <div class="right-part" data-tauri-drag-region>
+            <InterfaceLayout
+              name="navigation.tools"
+              :values="{
+                isTauri,
+                downloadActiveCount,
+                showDownloadDrawer,
+                showWin32Controls,
+              }"
+              :actions="{ focusSearch, settings: toSettings }"
             >
-              <rect
-                x="0.5"
-                y="0.5"
-                width="9"
-                height="9"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-            </svg>
+              <template #search>
+                <div class="search-box">
+                  <div class="container" :class="{ active: inputFocus }">
+                    <InterfaceLayout
+                      name="navigation.search"
+                      :values="{ inputFocus, suggestLoading }"
+                      :actions="{ focusSearch, closeSuggestions }"
+                    >
+                      <template #icon>
+                        <svg-icon icon-class="search" />
+                      </template>
+                      <template #input>
+                        <div class="input">
+                          <input
+                            ref="searchInput"
+                            v-model="keywords"
+                            type="search"
+                            :placeholder="inputFocus ? '' : $t('nav.search')"
+                            @input="onSearchInput"
+                            @keydown.down.prevent="moveSuggestCursor(1)"
+                            @keydown.up.prevent="moveSuggestCursor(-1)"
+                            @keydown.enter.prevent="onSearchEnter"
+                            @keydown.esc="closeSuggestions"
+                            @focus="onSearchFocus"
+                            @blur="onSearchBlur"
+                          />
+                        </div>
+                      </template>
+                    </InterfaceLayout>
+                  </div>
+                  <transition
+                    name="suggest-fade"
+                    @enter="onSuggestEnter"
+                    @before-leave="onSuggestBeforeLeave"
+                  >
+                    <div
+                      v-if="showSuggestPanel"
+                      ref="suggestPanel"
+                      class="search-suggest-panel"
+                      @mousedown.prevent
+                    >
+                      <InterfaceLayout
+                        name="navigation.suggestions"
+                        :values="{ suggestLoading }"
+                      >
+                        <template #searchAll>
+                          <div
+                            class="suggest-search-all"
+                            :class="{ highlighted: suggestActiveIdx === -1 }"
+                            @mouseenter="suggestActiveIdx = -1"
+                            @click="doSearch"
+                          >
+                            <svg-icon icon-class="search" />
+                            <span class="suggest-label"
+                              >搜索「<strong>{{ keywords.trim() }}</strong
+                              >」的全部结果</span
+                            >
+                          </div>
+                        </template>
+                        <template #results>
+                          <div
+                            v-for="group in suggestGroups"
+                            :key="group.key"
+                            class="suggest-group"
+                          >
+                            <div class="suggest-group-title">{{
+                              group.label
+                            }}</div>
+                            <div
+                              v-for="item in group.items"
+                              :key="`${group.key}-${item.id}`"
+                              class="suggest-item"
+                              :class="{
+                                highlighted:
+                                  suggestActiveIdx === item.flatIndex,
+                              }"
+                              @mouseenter="suggestActiveIdx = item.flatIndex"
+                              @click="selectSuggestion(item)"
+                            >
+                              <img
+                                v-if="item.cover"
+                                :src="item.cover"
+                                class="suggest-thumb"
+                                :class="{ round: item.kind === 'artist' }"
+                                loading="lazy"
+                              />
+                              <div class="suggest-meta">
+                                <div class="suggest-name">{{ item.title }}</div>
+                                <div v-if="item.subtitle" class="suggest-sub">
+                                  {{ item.subtitle }}
+                                </div>
+                              </div>
+                              <span
+                                v-if="item.kind === 'song'"
+                                class="suggest-badge"
+                                >播放</span
+                              >
+                            </div>
+                          </div>
+                        </template>
+                        <template #loading>
+                          <div
+                            v-if="suggestLoading && suggestGroups.length === 0"
+                            class="suggest-empty"
+                          >
+                            搜索联想中…
+                          </div>
+                        </template>
+                      </InterfaceLayout>
+                    </div>
+                  </transition>
+                </div>
+              </template>
+              <template #downloads>
+                <button
+                  v-if="isTauri"
+                  class="download-nav-btn"
+                  :class="{
+                    active: showDownloadDrawer,
+                    'has-active': downloadActiveCount > 0,
+                  }"
+                  :title="
+                    downloadActiveCount > 0
+                      ? `下载管理（${downloadActiveCount} 首进行中）`
+                      : '下载管理'
+                  "
+                  @click="toggleDownloadDrawer"
+                >
+                  <svg-icon icon-class="arrow-down" />
+                  <span v-if="downloadActiveCount > 0" class="dl-badge">{{
+                    downloadActiveCount > 99 ? '99+' : downloadActiveCount
+                  }}</span>
+                </button>
+              </template>
+              <template #preferences>
+                <button
+                  v-if="surface?.preferences"
+                  type="button"
+                  class="panel-settings"
+                  title="设置"
+                  aria-label="设置"
+                  @click="$emit('preferences')"
+                >
+                  <svg-icon icon-class="settings" />
+                </button>
+              </template>
+              <template #profile>
+                <img
+                  class="avatar"
+                  :src="avatarUrl"
+                  loading="lazy"
+                  @click="showUserProfileMenu"
+                />
+              </template>
+              <template #windowControls>
+                <!-- Win11 融合标题栏控制按钮：释放原 32px 顶栏高度，并上报最大化按钮矩形支持 Snap Layouts -->
+                <div
+                  v-if="showWin32Controls"
+                  class="win-controls"
+                  @mousedown.stop
+                >
+                  <InterfaceLayout
+                    name="window.controls"
+                    :values="{ isMaximized, isFullscreen }"
+                  >
+                    <template #minimize>
+                      <div
+                        class="win-btn minimize"
+                        title="最小化"
+                        @click="windowMinimize"
+                      >
+                        <svg
+                          width="10"
+                          height="10"
+                          viewBox="0 0 10 10"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M0 5h10"
+                            stroke="currentColor"
+                            stroke-width="1"
+                          />
+                        </svg>
+                      </div>
+                    </template>
+                    <template #maximize>
+                      <div
+                        ref="maxBtn"
+                        class="win-btn max-restore"
+                        :title="isMaximized ? '向下还原' : '最大化'"
+                        @click="windowMaxRestore"
+                      >
+                        <svg
+                          v-if="isMaximized"
+                          width="10"
+                          height="10"
+                          viewBox="0 0 10 10"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M2.5 2.5v-2h7v7h-2M0.5 2.5h7v7h-7z"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1"
+                          />
+                        </svg>
+                        <svg
+                          v-else
+                          width="10"
+                          height="10"
+                          viewBox="0 0 10 10"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="0.5"
+                            y="0.5"
+                            width="9"
+                            height="9"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1"
+                          />
+                        </svg>
+                      </div>
+                    </template>
+                    <template #close>
+                      <div
+                        class="win-btn close"
+                        title="关闭"
+                        @click="windowClose"
+                      >
+                        <svg
+                          width="10"
+                          height="10"
+                          viewBox="0 0 10 10"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M0.5 0.5l9 9M9.5 0.5l-9 9"
+                            stroke="currentColor"
+                            stroke-width="1"
+                          />
+                        </svg>
+                      </div>
+                    </template>
+                  </InterfaceLayout>
+                </div>
+              </template>
+            </InterfaceLayout>
           </div>
-          <div class="win-btn close" title="关闭" @click="windowClose">
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <path
-                d="M0.5 0.5l9 9M9.5 0.5l-9 9"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-            </svg>
-          </div>
-        </div>
-      </div>
+        </template>
+      </InterfaceLayout>
     </nav>
 
     <ContextMenu ref="userProfileMenu">
-      <div class="item" @click="toSettings">
-        <svg-icon icon-class="settings" />
-        {{ $t('library.userProfileMenu.settings') }}
-      </div>
-      <div v-if="!isLooseLoggedIn" class="item" @click="toLogin">
-        <svg-icon icon-class="login" />
-        {{ $t('login.login') }}
-      </div>
-      <div v-if="isLooseLoggedIn" class="item" @click="logout">
-        <svg-icon icon-class="logout" />
-        {{ $t('library.userProfileMenu.logout') }}
-      </div>
-      <hr />
-      <div class="item" @click="toGitHub">
-        <svg-icon icon-class="github" />
-        {{ $t('nav.github') }}
-      </div>
+      <InterfaceLayout
+        name="navigation.profileMenu"
+        :actions="{ settings: toSettings }"
+      >
+        <template #explore>
+          <div
+            v-if="surface?.menuLinks"
+            class="item"
+            @click="$router.push('/explore')"
+          >
+            <svg-icon icon-class="search" />发现
+          </div>
+        </template>
+        <template #library>
+          <div
+            v-if="surface?.menuLinks"
+            class="item"
+            @click="$router.push('/library')"
+          >
+            <svg-icon icon-class="list" />音乐库
+          </div>
+        </template>
+        <template #settings>
+          <div class="item" @click="toSettings">
+            <svg-icon icon-class="settings" />
+            {{ $t('library.userProfileMenu.settings') }}
+          </div>
+        </template>
+        <template #login>
+          <div v-if="!isLooseLoggedIn" class="item" @click="toLogin">
+            <svg-icon icon-class="login" />
+            {{ $t('login.login') }}
+          </div>
+        </template>
+        <template #logout>
+          <div v-if="isLooseLoggedIn" class="item" @click="logout">
+            <svg-icon icon-class="logout" />
+            {{ $t('library.userProfileMenu.logout') }}
+          </div>
+        </template>
+        <template #divider>
+          <hr />
+        </template>
+        <template #github>
+          <div class="item" @click="toGitHub">
+            <svg-icon icon-class="github" />
+            {{ $t('nav.github') }}
+          </div>
+        </template>
+      </InterfaceLayout>
     </ContextMenu>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { markRaw } from 'vue';
 import { mapState } from 'vuex';
 import { isLooseLoggedIn, doLogout } from '@/utils/auth';
@@ -277,11 +451,16 @@ const getIpc = () =>
 export default {
   name: 'Navbar',
   components: {
+    InterfaceLayout,
     ButtonIcon,
     ContextMenu,
   },
-  props: { hasDock: Boolean, dockCollapsed: Boolean },
-  emits: ['toggle-dock'],
+  props: {
+    hasDock: Boolean,
+    dockCollapsed: Boolean,
+    surface: { type: Object, default: null },
+  },
+  emits: ['toggle-dock', 'preferences'],
   data() {
     return {
       inputFocus: false,
@@ -440,6 +619,27 @@ export default {
   mounted() {
     if (this.enableWin32Titlebar) {
       this.$nextTick(() => this.syncMaxButtonRect());
+      // 热切换主题会改变标题栏的高度或外边距，但不会触发窗口 resize。
+      if (typeof ResizeObserver !== 'undefined') {
+        this._titlebarObserver = new ResizeObserver(
+          this.scheduleSyncMaxButtonRect
+        );
+        this._titlebarObserver.observe(this.$refs.titlebar);
+        if (this.$refs.maxBtn)
+          this._titlebarObserver.observe(this.$refs.maxBtn);
+      }
+      // 原生贴靠热区跟随模板排序。只换位置时标题栏尺寸可能没有变化。
+      if (typeof MutationObserver !== 'undefined') {
+        this._controlsObserver = new MutationObserver(records => {
+          if (records.every(record => record.target.closest?.('.search-box')))
+            return;
+          this.scheduleSyncMaxButtonRect();
+        });
+        this._controlsObserver.observe(this.$refs.titlebar, {
+          childList: true,
+          subtree: true,
+        });
+      }
       window.addEventListener('resize', this.scheduleSyncMaxButtonRect, {
         passive: true,
       });
@@ -450,6 +650,8 @@ export default {
     }
   },
   beforeUnmount() {
+    this._controlsObserver?.disconnect();
+    this._titlebarObserver?.disconnect();
     this._unlistenMaximized?.();
     this._unlistenMaximized = null;
     window.removeEventListener('resize', this.scheduleSyncMaxButtonRect);
@@ -504,6 +706,7 @@ export default {
         document.fullscreenElement ||
         this.isFullscreen
       ) {
+        if (!btn) this.cachedMaxRect = null;
         ipc.send('setMaxButtonRect', 0, 0, 0, 0);
         return;
       }
@@ -545,6 +748,9 @@ export default {
         return;
       }
       this.$router.push(path);
+    },
+    focusSearch() {
+      this.$refs.searchInput?.focus();
     },
     go(where) {
       if (where === 'back') this.$router.go(-1);

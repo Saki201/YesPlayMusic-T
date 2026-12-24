@@ -5,125 +5,160 @@
     :style="trackStyle"
     :title="showUnavailableSongInGreyStyle ? track.reason : ''"
   >
-    <div v-if="selectionMode" class="select-col">
-      <span
-        class="select-box"
-        :class="{ checked: selected, disabled: !selectable }"
-        :title="selectable ? '' : '本地曲目无需下载'"
-      >
-        <svg
-          v-if="selected"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.3"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M3.5 8.2 6.6 11.3 12.5 5" />
-        </svg>
-      </span>
-    </div>
-    <div v-if="!isAlbum" class="cover-box" @click="goToAlbum($event)">
-      <img :src="imgUrl" loading="lazy" decoding="async" />
-      <div v-if="isLoading" class="row-loading-overlay" title="正在加载音源…">
-        <span class="row-spinner"></span>
-      </div>
-    </div>
-    <div v-if="showOrderNumber" class="no">
-      <span
-        v-if="isLoading"
-        class="row-spinner inline"
-        title="正在加载音源…"
-      ></span>
-      <template v-else>
+    <InterfaceLayout
+      name="track.row"
+      :values="rowValues"
+      :actions="{ play: playAvailableTrack, openAlbum: goToAlbum }"
+    >
+      <template #selection>
+        <div v-if="selectionMode" class="select-col">
+          <span
+            class="select-box"
+            :class="{ checked: selected, disabled: !selectable }"
+            :title="selectable ? '' : '本地曲目无需下载'"
+          >
+            <svg
+              v-if="selected"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M3.5 8.2 6.6 11.3 12.5 5" />
+            </svg>
+          </span>
+        </div>
+      </template>
+      <template #cover>
+        <div v-if="!isAlbum" class="cover-box" @click="goToAlbum($event)">
+          <img :src="imgUrl" loading="lazy" decoding="async" />
+          <div
+            v-if="isLoading"
+            class="row-loading-overlay"
+            title="正在加载音源…"
+          >
+            <span class="row-spinner"></span>
+          </div>
+        </div>
+      </template>
+      <template #number>
+        <div v-if="showOrderNumber" class="no">
+          <span
+            v-if="isLoading"
+            class="row-spinner inline"
+            title="正在加载音源…"
+          ></span>
+          <template v-else>
+            <button
+              v-if="playable && !isPlaying"
+              class="hover-play"
+              @click.stop="playTrack"
+            >
+              <svg-icon
+                icon-class="play"
+                style="height: 14px; width: 14px"
+              ></svg-icon>
+            </button>
+            <span v-show="!isPlaying" :class="{ 'hide-on-focus': playable }">{{
+              trackNo
+            }}</span>
+            <button v-show="isPlaying">
+              <svg-icon
+                icon-class="volume"
+                style="height: 16px; width: 16px"
+              ></svg-icon>
+            </button>
+          </template>
+        </div>
+      </template>
+      <template #metadata>
+        <div class="title-and-artist">
+          <div class="container">
+            <InterfaceLayout name="track.metadata" :values="rowValues">
+              <template #title>
+                <div class="title">
+                  {{ track.name }}
+                  <span v-if="isSubTitle" :title="subTitle" class="sub-title">
+                    ({{ subTitle }})
+                  </span>
+                  <span v-if="isAlbum" class="featured">
+                    <ArtistsInLine
+                      :artists="track.ar"
+                      :exclude="$parent.albumObject.artist.name"
+                      prefix="-"
+                  /></span>
+                  <span
+                    v-if="isAlbum && (track.mark & 1048576) === 1048576"
+                    class="explicit-symbol"
+                    ><ExplicitSymbol
+                  /></span>
+                </div>
+              </template>
+              <template #artist>
+                <div v-if="!isAlbum" class="artist">
+                  <span
+                    v-if="(track.mark & 1048576) === 1048576"
+                    class="explicit-symbol before-artist"
+                    ><ExplicitSymbol :size="15"
+                  /></span>
+                  <ArtistsInLine :artists="artists" />
+                </div>
+              </template>
+            </InterfaceLayout>
+          </div>
+          <div></div>
+        </div>
+      </template>
+
+      <template #album>
+        <div v-if="showAlbumName" class="album">
+          <router-link v-if="album && album.id" :to="`/album/${album.id}`">{{
+            album.name
+          }}</router-link>
+          <div></div>
+        </div>
+      </template>
+
+      <template #like>
+        <div v-if="showLikeButton" class="actions">
+          <button @click.stop="likeThisSong">
+            <svg-icon
+              v-if="isLiked"
+              class="heart-solid-icon"
+              :class="{ 'just-liked': justLiked }"
+              icon-class="heart-solid"
+            ></svg-icon>
+            <svg-icon v-else class="hover-heart" icon-class="heart"></svg-icon>
+          </button>
+        </div>
+      </template>
+      <template #duration>
+        <div v-if="showTrackTime" class="time">
+          {{ rowValues.duration }}
+        </div>
+      </template>
+
+      <template #count>
+        <div v-if="track.playCount" class="count"> {{ track.playCount }}</div>
+      </template>
+      <template #mobileMore>
         <button
-          v-if="playable && !isPlaying"
-          class="hover-play"
-          @click.stop="playTrack"
+          v-if="isMobile"
+          class="mobile-more-btn"
+          aria-label="更多操作"
+          @click.stop="openMobileMenu"
         >
-          <svg-icon
-            icon-class="play"
-            style="height: 14px; width: 14px"
-          ></svg-icon>
-        </button>
-        <span v-show="!isPlaying" :class="{ 'hide-on-focus': playable }">{{
-          trackNo
-        }}</span>
-        <button v-show="isPlaying">
-          <svg-icon
-            icon-class="volume"
-            style="height: 16px; width: 16px"
-          ></svg-icon>
+          ⋮
         </button>
       </template>
-    </div>
-    <div class="title-and-artist">
-      <div class="container">
-        <div class="title">
-          {{ track.name }}
-          <span v-if="isSubTitle" :title="subTitle" class="sub-title">
-            ({{ subTitle }})
-          </span>
-          <span v-if="isAlbum" class="featured">
-            <ArtistsInLine
-              :artists="track.ar"
-              :exclude="$parent.albumObject.artist.name"
-              prefix="-"
-          /></span>
-          <span
-            v-if="isAlbum && (track.mark & 1048576) === 1048576"
-            class="explicit-symbol"
-            ><ExplicitSymbol
-          /></span>
-        </div>
-        <div v-if="!isAlbum" class="artist">
-          <span
-            v-if="(track.mark & 1048576) === 1048576"
-            class="explicit-symbol before-artist"
-            ><ExplicitSymbol :size="15"
-          /></span>
-          <ArtistsInLine :artists="artists" />
-        </div>
-      </div>
-      <div></div>
-    </div>
-
-    <div v-if="showAlbumName" class="album">
-      <router-link v-if="album && album.id" :to="`/album/${album.id}`">{{
-        album.name
-      }}</router-link>
-      <div></div>
-    </div>
-
-    <div v-if="showLikeButton" class="actions">
-      <button @click.stop="likeThisSong">
-        <svg-icon
-          v-if="isLiked"
-          class="heart-solid-icon"
-          :class="{ 'just-liked': justLiked }"
-          icon-class="heart-solid"
-        ></svg-icon>
-        <svg-icon v-else class="hover-heart" icon-class="heart"></svg-icon>
-      </button>
-    </div>
-    <div v-if="showTrackTime" class="time">
-      {{ $filters.formatTime(track.dt) }}
-    </div>
-
-    <div v-if="track.playCount" class="count"> {{ track.playCount }}</div>
-    <button
-      v-if="isMobile"
-      class="mobile-more-btn"
-      aria-label="更多操作"
-      @click.stop="openMobileMenu"
-    >
-      ⋮
-    </button>
+    </InterfaceLayout>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import ArtistsInLine from '@/components/ArtistsInLine.vue';
 import ExplicitSymbol from '@/components/ExplicitSymbol.vue';
 import { mapState } from 'vuex';
@@ -131,7 +166,7 @@ import { mobileState } from '@/utils/mobile';
 
 export default {
   name: 'TrackListItem',
-  components: { ArtistsInLine, ExplicitSymbol },
+  components: { InterfaceLayout, ArtistsInLine, ExplicitSymbol },
 
   props: {
     trackProp: Object,
@@ -240,6 +275,24 @@ export default {
         String(p.pendingTrackId) === String(this.track?.id)
       );
     },
+    rowValues() {
+      return {
+        kind: this.type,
+        number: this.trackNo,
+        title: this.track.name,
+        subtitle: this.subTitle || '',
+        artist: this.artists[0]?.name || '',
+        artists: this.artists.slice(0, 32).map(a => a?.name || ''),
+        album: this.album?.name || '',
+        duration: this.$filters.formatTime(this.track.dt),
+        playing: this.isPlaying,
+        loading: this.isLoading,
+        playable: Boolean(this.playable),
+        liked: this.showLikeButton && this.isLiked,
+        selecting: this.selectionMode,
+        selected: this.selected,
+      };
+    },
     trackClass() {
       let trackClass = [this.type];
       if (!this.playable && this.showUnavailableSongInGreyStyle)
@@ -300,6 +353,9 @@ export default {
       if (!this.track?.al?.id) return;
       e?.stopPropagation?.();
       this.$router.push({ path: '/album/' + this.track.al.id });
+    },
+    playAvailableTrack() {
+      if (this.playable) this.playTrack();
     },
     playTrack() {
       if (this.selectionMode) return;

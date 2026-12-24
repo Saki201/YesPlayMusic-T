@@ -21,6 +21,39 @@ import javax.crypto.spec.SecretKeySpec
  * A1 Android 原生播放协调器 JVM 单元测试（覆盖 AND-01 / AND-02 核心状态机契约）。
  */
 class AndroidCoordinatorTest {
+  @Test
+  fun spectrumDoesNotReadOffloadOrModifyPcmAndPublishesOnlyCompleteWindows() {
+    val meter = NativePlaybackService.SpectrumMeter()
+    val buffer = java.nio.ByteBuffer.allocate(4096).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    repeat(1024) { i ->
+      val value = (32767 * kotlin.math.sin(2 * Math.PI * 64 * i / 1024)).toInt().toShort()
+      buffer.putShort(value).putShort(value)
+    }
+    val original = buffer.array().clone()
+    meter.configure("audio/mpeg", 2, androidx.media3.common.C.ENCODING_PCM_16BIT)
+    assertNull(meter.read())
+    meter.consume(buffer, 0)
+    assertNull(meter.read())
+    meter.configure("audio/raw", 2, androidx.media3.common.C.ENCODING_PCM_16BIT)
+    meter.consume(buffer, 0)
+    assertNull(meter.read())
+    buffer.position(2048)
+    meter.consume(buffer, 0)
+    assertNull(meter.read())
+    buffer.position(4096)
+    meter.consume(buffer, 2048)
+    val frame = JSONArray(requireNotNull(meter.read()))
+    assertEquals(65, frame.length())
+    assertEquals(180, frame.getInt(0))
+    assertTrue(frame.getInt(11) > 220)
+    assertEquals(255, frame.getInt(33))
+    assertEquals(4096, buffer.position())
+    assertArrayEquals(original, buffer.array())
+    meter.consume(buffer, 0)
+    meter.reset()
+    assertNull(meter.read())
+  }
+
   private fun AndroidPlaybackCoordinator.beginPrepare(entry: AndroidPlaybackCoordinator.TrackEntry, positionMs: Long): String {
     val slot = stage(AndroidPlaybackCoordinator.Media(entry, "file:///fixture.wav", "local", null, "audio/wav"), positionMs, 1f, false)
     requireNotNull(activate(slot))

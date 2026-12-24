@@ -4,18 +4,29 @@
     :class="color"
     :data-theme-button="iconClass && !iconButton ? 'label' : undefined"
   >
-    <svg-icon
-      v-if="iconClass !== null"
-      :icon-class="iconClass"
-      :style="{ marginRight: iconButton ? '0px' : '8px' }"
-    />
-    <slot></slot>
+    <InterfaceLayout
+      name="button.twoTone"
+      :values="{ iconOnly: iconButton, hasIcon: !!iconClass }"
+    >
+      <template #icon>
+        <svg-icon
+          v-if="iconClass !== null"
+          :icon-class="iconClass"
+          :style="{ marginRight: iconButton ? '0px' : '8px' }"
+        />
+      </template>
+      <template #label>
+        <slot></slot>
+      </template>
+    </InterfaceLayout>
   </button>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 export default {
   name: 'ButtonTwoTone',
+  components: { InterfaceLayout },
   props: {
     iconClass: {
       type: String,

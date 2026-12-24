@@ -330,6 +330,9 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun nativeReadSpectrum(slotId: String): String? = NativePlaybackService.readSpectrum(slotId)
+
+    @JavascriptInterface
     fun nativeGetSnapshot(): String {
       return NativePlaybackService.snapshotJson(activity.applicationContext).toString()
     }

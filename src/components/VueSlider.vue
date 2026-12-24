@@ -9,30 +9,49 @@
     @pointerleave="hovering = false"
   >
     <div class="vue-slider-rail">
-      <div class="vue-slider-process" :style="processStyle"></div>
-      <div class="vue-slider-dot" :style="dotStyle">
-        <div class="vue-slider-dot-handle"></div>
-        <div
-          v-if="tooltip !== 'none'"
-          class="vue-slider-dot-tooltip vue-slider-dot-tooltip-top"
-        >
-          <div
-            class="vue-slider-dot-tooltip-wrapper"
-            :class="{ 'vue-slider-dot-tooltip-wrapper-show': showTooltip }"
-          >
-            <div class="vue-slider-dot-tooltip-inner">
-              {{ formattedTooltip }}
-            </div>
+      <InterfaceLayout name="slider.rail" :values="{ dragging, hovering }">
+        <template #progress>
+          <div class="vue-slider-process" :style="processStyle"></div>
+        </template>
+        <template #thumb>
+          <div class="vue-slider-dot" :style="dotStyle">
+            <InterfaceLayout
+              name="slider.thumb"
+              :values="{ dragging, hovering, tooltipVisible: showTooltip }"
+            >
+              <template #handle>
+                <div class="vue-slider-dot-handle"></div>
+              </template>
+              <template #tooltip>
+                <div
+                  v-if="tooltip !== 'none'"
+                  class="vue-slider-dot-tooltip vue-slider-dot-tooltip-top"
+                >
+                  <div
+                    class="vue-slider-dot-tooltip-wrapper"
+                    :class="{
+                      'vue-slider-dot-tooltip-wrapper-show': showTooltip,
+                    }"
+                  >
+                    <div class="vue-slider-dot-tooltip-inner">
+                      {{ formattedTooltip }}
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </InterfaceLayout>
           </div>
-        </div>
-      </div>
+        </template>
+      </InterfaceLayout>
     </div>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 export default {
   name: 'VueSlider',
+  components: { InterfaceLayout },
   props: {
     modelValue: {
       type: Number,

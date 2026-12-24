@@ -10,7 +10,7 @@ const surfaces = {
   navItem:
     '.navigation-links a, .theme-dock a, .mobile-tabbar .tab-btn, .sidebar-nav .nav-item',
   navActive:
-    '.navigation-links a.active, .theme-dock a.router-link-exact-active, .mobile-tabbar .tab-btn.active, .sidebar-nav .nav-item.active',
+    '.navigation-links a.active, .theme-dock a.router-link-exact-active, .theme-dock .selection-lens, .mobile-tabbar .tab-btn.active, .sidebar-nav .nav-item.active',
   searchBox:
     'nav .search-box .container, .toolbar-search, .cloud-search, .search-pill, .inline-search-bar',
   home: '.home, .mobile-home',

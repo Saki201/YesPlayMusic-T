@@ -1,53 +1,64 @@
 <template>
   <div class="login">
-    <div class="section-1">
-      <img src="/img/logos/yesplaymusic.png" />
-      <svg-icon icon-class="x"></svg-icon>
-      <img src="/img/logos/netease-music.png" />
-    </div>
-    <div class="section-2">
-      <div
-        class="card"
-        @mouseover="activeCard = 1"
-        @mouseleave="activeCard = 0"
-        @click="goTo('account')"
-      >
-        <div class="container" :class="{ active: activeCard === 1 }">
-          <div class="title-info">
-            <div class="title">{{ $t('login.loginText') }}</div>
-            <div class="info">{{ $t('login.accessToAll') }}</div>
-          </div>
-          <svg-icon icon-class="arrow-right"></svg-icon>
+    <InterfaceLayout name="page.login">
+      <template #branding>
+        <div class="section-1">
+          <img src="/img/logos/yesplaymusic.png" />
+          <svg-icon icon-class="x"></svg-icon>
+          <img src="/img/logos/netease-music.png" />
         </div>
-      </div>
-      <div
-        class="card"
-        @mouseover="activeCard = 2"
-        @mouseleave="activeCard = 0"
-        @click="goTo('username')"
-      >
-        <div class="container" :class="{ active: activeCard === 2 }">
-          <div class="title-info">
-            <div class="title">{{ $t('login.search') }}</div>
-            <div class="info">{{ $t('login.readonly') }}</div>
-          </div>
-          <svg-icon icon-class="arrow-right"></svg-icon>
+      </template>
+      <template #choices>
+        <div class="section-2">
+          <InterfaceLayout name="page.loginChoices">
+            <template #account>
+              <div
+                class="card"
+                @mouseover="activeCard = 1"
+                @mouseleave="activeCard = 0"
+                @click="goTo('account')"
+              >
+                <div class="container" :class="{ active: activeCard === 1 }">
+                  <div class="title-info">
+                    <div class="title">{{ $t('login.loginText') }}</div>
+                    <div class="info">{{ $t('login.accessToAll') }}</div>
+                  </div>
+                  <svg-icon icon-class="arrow-right"></svg-icon>
+                </div>
+              </div>
+            </template>
+            <template #username>
+              <div
+                class="card"
+                @mouseover="activeCard = 2"
+                @mouseleave="activeCard = 0"
+                @click="goTo('username')"
+              >
+                <div class="container" :class="{ active: activeCard === 2 }">
+                  <div class="title-info">
+                    <div class="title">{{ $t('login.search') }}</div>
+                    <div class="info">{{ $t('login.readonly') }}</div>
+                  </div>
+                  <svg-icon icon-class="arrow-right"></svg-icon>
+                </div>
+              </div>
+            </template>
+          </InterfaceLayout>
         </div>
-      </div>
-    </div>
+      </template>
+    </InterfaceLayout>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import NProgress from 'nprogress';
 
 import SvgIcon from '@/components/SvgIcon.vue';
 
 export default {
   name: 'Login',
-  components: {
-    SvgIcon,
-  },
+  components: { InterfaceLayout, SvgIcon },
   data() {
     return {
       activeCard: 0,

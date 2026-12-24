@@ -40,6 +40,7 @@ export default {
   name: 'CoverVideo',
   props: {
     mvs: Array,
+    readAutoplay: { type: Function, default: null },
     subtitle: {
       type: String,
       default: 'artist',
@@ -53,10 +54,8 @@ export default {
   },
   methods: {
     goToMv(id) {
-      let query = {};
-      if (this.$parent.player !== undefined) {
-        query = { autoplay: this.$parent.player.playing };
-      }
+      const playing = this.readAutoplay?.();
+      const query = playing === undefined ? {} : { autoplay: playing };
       this.$router.push({ path: '/mv/' + id, query });
     },
     getUrl(mv) {

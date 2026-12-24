@@ -1,8 +1,14 @@
 # 制作第一个 YesPlayMusic-T 主题
 
-本教程适用于 v2.0.0 正式版。第一步只需文本编辑器和 ZIP 工具。先做一个桌面与移动共用的「海盐」配色包，再为桌面添加搜索布局和播放栏。每个阶段都可直接导入客户端测试。
+v2.0.1 的[桌面界面模板](THEME-INTERFACE.md) 提供[默认主题包](../examples/themes/Default.ypmplugin)和[全部部件与动作](THEME-TEMPLATES.md)。
 
-[查接口与限制](THEME-API.md) · [查看完整示例](../examples/themes/README.md) · [下载客户端](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v2.0.0)
+[主题引擎 3.0](THEME-V3.md) 支持独立的桌面导航、队列样式和主题配色包。
+
+> 使用 v2.0.1 时，可在完成第 2 步后按[主题引擎 2.0 制作与迁移](THEME-V2.md)添加玻璃材质和播放动效。已经安装的 v1 主题可以保持原样。
+
+本教程适用于 v2.0.0 和 v2.0.1。第一步只需文本编辑器和 ZIP 工具。先做一个桌面与移动共用的「海盐」配色包，再为桌面添加搜索布局和播放栏。每个阶段都可直接导入客户端测试。
+
+[查接口与限制](THEME-API.md) · [查看完整示例](../examples/themes/README.md) · [下载客户端](https://github.com/Saki201/YesPlayMusic-T/releases/tag/v2.0.1)
 
 ## 1. 建立最小主题
 

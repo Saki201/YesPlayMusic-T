@@ -1,6 +1,6 @@
 {
   "name": "yesplaymusic-t",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "YesPlayMusic 的 Windows Tauri 重构版",
   "author": "qier222<qier222@outlook.com>",

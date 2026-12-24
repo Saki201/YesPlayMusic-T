@@ -6,311 +6,464 @@
     :inactive="pages?.total ? '' : 'toolbar'"
     @reflow="$refs.trackList?.syncVirtualWindow?.(true)"
   >
-    <div
-      v-if="specialPlaylistInfo === undefined && !isLikeSongsPage"
-      v-bind="regions.hero"
-      class="playlist-info"
+    <InterfaceLayout
+      name="page.playlist"
+      :values="{
+        count: playlist.trackCount ?? 0,
+        loaded: tracks.length,
+        selecting: selectionMode,
+        loading: !!pages?.loading,
+      }"
+      :actions="{
+        toggleSelection: toggleSelectionMode,
+        clearSearch: clearToolbarSearch,
+      }"
     >
-      <Cover
-        :id="playlist.id"
-        :image-url="$filters.resizeImage(playlist.coverImgUrl, 512)"
-        :show-play-button="true"
-        :always-show-shadow="true"
-        :click-cover-to-play="true"
-        :play-action="playPlaylistByID"
-        :fixed-size="288"
-        type="playlist"
-        :cover-hover="false"
-        :play-button-size="18"
-        @click.right="openMenu"
-      />
-      <div class="info">
-        <div class="title" @click.right="openMenu"
-          ><span v-if="playlist.privacy === 10" class="lock-icon">
-            <svg-icon icon-class="lock" /></span
-          >{{ playlist.name }}</div
+      <template #hero>
+        <div
+          v-if="specialPlaylistInfo === undefined && !isLikeSongsPage"
+          v-bind="regions.hero"
+          class="playlist-info"
         >
-        <div class="artist">
-          Playlist by
-          <span
-            v-if="
-              [
-                5277771961, 5277965913, 5277969451, 5277778542, 5278068783,
-              ].includes(playlist.id)
-            "
-            style="font-weight: 600"
-            >Apple Music</span
-          >
-          <a
-            v-else
-            :href="`https://music.163.com/#/user/home?id=${playlist.creator.userId}`"
-            target="blank"
-            >{{ playlist.creator.nickname }}</a
-          >
+          <InterfaceLayout name="page.playlistHero">
+            <template #cover>
+              <Cover
+                :id="playlist.id"
+                :image-url="$filters.resizeImage(playlist.coverImgUrl, 512)"
+                :show-play-button="true"
+                :always-show-shadow="themeSurface?.playlist?.shadow !== false"
+                :click-cover-to-play="true"
+                :play-action="playPlaylistByID"
+                :fixed-size="themeSurface?.playlist?.coverSize || 288"
+                type="playlist"
+                :cover-hover="false"
+                :play-button-size="18"
+                @click.right="openMenu"
+              />
+            </template>
+            <template #info>
+              <div class="info">
+                <InterfaceLayout
+                  name="page.playlistInfo"
+                  :values="{ count: playlist.trackCount ?? 0 }"
+                  :actions="{ showDescription: toggleFullDescription }"
+                >
+                  <template #badge>
+                    <span
+                      v-if="themeSurface?.playlist?.badge"
+                      class="category-badge"
+                      >{{ themeSurface?.playlist?.badge }}</span
+                    >
+                  </template>
+                  <template #title>
+                    <div class="title" @click.right="openMenu"
+                      ><span v-if="playlist.privacy === 10" class="lock-icon">
+                        <svg-icon icon-class="lock" /></span
+                      >{{ playlist.name }}</div
+                    >
+                  </template>
+                  <template #creator>
+                    <div class="artist">
+                      <template
+                        v-if="themeSurface?.playlist?.authorPrefix !== false"
+                        >Playlist by
+                      </template>
+                      <span
+                        v-if="
+                          [
+                            5277771961, 5277965913, 5277969451, 5277778542,
+                            5278068783,
+                          ].includes(playlist.id)
+                        "
+                        style="font-weight: 600"
+                        >Apple Music</span
+                      >
+                      <a
+                        v-else
+                        :href="`https://music.163.com/#/user/home?id=${playlist.creator.userId}`"
+                        target="blank"
+                        >{{ playlist.creator.nickname }}</a
+                      >
+                    </div>
+                  </template>
+                  <template #summary>
+                    <div class="date-and-count">
+                      {{ $t('playlist.updatedAt') }}
+                      {{ $filters.formatDate(playlist.updateTime) }} ·
+                      {{ playlist.trackCount }}
+                      {{ $t('common.songs') }}
+                    </div>
+                  </template>
+                  <template #description>
+                    <div class="description" @click="toggleFullDescription">
+                      {{ playlist.description }}
+                    </div>
+                  </template>
+                  <template #actions>
+                    <div class="buttons">
+                      <InterfaceLayout
+                        name="page.playlistActions"
+                        :values="{ selecting: selectionMode }"
+                        :actions="{ toggleSelection: toggleSelectionMode }"
+                      >
+                        <template #play>
+                          <template v-if="themeSurface?.playlist?.shuffle">
+                            <ButtonTwoTone
+                              icon-class="play"
+                              @click="playInMode(false)"
+                              >播放全部</ButtonTwoTone
+                            >
+                            <ButtonTwoTone
+                              icon-class="shuffle"
+                              color="grey"
+                              @click="playInMode(true)"
+                              >随机播放</ButtonTwoTone
+                            >
+                          </template>
+                          <ButtonTwoTone
+                            v-else
+                            icon-class="play"
+                            @click="playPlaylistByID()"
+                          >
+                            {{ $t('common.play') }}
+                          </ButtonTwoTone>
+                        </template>
+                        <template #save>
+                          <ButtonTwoTone
+                            v-if="playlist.creator.userId !== data.user.userId"
+                            :icon-class="
+                              playlist.subscribed ? 'heart-solid' : 'heart'
+                            "
+                            :icon-button="true"
+                            :horizontal-padding="0"
+                            :color="playlist.subscribed ? 'blue' : 'grey'"
+                            :text-color="playlist.subscribed ? '#335eea' : ''"
+                            :background-color="
+                              playlist.subscribed
+                                ? 'var(--color-secondary-bg)'
+                                : ''
+                            "
+                            @click="likePlaylist"
+                          >
+                          </ButtonTwoTone>
+                        </template>
+                        <template #select>
+                          <ButtonTwoTone
+                            v-if="tracks.length"
+                            icon-class="list"
+                            :color="selectionMode ? 'blue' : 'grey'"
+                            @click="toggleSelectionMode"
+                          >
+                            {{ selectionMode ? '退出多选' : '多选' }}
+                          </ButtonTwoTone>
+                        </template>
+                        <template #more>
+                          <ButtonTwoTone
+                            icon-class="more"
+                            :icon-button="true"
+                            :horizontal-padding="0"
+                            color="grey"
+                            @click="openMenu"
+                          >
+                          </ButtonTwoTone>
+                        </template>
+                      </InterfaceLayout>
+                    </div>
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+          </InterfaceLayout>
         </div>
-        <div class="date-and-count">
-          {{ $t('playlist.updatedAt') }}
-          {{ $filters.formatDate(playlist.updateTime) }} ·
-          {{ playlist.trackCount }}
-          {{ $t('common.songs') }}
-        </div>
-        <div class="description" @click="toggleFullDescription">
-          {{ playlist.description }}
-        </div>
-        <div class="buttons">
-          <ButtonTwoTone icon-class="play" @click="playPlaylistByID()">
-            {{ $t('common.play') }}
-          </ButtonTwoTone>
-          <ButtonTwoTone
-            v-if="playlist.creator.userId !== data.user.userId"
-            :icon-class="playlist.subscribed ? 'heart-solid' : 'heart'"
-            :icon-button="true"
-            :horizontal-padding="0"
-            :color="playlist.subscribed ? 'blue' : 'grey'"
-            :text-color="playlist.subscribed ? '#335eea' : ''"
-            :background-color="
-              playlist.subscribed ? 'var(--color-secondary-bg)' : ''
-            "
-            @click="likePlaylist"
-          >
-          </ButtonTwoTone>
-          <ButtonTwoTone
-            v-if="tracks.length"
-            icon-class="list"
-            :color="selectionMode ? 'blue' : 'grey'"
-            @click="toggleSelectionMode"
-          >
-            {{ selectionMode ? '退出多选' : '多选' }}
-          </ButtonTwoTone>
-          <ButtonTwoTone
-            icon-class="more"
-            :icon-button="true"
-            :horizontal-padding="0"
-            color="grey"
-            @click="openMenu"
-          >
-          </ButtonTwoTone>
-        </div>
-      </div>
-    </div>
-    <div
-      v-if="specialPlaylistInfo !== undefined"
-      v-bind="regions.hero"
-      class="special-playlist"
-    >
-      <div
-        class="title"
-        :class="specialPlaylistInfo.gradient"
-        @click.right="openMenu"
-      >
-        <!-- <img :src="playlist.coverImgUrl | resizeImage" /> -->
-        {{ specialPlaylistInfo.name }}
-      </div>
-      <div class="subtitle"
-        >{{ playlist.englishTitle }} · {{ playlist.updateFrequency }}
-      </div>
-
-      <div class="buttons">
-        <ButtonTwoTone
-          class="play-button"
-          icon-class="play"
-          color="grey"
-          @click="playPlaylistByID()"
-        >
-          {{ $t('common.play') }}
-        </ButtonTwoTone>
-        <ButtonTwoTone
-          v-if="playlist.creator.userId !== data.user.userId"
-          :icon-class="playlist.subscribed ? 'heart-solid' : 'heart'"
-          :icon-button="true"
-          :horizontal-padding="0"
-          :color="playlist.subscribed ? 'blue' : 'grey'"
-          :text-color="playlist.subscribed ? '#335eea' : ''"
-          :background-color="
-            playlist.subscribed ? 'var(--color-secondary-bg)' : ''
-          "
-          @click="likePlaylist"
-        >
-        </ButtonTwoTone>
-        <ButtonTwoTone
-          v-if="tracks.length"
-          icon-class="list"
-          :color="selectionMode ? 'blue' : 'grey'"
-          @click="toggleSelectionMode"
-        >
-          {{ selectionMode ? '退出多选' : '多选' }}
-        </ButtonTwoTone>
-        <ButtonTwoTone
-          icon-class="more"
-          :icon-button="true"
-          :horizontal-padding="0"
-          color="grey"
-          @click="openMenu"
-        >
-        </ButtonTwoTone>
-      </div>
-    </div>
-
-    <div v-if="isLikeSongsPage" v-bind="regions.hero" class="user-info">
-      <h1>
-        <img
-          class="avatar"
-          :src="$filters.resizeImage(data.user.avatarUrl)"
-          loading="lazy"
-        />
-        {{ data.user.nickname }}{{ $t('library.sLikedSongs') }}
-      </h1>
-    </div>
-
-    <!-- 歌单内快捷过滤与排序工具栏 -->
-    <div v-if="pages?.total" v-bind="regions.toolbar" class="playlist-toolbar">
-      <div class="toolbar-search" :class="{ active: inputFocus }">
-        <svg-icon icon-class="search" />
-        <input
-          ref="searchInput"
-          v-model.trim="inputSearchKeyWords"
-          type="text"
-          placeholder="搜索歌单内歌曲、歌手或专辑..."
-          @focus="inputFocus = true"
-          @blur="inputFocus = false"
-        />
-        <button
-          v-if="inputSearchKeyWords"
-          class="clear-btn"
-          title="清除筛选"
-          @click="clearToolbarSearch"
-        >
-          ✕
-        </button>
-      </div>
-      <div class="toolbar-sort">
-        <span v-if="canReorderTracks" class="reorder-hint">可拖拽排序</span>
-        <span
-          v-if="inputSearchKeyWords !== searchKeyWords"
-          class="match-count"
-          role="status"
-          >正在检索…</span
-        >
-        <span v-else-if="scanning" class="match-count" role="status">
-          {{ pages.progress(filteredTracks.length) }}
-        </span>
-        <button
-          v-if="filteredTracks.length"
-          class="sort-btn"
-          :class="{ active: selectionMode }"
-          @click="toggleSelectionMode"
-        >
-          {{ selectionMode ? '退出多选' : '多选' }}
-        </button>
-        <button
-          v-for="opt in sortOptions"
-          :key="opt.key"
-          class="sort-btn"
-          :class="{ active: sortKey === opt.key }"
-          @click="toggleSort(opt.key)"
-        >
-          {{ opt.label
-          }}<span v-if="sortKey === opt.key && opt.key !== 'default'">{{
-            sortOrder === 'asc' ? ' ↑' : ' ↓'
-          }}</span>
-        </button>
-      </div>
-    </div>
-
-    <div v-bind="regions.tracks">
-      <TrackList
-        :id="playlist.id"
-        ref="trackList"
-        :tracks="filteredTracks"
-        :play-action="playPlaylistByID"
-        type="playlist"
-        :list-name="playlistDownloadName"
-        :sortable="canReorderTracks && !selectionMode"
-        :selection-mode="selectionMode"
-        :selected-ids="selectedTrackIds"
-        :allow-quick-select="true"
-        :extra-context-menu-item="
-          isUserOwnPlaylist && !savingOrder && !removingSelected
-            ? ['removeTrackFromPlaylist']
-            : []
-        "
-        @update:selected-ids="selectedTrackIds = $event"
-        @enter-selection="selectionMode = true"
-        @remove-track="removeSelectedFromPlaylist($event)"
-        @reorder="onReorderTrack"
-      />
-
-      <MultiSelectBar
-        :show="selectionMode"
-        :selected-count="selectedTrackObjects.length"
-        :total-count="downloadableFilteredTracks.length"
-        :all-selected="allFilteredSelected"
-        :can-download="isTauri"
-        :can-add-to-playlist="true"
-        :can-remove-from-playlist="canRemoveFromCurrentPlaylist"
-        :removing="removingSelected"
-        @select-all="selectAllFiltered"
-        @clear="clearSelection"
-        @add-to-playlist="addSelectedToPlaylist"
-        @remove-from-playlist="removeSelectedFromPlaylist()"
-        @download="downloadSelectedTracks"
-        @cancel="exitSelectionMode"
-      />
-
-      <div v-if="loadError || (pages && !pages.complete)" class="load-more">
-        <ButtonTwoTone
-          color="grey"
-          :loading="pages?.loading"
-          @click="loadError ? loadData(targetId) : pages.load(scanning)"
-          >{{
-            loadError || pages.error ? '加载失败，重试' : $t('explore.loadMore')
-          }}</ButtonTwoTone
-        >
-      </div>
-    </div>
-    <Modal
-      :show="showFullDescription"
-      :close="toggleFullDescription"
-      :show-footer="false"
-      :click-outside-hide="true"
-      title="歌单介绍"
-      >{{ playlist.description }}</Modal
-    >
-
-    <Modal
-      :show="showEditModal"
-      :close="closeEditPlaylist"
-      :click-outside-hide="true"
-      title="编辑歌单信息"
-    >
-      <div class="edit-playlist-form">
-        <label class="form-label">歌单名称</label>
-        <input
-          v-model.trim="editForm.name"
-          type="text"
-          maxlength="40"
-          class="form-input"
-          placeholder="输入歌单名称"
-        />
-        <label class="form-label">歌单简介</label>
-        <textarea
-          v-model="editForm.description"
-          rows="4"
-          maxlength="1000"
-          class="form-textarea"
-          placeholder="输入歌单介绍（选填）"
-        ></textarea>
-      </div>
-      <template #footer>
-        <button
-          class="modal-save-btn"
-          :disabled="!editForm.name || editSaving"
-          @click="saveEditPlaylist"
-        >
-          {{ editSaving ? '保存中…' : '保存' }}
-        </button>
       </template>
-    </Modal>
+      <template #special>
+        <div
+          v-if="specialPlaylistInfo !== undefined"
+          v-bind="regions.hero"
+          class="special-playlist"
+        >
+          <InterfaceLayout name="page.specialPlaylist">
+            <template #title>
+              <div
+                class="title"
+                :class="specialPlaylistInfo.gradient"
+                @click.right="openMenu"
+              >
+                <!-- <img :src="playlist.coverImgUrl | resizeImage" /> -->
+                {{ specialPlaylistInfo.name }}
+              </div>
+            </template>
+            <template #subtitle>
+              <div class="subtitle"
+                >{{ playlist.englishTitle }} · {{ playlist.updateFrequency }}
+              </div>
+            </template>
+            <template #actions>
+              <div class="buttons">
+                <InterfaceLayout name="page.specialPlaylistActions">
+                  <template #play>
+                    <ButtonTwoTone
+                      class="play-button"
+                      icon-class="play"
+                      color="grey"
+                      @click="playPlaylistByID()"
+                    >
+                      {{ $t('common.play') }}
+                    </ButtonTwoTone>
+                  </template>
+                  <template #save>
+                    <ButtonTwoTone
+                      v-if="playlist.creator.userId !== data.user.userId"
+                      :icon-class="
+                        playlist.subscribed ? 'heart-solid' : 'heart'
+                      "
+                      :icon-button="true"
+                      :horizontal-padding="0"
+                      :color="playlist.subscribed ? 'blue' : 'grey'"
+                      :text-color="playlist.subscribed ? '#335eea' : ''"
+                      :background-color="
+                        playlist.subscribed ? 'var(--color-secondary-bg)' : ''
+                      "
+                      @click="likePlaylist"
+                    >
+                    </ButtonTwoTone>
+                  </template>
+                  <template #select>
+                    <ButtonTwoTone
+                      v-if="tracks.length"
+                      icon-class="list"
+                      :color="selectionMode ? 'blue' : 'grey'"
+                      @click="toggleSelectionMode"
+                    >
+                      {{ selectionMode ? '退出多选' : '多选' }}
+                    </ButtonTwoTone>
+                  </template>
+                  <template #more>
+                    <ButtonTwoTone
+                      icon-class="more"
+                      :icon-button="true"
+                      :horizontal-padding="0"
+                      color="grey"
+                      @click="openMenu"
+                    >
+                    </ButtonTwoTone>
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #liked>
+        <div v-if="isLikeSongsPage" v-bind="regions.hero" class="user-info">
+          <h1>
+            <img
+              class="avatar"
+              :src="$filters.resizeImage(data.user.avatarUrl)"
+              loading="lazy"
+            />
+            {{ data.user.nickname }}{{ $t('library.sLikedSongs') }}
+          </h1>
+        </div>
+      </template>
+      <template #toolbar>
+        <!-- 歌单内快捷过滤与排序工具栏 -->
+        <div
+          v-if="pages?.total"
+          v-bind="regions.toolbar"
+          class="playlist-toolbar"
+        >
+          <InterfaceLayout
+            name="page.playlistToolbar"
+            :values="{ sort: sortKey, order: sortOrder, searching: scanning }"
+            :actions="{ clearSearch: clearToolbarSearch }"
+          >
+            <template #search>
+              <div class="toolbar-search" :class="{ active: inputFocus }">
+                <svg-icon icon-class="search" />
+                <input
+                  ref="searchInput"
+                  v-model.trim="inputSearchKeyWords"
+                  type="text"
+                  placeholder="搜索歌单内歌曲、歌手或专辑..."
+                  @focus="inputFocus = true"
+                  @blur="inputFocus = false"
+                />
+                <button
+                  v-if="inputSearchKeyWords"
+                  class="clear-btn"
+                  title="清除筛选"
+                  @click="clearToolbarSearch"
+                >
+                  ✕
+                </button>
+              </div>
+            </template>
+            <template #sort>
+              <div class="toolbar-sort">
+                <InterfaceLayout name="page.playlistSort">
+                  <template #status>
+                    <span v-if="canReorderTracks" class="reorder-hint"
+                      >可拖拽排序</span
+                    >
+                    <span
+                      v-if="inputSearchKeyWords !== searchKeyWords"
+                      class="match-count"
+                      role="status"
+                      >正在检索…</span
+                    >
+                    <span
+                      v-else-if="scanning"
+                      class="match-count"
+                      role="status"
+                    >
+                      {{ pages.progress(filteredTracks.length) }}
+                    </span>
+                  </template>
+                  <template #select>
+                    <button
+                      v-if="filteredTracks.length"
+                      class="sort-btn"
+                      :class="{ active: selectionMode }"
+                      @click="toggleSelectionMode"
+                    >
+                      {{ selectionMode ? '退出多选' : '多选' }}
+                    </button>
+                  </template>
+                  <template #options>
+                    <button
+                      v-for="opt in sortOptions"
+                      :key="opt.key"
+                      class="sort-btn"
+                      :class="{ active: sortKey === opt.key }"
+                      @click="toggleSort(opt.key)"
+                    >
+                      {{ opt.label
+                      }}<span
+                        v-if="sortKey === opt.key && opt.key !== 'default'"
+                        >{{ sortOrder === 'asc' ? ' ↑' : ' ↓' }}</span
+                      >
+                    </button>
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #tracks>
+        <div v-bind="regions.tracks">
+          <InterfaceLayout name="page.playlistTracks">
+            <template #list>
+              <TrackList
+                :id="playlist.id"
+                ref="trackList"
+                :tracks="filteredTracks"
+                :play-action="playPlaylistByID"
+                type="playlist"
+                :list-name="playlistDownloadName"
+                :sortable="canReorderTracks && !selectionMode"
+                :selection-mode="selectionMode"
+                :selected-ids="selectedTrackIds"
+                :allow-quick-select="true"
+                :extra-context-menu-item="
+                  isUserOwnPlaylist && !savingOrder && !removingSelected
+                    ? ['removeTrackFromPlaylist']
+                    : []
+                "
+                @update:selected-ids="selectedTrackIds = $event"
+                @enter-selection="selectionMode = true"
+                @remove-track="removeSelectedFromPlaylist($event)"
+                @reorder="onReorderTrack"
+              />
+            </template>
+            <template #selection>
+              <MultiSelectBar
+                :show="selectionMode"
+                :selected-count="selectedTrackObjects.length"
+                :total-count="downloadableFilteredTracks.length"
+                :all-selected="allFilteredSelected"
+                :can-download="isTauri"
+                :can-add-to-playlist="true"
+                :can-remove-from-playlist="canRemoveFromCurrentPlaylist"
+                :removing="removingSelected"
+                @select-all="selectAllFiltered"
+                @clear="clearSelection"
+                @add-to-playlist="addSelectedToPlaylist"
+                @remove-from-playlist="removeSelectedFromPlaylist()"
+                @download="downloadSelectedTracks"
+                @cancel="exitSelectionMode"
+              />
+            </template>
+            <template #loadMore>
+              <div
+                v-if="loadError || (pages && !pages.complete)"
+                class="load-more"
+              >
+                <ButtonTwoTone
+                  color="grey"
+                  :loading="pages?.loading"
+                  @click="loadError ? loadData(targetId) : pages.load(scanning)"
+                  >{{
+                    loadError || pages.error
+                      ? '加载失败，重试'
+                      : $t('explore.loadMore')
+                  }}</ButtonTwoTone
+                >
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+    </InterfaceLayout>
+    <Teleport
+      v-if="showFullDescription || showEditModal"
+      to="[data-theme-surface]"
+    >
+      <Modal
+        :show="showFullDescription"
+        :close="toggleFullDescription"
+        :show-footer="false"
+        :click-outside-hide="true"
+        title="歌单介绍"
+        >{{ playlist.description }}</Modal
+      >
+
+      <Modal
+        :show="showEditModal"
+        :close="closeEditPlaylist"
+        :click-outside-hide="true"
+        title="编辑歌单信息"
+      >
+        <div class="edit-playlist-form">
+          <label class="form-label">歌单名称</label>
+          <input
+            v-model.trim="editForm.name"
+            type="text"
+            maxlength="40"
+            class="form-input"
+            placeholder="输入歌单名称"
+          />
+          <label class="form-label">歌单简介</label>
+          <textarea
+            v-model="editForm.description"
+            rows="4"
+            maxlength="1000"
+            class="form-textarea"
+            placeholder="输入歌单介绍（选填）"
+          ></textarea>
+        </div>
+        <template #footer>
+          <button
+            class="modal-save-btn"
+            :disabled="!editForm.name || editSaving"
+            @click="saveEditPlaylist"
+          >
+            {{ editSaving ? '保存中…' : '保存' }}
+          </button>
+        </template>
+      </Modal>
+    </Teleport>
 
     <ContextMenu ref="playlistMenu">
       <!-- <div class="item">{{ $t('contextMenu.addToQueue') }}</div> -->
@@ -347,6 +500,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import PageLayout from '@/extensions/PageLayout.vue';
 import { mapActions, mapState } from 'vuex';
 import NProgress from 'nprogress';
@@ -471,6 +625,7 @@ const specialPlaylist = {
 export default {
   name: 'Playlist',
   components: {
+    InterfaceLayout,
     PageLayout,
     Cover,
     ButtonTwoTone,
@@ -479,6 +634,7 @@ export default {
     ContextMenu,
     MultiSelectBar,
   },
+  inject: { themeSurface: { default: null } },
   data() {
     return {
       pages: null,
@@ -632,6 +788,8 @@ export default {
     },
   },
   beforeUnmount() {
+    if (this.showFullDescription) this.toggleFullDescription();
+    if (this.showEditModal) this.closeEditPlaylist();
     this.invalidateData();
     this.exitSelectionMode();
   },
@@ -655,6 +813,8 @@ export default {
     });
   },
   deactivated() {
+    if (this.showFullDescription) this.toggleFullDescription();
+    if (this.showEditModal) this.closeEditPlaylist();
     this.active = false;
     this.invalidateData();
     this.searchKeyWords = this.inputSearchKeyWords;
@@ -665,6 +825,11 @@ export default {
   },
   methods: {
     ...mapActions(['showToast']),
+    playInMode(shuffle) {
+      if (!this.filteredTracks.length) return;
+      if (this.player.shuffle !== shuffle) this.player.shuffle = shuffle;
+      this.playPlaylistByID();
+    },
     playPlaylistByID(index) {
       this.pages?.play(
         this.player,

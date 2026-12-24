@@ -1,5 +1,33 @@
 <template>
+  <div v-if="banner" class="daily-banner" @click="goToDailyTracks">
+    <b aria-hidden="true">{{ date.getMonth() + 1 }}/{{ date.getDate() }}</b>
+    <div class="daily-summary">
+      <small
+        >{{ date.getMonth() + 1 }}月{{ date.getDate() }}日
+        {{ '周' + '日一二三四五六'[date.getDay()] }} · 每天 6:00 更新</small
+      >
+      <router-link to="/daily/songs" @click.stop>每日推荐</router-link>
+      <span>{{ dailySummary }}</span>
+      <button type="button" @click.stop="playDailyTracks"
+        ><svg-icon icon-class="play" />播放</button
+      >
+    </div>
+    <ol>
+      <li v-for="(line, i) in preview" :key="i"
+        ><span>0{{ i + 1 }}</span
+        >{{ line }}</li
+      >
+    </ol>
+    <div class="daily-art"
+      ><img
+        v-for="(pic, i) in art"
+        :key="i"
+        :src="$filters.resizeImage(pic, 256)"
+        alt=""
+    /></div>
+  </div>
   <div
+    v-else
     class="daily-recommend-card"
     :class="{ 'is-paused': !active || lyricsOverlayActive }"
     @click="goToDailyTracks"
@@ -36,9 +64,47 @@ const defaultCovers = [
 export default {
   name: 'DailyTracksCard',
   props: {
+    banner: Boolean,
+    date: { type: Date, default: () => new Date() },
     active: { type: Boolean, default: true },
   },
   computed: {
+    dailySummary() {
+      const artists = [
+        ...new Set(
+          this.dailyTracks
+            .slice(0, 8)
+            .map(track => track.ar?.[0]?.name)
+            .filter(Boolean)
+        ),
+      ];
+      return artists.length
+        ? artists.slice(0, 3).join('、') +
+            ' 等 ' +
+            this.dailyTracks.length +
+            ' 首'
+        : '根据你的音乐口味每日定制';
+    },
+    preview() {
+      return this.dailyTracks.length
+        ? this.dailyTracks
+            .slice(0, 3)
+            .map(t =>
+              [t.name, t.ar?.map(a => a.name).join(' / ')]
+                .filter(Boolean)
+                .join(' - ')
+            )
+        : [
+            '登录网易云查看今日专属推荐',
+            '探索为你定制的新鲜旋律',
+            '点击即可一键播放全部',
+          ];
+    },
+    art() {
+      return [1, 0].map(
+        i => this.dailyTracks[i]?.al?.picUrl || defaultCovers[i]
+      );
+    },
     ...mapState(['dailyTracks', 'lyricsOverlayActive']),
     coverUrl() {
       const fallback =
@@ -91,7 +157,7 @@ export default {
   z-index: 1;
 }
 
-img {
+.daily-recommend-card img {
   position: absolute;
   top: 0;
   left: 0;

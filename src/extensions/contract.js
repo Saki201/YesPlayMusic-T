@@ -1,9 +1,14 @@
+import { crc32 } from './pluginZip.mjs';
+export { buildStoredPluginZip } from './pluginZip.mjs';
+import { validateInterfaceView } from './interface/runtime';
+import { validateSurface } from './surface';
 import CONTRACT from '../../contracts/plugins/v1.json';
 import HOST_CAPABILITIES from '../../contracts/plugins/host-capabilities.v1.json';
 import { assetEntries, encodeThemeAssets } from './themeAssets';
+import { validateEngineManifest } from './themeV2';
 
 export const PLUGIN_CONTRACT = Object.freeze(CONTRACT);
-export const HOST_SDK_VERSION = CONTRACT.hostSdkVersion;
+export const HOST_SDK_VERSION = 3;
 export const PLUGIN_CAPABILITIES = Object.freeze(HOST_CAPABILITIES);
 
 function isPlayerViewSlot(slot) {
@@ -35,7 +40,7 @@ const LENGTH_RE = /^(0|(\d+(?:\.\d+)?)(px|rem|em|%))$/;
 export const PERMISSION_META = Object.freeze({
   'ui.layout.replace': {
     label: '重排桌面页面与导航',
-    desc: '通过内置组件编排首页、导航、歌单、专辑、搜索、音乐库和设置页',
+    desc: '可调整导航、页面、登录和设置区域、窗口控件与菜单外观。请只安装可信主题',
     risk: 'medium',
   },
   'ui.player.replace': {
@@ -146,17 +151,30 @@ export function capabilitySupportsManifest(
   }
   const hasDeclarativeView = (manifest?.contributes || []).some(
     contribution =>
-      isPlayerViewSlot(contribution?.slot) &&
+      (isPlayerViewSlot(contribution?.slot) ||
+        contribution?.slot === 'client.interface') &&
       typeof contribution.view === 'string'
   );
   const hasThemeTokens = (manifest?.contributes || []).some(
     contribution => contribution?.slot === 'theme.tokens'
   );
   const hasScript = typeof manifest?.entry?.worker === 'string';
+  if (kind === 'permissions') {
+    if (!(manifest?.manifestVersion >= 2) && id === 'visualization.read')
+      return false;
+    if (manifest?.manifestVersion >= 2) {
+      if (id === 'ui.layout.replace' && manifest.themeEngine?.layout)
+        return true;
+      if (id === 'playback.read' && manifest.themeEngine?.ambient?.enabled)
+        return true;
+    }
+  }
   return (
     (capability.surfaces.includes('client-layout') &&
-      manifest?.contributes?.some(c =>
-        Object.hasOwn(CONTRACT.clientRegions, c.slot)
+      manifest?.contributes?.some(
+        c =>
+          c.slot === 'client.interface' ||
+          Object.hasOwn(CONTRACT.clientRegions, c.slot)
       )) ||
     (hasDeclarativeView && capability.surfaces.includes('declarative-view')) ||
     (hasThemeTokens && capability.surfaces.includes('theme-tokens')) ||
@@ -397,7 +415,10 @@ export function resolveViewNode(node) {
 }
 
 // 页面区域只引用宿主组件，既不接受脚本操作，也不将用户数据传给主题。
-export function validateClientLayout(slot, root) {
+export function validateClientLayout(slot, root, manifest) {
+  if (slot === 'client.interface') return validateInterfaceView(root, manifest);
+  if (root?.surface !== undefined)
+    validateSurface(root.surface, slot, manifest);
   const regions = CONTRACT.clientRegions[slot];
   const seen = new Set();
   let count = 0;
@@ -436,7 +457,12 @@ export function validateClientLayout(slot, root) {
   return true;
 }
 
-export function validateViewTree(node, depth = 1, counter = { count: 0 }) {
+export function validateViewTree(
+  node,
+  depth = 1,
+  counter = { count: 0 },
+  manifest
+) {
   if (depth > LIMITS.maxTreeDepth) {
     throw new Error('INVALID_MANIFEST: 声明式布局嵌套层级超出上限');
   }
@@ -447,10 +473,31 @@ export function validateViewTree(node, depth = 1, counter = { count: 0 }) {
   if (!node || typeof node !== 'object' || Array.isArray(node)) {
     throw new Error('INVALID_MANIFEST: 声明式布局节点必须为对象');
   }
-  if (!ALLOWED_NODE_TYPES.has(node.type)) {
+  if (
+    !ALLOWED_NODE_TYPES.has(node.type) ||
+    (node.type === 'Glass' && !(manifest?.manifestVersion >= 2))
+  ) {
     throw new Error(`INVALID_MANIFEST: 未允许的组件类型 (${node.type})`);
   }
   resolveViewNode(node);
+  if (
+    node.type === 'Visualizer' &&
+    node.source !== undefined &&
+    !['progress', 'spectrum'].includes(node.source)
+  )
+    throw new Error('INVALID_MANIFEST: 未知的可视化数据源');
+  if (node.type === 'Visualizer' && node.source === 'spectrum') {
+    if (
+      !(manifest?.manifestVersion >= 2) ||
+      ![
+        ...(manifest.permissions || []),
+        ...(manifest.optionalPermissions || []),
+      ].includes('visualization.read')
+    )
+      throw new Error(
+        'INVALID_MANIFEST: 频谱节点需要 v2 和 visualization.read'
+      );
+  }
   if (
     node.action !== undefined &&
     !Object.hasOwn(CONTRACT.actions, node.action) &&
@@ -463,7 +510,7 @@ export function validateViewTree(node, depth = 1, counter = { count: 0 }) {
       throw new Error('INVALID_MANIFEST: children 必须是数组');
     }
     for (const child of node.children) {
-      validateViewTree(child, depth + 1, counter);
+      validateViewTree(child, depth + 1, counter, manifest);
     }
   }
   return true;
@@ -473,7 +520,7 @@ export function validateManifest(manifest, { allowBuiltin = false } = {}) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     throw new Error('INVALID_MANIFEST: 清单必须为对象');
   }
-  if (manifest.manifestVersion !== CONTRACT.manifestVersion) {
+  if (![1, 2, HOST_SDK_VERSION].includes(manifest.manifestVersion)) {
     throw new Error('INCOMPATIBLE_VERSION: 不支持的清单版本');
   }
   if (!isValidPluginId(manifest.id, allowBuiltin)) {
@@ -495,17 +542,20 @@ export function validateManifest(manifest, { allowBuiltin = false } = {}) {
     throw new Error('INVALID_MANIFEST: 插件版本号须符合 SemVer');
   }
   const sdk = manifest.sdk;
+  const version = manifest.manifestVersion;
   if (
     !sdk ||
     !Number.isInteger(sdk.min) ||
     !Number.isInteger(sdk.max) ||
     sdk.min <= 0 ||
     sdk.max < sdk.min ||
-    HOST_SDK_VERSION < sdk.min ||
-    HOST_SDK_VERSION > sdk.max
+    version < sdk.min ||
+    version > sdk.max
   ) {
     throw new Error(
-      'INCOMPATIBLE_VERSION: 插件声明的 SDK 版本范围与当前宿主 v1 不兼容'
+      'INCOMPATIBLE_VERSION: 插件声明的 SDK 版本范围与当前宿主 v' +
+        version +
+        ' 不兼容'
     );
   }
   if (
@@ -525,6 +575,7 @@ export function validateManifest(manifest, { allowBuiltin = false } = {}) {
   const optPerms = Array.isArray(manifest.optionalPermissions)
     ? manifest.optionalPermissions
     : [];
+  validateEngineManifest(manifest, perms, optPerms);
   for (const perm of [...perms, ...optPerms]) {
     if (!ALLOWED_PERMISSIONS.has(perm)) {
       throw new Error(`INVALID_MANIFEST: 未知权限标识 (${perm})`);
@@ -545,6 +596,11 @@ export function validateManifest(manifest, { allowBuiltin = false } = {}) {
   const hasWorker = typeof workerEntry === 'string' && workerEntry.length > 0;
   const reqSet = new Set(perms);
   for (const contrib of manifest.contributes) {
+    if (
+      contrib?.slot === 'client.interface' &&
+      (manifest.manifestVersion !== 3 || contrib.platform !== 'desktop')
+    )
+      throw new Error('INCOMPATIBLE_VERSION: 界面模板需要桌面 v3 协议');
     const slotMeta = CONTRACT.slots[contrib?.slot];
     if (!slotMeta) {
       throw new Error(`INVALID_MANIFEST: 未允许的槽位 (${contrib?.slot})`);
@@ -650,24 +706,6 @@ export function migrateConfigCopy(oldVersion, oldValues, targetSpec = {}) {
 }
 
 // ── 轻量浏览器侧 ZIP（Stored + raw Deflate）解包与校验，供 Web / 测试导入 .ypmplugin ──
-
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(bytes) {
-  let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
 
 async function inflateRawBounded(bytes, maxLen) {
   if (typeof DecompressionStream === 'undefined') {
@@ -851,9 +889,12 @@ export async function validatePluginArchive(buffer) {
         throw new Error(`INVALID_MANIFEST: 缺少声明的视图文件 (${norm})`);
       }
       const parsed = JSON.parse(decoder.decode(files[norm]));
-      if (Object.hasOwn(CONTRACT.clientRegions, contrib.slot))
-        validateClientLayout(contrib.slot, parsed);
-      else validateViewTree(parsed);
+      if (
+        contrib.slot === 'client.interface' ||
+        Object.hasOwn(CONTRACT.clientRegions, contrib.slot)
+      )
+        validateClientLayout(contrib.slot, parsed, manifest);
+      else validateViewTree(parsed, 1, { count: 0 }, manifest);
       views[norm] = parsed;
     }
     if (contrib.tokens) {
@@ -896,63 +937,4 @@ export async function validatePluginArchive(buffer) {
     scripts,
     unsupportedOptionalPermissions,
   };
-}
-
-/** 构造 Stored-mode `.ypmplugin` ZIP 二进制（供测试与本地导出使用） */
-export function buildStoredPluginZip(fileMap) {
-  const encoder = new TextEncoder();
-  const entries = Object.entries(fileMap).map(([name, val]) => ({
-    nameBytes: encoder.encode(name),
-    content:
-      val instanceof Uint8Array
-        ? val
-        : encoder.encode(typeof val === 'string' ? val : JSON.stringify(val)),
-  }));
-  const parts = [];
-  const cdParts = [];
-  let offset = 0;
-  for (const { nameBytes, content } of entries) {
-    const crc = crc32(content);
-    const lfh = new Uint8Array(30 + nameBytes.length);
-    const lv = new DataView(lfh.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint32(14, crc, true);
-    lv.setUint32(18, content.length, true);
-    lv.setUint32(22, content.length, true);
-    lv.setUint16(26, nameBytes.length, true);
-    lfh.set(nameBytes, 30);
-    parts.push(lfh, content);
-
-    const cd = new Uint8Array(46 + nameBytes.length);
-    const cv = new DataView(cd.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, (3 << 8) | 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint32(16, crc, true);
-    cv.setUint32(20, content.length, true);
-    cv.setUint32(24, content.length, true);
-    cv.setUint16(28, nameBytes.length, true);
-    cv.setUint32(42, offset, true);
-    cd.set(nameBytes, 46);
-    cdParts.push(cd);
-    offset += lfh.length + content.length;
-  }
-  const cdSize = cdParts.reduce((sum, b) => sum + b.length, 0);
-  const eocd = new Uint8Array(22);
-  const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
-  ev.setUint32(12, cdSize, true);
-  ev.setUint32(16, offset, true);
-
-  const total = offset + cdSize + eocd.length;
-  const result = new Uint8Array(total);
-  let cursor = 0;
-  for (const chunk of [...parts, ...cdParts, eocd]) {
-    result.set(chunk, cursor);
-    cursor += chunk.length;
-  }
-  return result;
 }

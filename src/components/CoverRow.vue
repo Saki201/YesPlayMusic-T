@@ -7,69 +7,128 @@
       :class="{ artist: type === 'artist' }"
       @contextmenu.prevent="openCardMenu($event, item)"
     >
-      <Cover
-        :id="item.id"
-        :image-url="getImageUrl(item)"
-        :type="type"
-        :play-button-size="type === 'artist' ? 26 : playButtonSize"
-      />
-      <div class="text">
-        <div v-if="showPlayCount" class="info">
-          <span class="play-count"
-            ><svg-icon icon-class="play" />{{
-              $filters.formatPlayCount(item.playCount)
-            }}
-          </span>
-        </div>
-        <div class="title" :style="{ fontSize: subTextFontSize }">
-          <span v-if="isExplicit(item)" class="explicit-symbol"
-            ><ExplicitSymbol
-          /></span>
-          <span v-if="isPrivacy(item)" class="lock-icon">
-            <svg-icon icon-class="lock"
-          /></span>
-          <router-link :to="getTitleLink(item)">{{ item.name }}</router-link>
-        </div>
-        <div v-if="type !== 'artist' && subText !== 'none'" class="info">
-          <router-link
-            v-if="getArtistSubLink(item)"
-            :to="getArtistSubLink(item).to"
-            >{{ getArtistSubLink(item).name }}</router-link
-          >
-          <span v-else>{{ getSubText(item) }}</span>
-        </div>
-      </div>
+      <InterfaceLayout
+        name="cover.card"
+        :values="{ title: item.name, kind: type, playCount: item.playCount }"
+        :actions="{ open: () => $router.push(getTitleLink(item)) }"
+      >
+        <template #art>
+          <Cover
+            :id="item.id"
+            :image-url="getImageUrl(item)"
+            :type="type"
+            :play-button-size="type === 'artist' ? 26 : playButtonSize"
+          />
+        </template>
+        <template #caption>
+          <div class="text">
+            <InterfaceLayout
+              name="cover.caption"
+              :values="{
+                title: item.name,
+                kind: type,
+                playCount: item.playCount,
+              }"
+            >
+              <template #count>
+                <div v-if="showPlayCount" class="info">
+                  <span class="play-count"
+                    ><svg-icon icon-class="play" />{{
+                      $filters.formatPlayCount(item.playCount)
+                    }}
+                  </span>
+                </div>
+              </template>
+              <template #title>
+                <div class="title" :style="{ fontSize: subTextFontSize }">
+                  <span v-if="isExplicit(item)" class="explicit-symbol"
+                    ><ExplicitSymbol
+                  /></span>
+                  <span v-if="isPrivacy(item)" class="lock-icon">
+                    <svg-icon icon-class="lock"
+                  /></span>
+                  <router-link :to="getTitleLink(item)">{{
+                    item.name
+                  }}</router-link>
+                </div>
+              </template>
+              <template #subtitle>
+                <div
+                  v-if="type !== 'artist' && subText !== 'none'"
+                  class="info"
+                >
+                  <router-link
+                    v-if="getArtistSubLink(item)"
+                    :to="getArtistSubLink(item).to"
+                    >{{ getArtistSubLink(item).name }}</router-link
+                  >
+                  <span v-else>{{ getSubText(item) }}</span>
+                </div>
+              </template>
+            </InterfaceLayout>
+          </div>
+        </template>
+      </InterfaceLayout>
     </div>
 
     <ContextMenu ref="cardMenu">
-      <div v-if="menuItem" class="item-info">
-        <img :src="getImageUrl(menuItem)" loading="lazy" />
-        <div class="info">
-          <div class="title">{{ menuItem.name }}</div>
-          <div class="subtitle">{{ menuTypeLabel }}</div>
-        </div>
-      </div>
-      <hr />
-      <div class="item" @click="playCard">立即播放</div>
-      <div class="item" @click="enqueueCard">添加到播放队列</div>
-      <div class="item" @click="openCardDetail">打开详情页</div>
-      <hr />
-      <div v-if="canToggleLikeCard" class="item" @click="toggleLikeCard">
-        {{ isCardLiked ? '取消收藏' : '收藏到音乐库' }}
-      </div>
-      <div class="item" @click="copyCardLink">复制链接</div>
-      <div
-        v-if="isOwnCustomPlaylist"
-        class="item danger"
-        @click="deleteOwnPlaylist"
+      <InterfaceLayout
+        name="cover.menu"
+        :values="{ title: menuItem?.name, kind: type, liked: isCardLiked }"
+        :actions="{
+          play: playCard,
+          enqueue: enqueueCard,
+          open: openCardDetail,
+        }"
       >
-        删除歌单
-      </div>
+        <template #summary>
+          <div v-if="menuItem" class="item-info">
+            <img :src="getImageUrl(menuItem)" loading="lazy" />
+            <div class="info">
+              <div class="title">{{ menuItem.name }}</div>
+              <div class="subtitle">{{ menuTypeLabel }}</div>
+            </div>
+          </div>
+        </template>
+        <template #summaryDivider>
+          <hr />
+        </template>
+        <template #play>
+          <div class="item" @click="playCard">立即播放</div>
+        </template>
+        <template #enqueue>
+          <div class="item" @click="enqueueCard">添加到播放队列</div>
+        </template>
+        <template #details>
+          <div class="item" @click="openCardDetail">打开详情页</div>
+        </template>
+        <template #actionsDivider>
+          <hr />
+        </template>
+        <template #like>
+          <div v-if="canToggleLikeCard" class="item" @click="toggleLikeCard">
+            {{ isCardLiked ? '取消收藏' : '收藏到音乐库' }}
+          </div>
+        </template>
+        <template #copyLink>
+          <div class="item" @click="copyCardLink">复制链接</div>
+        </template>
+        <template #deletePlaylist>
+          <div
+            v-if="isOwnCustomPlaylist"
+            class="item danger"
+            @click="deleteOwnPlaylist"
+          >
+            删除歌单
+          </div>
+        </template>
+      </InterfaceLayout>
     </ContextMenu>
   </div>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { mapActions, mapState } from 'vuex';
 import Cover from '@/components/Cover.vue';
 import ExplicitSymbol from '@/components/ExplicitSymbol.vue';
@@ -87,11 +146,7 @@ import locale from '@/locale';
 
 export default {
   name: 'CoverRow',
-  components: {
-    Cover,
-    ExplicitSymbol,
-    ContextMenu,
-  },
+  components: { InterfaceLayout, Cover, ExplicitSymbol, ContextMenu },
   props: {
     items: { type: Array, required: true },
     type: { type: String, required: true },

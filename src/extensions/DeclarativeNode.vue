@@ -7,6 +7,10 @@
     :class="[
       `ext-dir-${node.type.toLowerCase()}`,
       node.variant ? `ext-var-${safeClass(node.variant)}` : '',
+      {
+        'has-shared-cover':
+          depth === 1 && ctx.motion?.sharedCover && ctx.focused != null,
+      },
     ]"
     :style="containerStyle"
   >
@@ -19,7 +23,12 @@
     />
   </div>
 
-  <div v-else-if="node.type === 'Card'" class="ext-card" :style="cardStyle">
+  <div
+    v-else-if="node.type === 'Card' || node.type === 'Glass'"
+    class="ext-card"
+    :class="{ 'ext-glass': node.type === 'Glass' }"
+    :style="cardStyle"
+  >
     <DeclarativeNode
       v-for="(child, idx) in children"
       :key="child.type + ':' + idx"
@@ -102,7 +111,18 @@
     }"
   >
     <button
-      v-if="node.showExtras && ctx.canReadPlayback"
+      v-if="modeButton && ctx.canReadPlayback"
+      type="button"
+      class="ext-icon-btn ext-play-mode"
+      :title="playMode.label"
+      :aria-label="playMode.label + '，切换播放模式'"
+      :disabled="!ctx.canPerform('playback.control')"
+      @click="ctx.cyclePlayMode()"
+    >
+      <svg-icon :icon-class="playMode.icon" />
+    </button>
+    <button
+      v-else-if="node.showExtras && ctx.canReadPlayback"
       type="button"
       class="ext-icon-btn"
       :class="{ 'is-active': ctx.snapshot.shuffle }"
@@ -151,7 +171,7 @@
       <svg-icon icon-class="next" />
     </button>
     <button
-      v-if="node.showExtras && ctx.canReadPlayback"
+      v-if="!modeButton && node.showExtras && ctx.canReadPlayback"
       type="button"
       class="ext-icon-btn"
       :class="{ 'is-active': ctx.snapshot.repeatMode !== 'off' }"
@@ -192,6 +212,11 @@
       <input
         type="range"
         class="ext-slider"
+        :style="{
+          '--filled':
+            Math.min(100, (displayMs * 100) / (ctx.snapshot.durationMs || 1)) +
+            '%',
+        }"
         :min="0"
         :max="Math.max(1000, ctx.snapshot.durationMs || 0)"
         :value="displayMs"
@@ -223,6 +248,10 @@
     <input
       type="range"
       class="ext-slider ext-vol-slider"
+      :style="{
+        '--filled':
+          (ctx.snapshot.muted ? 0 : (ctx.snapshot.volume ?? 1) * 100) + '%',
+      }"
       min="0"
       max="100"
       :value="Math.round((ctx.snapshot.volume ?? 1) * 100)"
@@ -230,13 +259,22 @@
       aria-label="音量"
       @input="onVolumeInput"
     />
+    <svg-icon
+      v-if="node.variant === 'scale'"
+      class="ext-volume-max"
+      icon-class="volume"
+      aria-hidden="true"
+    />
   </div>
 
   <div
     v-else-if="node.type === 'LyricsView'"
     ref="lyricsViewport"
     class="ext-lyrics"
-    :class="{ 'is-compact': Boolean(node.compact) }"
+    :class="{
+      'is-compact': Boolean(node.compact),
+      'uses-spring': ctx.motion?.spring,
+    }"
   >
     <div v-if="!ctx.canReadLyrics" class="ext-lyrics-empty">
       未授予 lyrics.read 权限，已隐藏歌词内容
@@ -247,17 +285,35 @@
     <div v-else class="ext-lyrics-list">
       <button
         v-for="item in visibleLyrics"
+        :id="linePrefix ? linePrefix + item.idx : undefined"
         :key="item.idx"
         type="button"
         class="ext-lyric-line"
         :class="{
-          'is-active': item.idx === ctx.lyrics.activeIndex,
-          'is-past': item.idx < ctx.lyrics.activeIndex,
+          'is-active': item.idx === activeIndex,
+          'is-past': item.idx < activeIndex,
         }"
         :disabled="!ctx.canSeek"
         @click="ctx.seekToMs(Math.round(item.line.time * 1000))"
       >
-        <span class="ext-lyric-main">{{ item.line.content }}</span>
+        <span
+          v-if="
+            wordHighlight &&
+            !reducedMotion &&
+            item.idx === activeIndex &&
+            item.line.words?.length &&
+            item.line.words.length <= 256
+          "
+          class="ext-lyric-main"
+        >
+          <span
+            v-for="(word, index) in item.line.words"
+            :key="index"
+            class="yrc-word"
+            >{{ word.txt }}</span
+          >
+        </span>
+        <span v-else class="ext-lyric-main">{{ item.line.content }}</span>
         <span v-if="item.subline" class="ext-lyric-sub">
           {{ item.subline }}
         </span>
@@ -280,11 +336,27 @@
     v-else-if="node.type === 'ActionButton'"
     type="button"
     class="ext-action-btn"
+    :data-action="node.action"
+    :class="{
+      'is-liked': node.action === 'playback.like' && ctx.track.liked,
+      'is-active':
+        node.action === 'playback.toggleShuffle' &&
+        ctx.canReadPlayback &&
+        ctx.snapshot.shuffle,
+    }"
     :disabled="Boolean(node.action) && !ctx.canPerform(node.action)"
     :aria-label="node.label || node.action || '操作'"
     @click="node.action && ctx.runAction(node.action)"
   >
-    <svg-icon v-if="safeIcon" :icon-class="safeIcon" class="ext-action-icon" />
+    <svg-icon
+      v-if="safeIcon"
+      :icon-class="
+        node.action === 'playback.like' && ctx.track.liked
+          ? 'heart-solid'
+          : safeIcon
+      "
+      class="ext-action-icon"
+    />
     <span>{{ node.label || '' }}</span>
   </button>
 </template>
@@ -292,6 +364,8 @@
 <script>
 import { PLUGIN_CONTRACT, resolveViewNode } from '@/extensions/contract';
 import ThemeVisualizer from './ThemeVisualizer.vue';
+import { flyCover } from './themeSpring';
+import { lyricPrefix, watchThemeLyrics } from './themeLyrics';
 
 const SAFE_ICONS = new Set([
   'list',
@@ -321,6 +395,7 @@ function safeCssLen(raw) {
 export default {
   name: 'DeclarativeNode',
   components: { ThemeVisualizer },
+  inject: { themeSurface: { default: null } },
   props: {
     node: { type: Object, required: true },
     ctx: { type: Object, required: true },
@@ -329,9 +404,26 @@ export default {
   data() {
     return {
       draggingMs: null,
+      ...(this.node.type === 'LyricsView' && {
+        linePrefix: this.ctx.motion?.wordHighlight ? lyricPrefix() : '',
+        wordIndex: null,
+        reducedMotion: false,
+      }),
     };
   },
   computed: {
+    modeButton() {
+      return this.node.variant === 'mode';
+    },
+    playMode() {
+      const { shuffle, repeatMode } = this.ctx.snapshot;
+      if (shuffle) return { label: '随机播放', icon: 'shuffle' };
+      if (repeatMode === 'one') return { label: '单曲循环', icon: 'repeat-1' };
+      return {
+        label: repeatMode === 'all' ? '列表循环' : '顺序播放',
+        icon: 'repeat',
+      };
+    },
     children() {
       if (this.depth >= PLUGIN_CONTRACT.limits.maxTreeDepth) return [];
       const mode = this.ctx.focused ? 'focus' : 'lyrics';
@@ -431,11 +523,27 @@ export default {
         ? this.draggingMs
         : this.ctx.positionMs || 0;
     },
+    wordHighlight() {
+      if (
+        !this.ctx.motion?.wordHighlight ||
+        !this.ctx.canReadLyrics ||
+        !this.ctx.canReadPlayback
+      )
+        return false;
+      const length =
+        this.ctx.lyrics.lines[this.ctx.lyrics.activeIndex]?.words?.length;
+      return Boolean(length && length <= 256);
+    },
+    activeIndex() {
+      return this.wordHighlight && !this.reducedMotion && this.wordIndex != null
+        ? this.wordIndex
+        : this.ctx.lyrics.activeIndex;
+    },
     visibleLyrics() {
       const lines = this.ctx.lyrics.lines || [];
       if (!lines.length) return [];
       const limit = Math.max(3, Math.min(24, Number(this.node.maxLines || 12)));
-      const active = Math.max(0, this.ctx.lyrics.activeIndex || 0);
+      const active = Math.max(0, this.activeIndex || 0);
       const half = Math.floor(limit / 2);
       const start = Math.max(0, Math.min(lines.length - limit, active - half));
       const end = Math.min(lines.length, start + limit);
@@ -453,7 +561,54 @@ export default {
     },
   },
   mounted() {
+    if (
+      this.depth === 1 &&
+      this.ctx.motion?.sharedCover &&
+      this.ctx.focused != null
+    ) {
+      const preference = window.matchMedia?.(
+        '(prefers-reduced-motion: reduce)'
+      );
+      let flight;
+      let revision = 0;
+      const stop = () => {
+        revision++;
+        flight?.cancel();
+      };
+      this.$watch(
+        () => this.ctx.focused,
+        () => {
+          const from = this.$el
+            .querySelector?.('.ext-cover')
+            ?.getBoundingClientRect();
+          stop();
+          if (preference?.matches || !from || !this.ctx.visible) return;
+          const current = revision;
+          this.$nextTick(() => {
+            if (current === revision && this.ctx.visible) {
+              flight = flyCover(this.$el.querySelector?.('.ext-cover'), from);
+            }
+          });
+        }
+      );
+      preference?.addEventListener('change', stop);
+      this.stopCover = () => {
+        preference?.removeEventListener('change', stop);
+        stop();
+      };
+    }
     if (this.node.type !== 'LyricsView') return;
+    if (
+      this.ctx.motion?.spring ||
+      this.ctx.motion?.wordHighlight ||
+      this.ctx.motion?.lyricAnchor != null
+    ) {
+      this.stopLyrics = watchThemeLyrics(
+        this,
+        window.matchMedia?.('(prefers-reduced-motion: reduce)')
+      );
+      return;
+    }
     this.$watch(
       () =>
         this.node.follow === true &&
@@ -462,6 +617,10 @@ export default {
       this.centerLyric,
       { immediate: true, flush: 'post' }
     );
+  },
+  beforeUnmount() {
+    this.stopCover?.();
+    this.stopLyrics?.();
   },
   methods: {
     centerLyric(index) {
@@ -485,7 +644,7 @@ export default {
       const total = Math.max(0, Math.floor(Number(ms || 0) / 1000));
       const m = Math.floor(total / 60);
       const s = total % 60;
-      return `${m}:${String(s).padStart(2, '0')}`;
+      return `${this.themeSurface?.padMinutes ? String(m).padStart(2, '0') : m}:${String(s).padStart(2, '0')}`;
     },
     onSeekInput(e) {
       this.draggingMs = Number(e.target.value);
@@ -523,6 +682,9 @@ export default {
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
+}
+.has-shared-cover > :is(.ext-var-duet, .ext-var-focus) {
+  animation: none !important;
 }
 .ext-var-duet {
   width: 100%;
@@ -894,6 +1056,28 @@ export default {
   flex-direction: column;
   gap: 10px;
 }
+.ext-lyrics.uses-spring {
+  overflow-anchor: none;
+  overflow-x: hidden;
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .ext-lyric-main .yrc-word {
+    background: linear-gradient(
+      90deg,
+      var(--ypm-plugin-accent, var(--color-primary)) var(--wp, 0%),
+      color-mix(
+          in srgb,
+          var(--ypm-plugin-text, var(--color-text)) 52%,
+          transparent
+        )
+        var(--wp, 0%)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    white-space: pre-wrap;
+  }
+}
 .ext-lyric-line {
   display: flex;
   flex-direction: column;
@@ -963,6 +1147,10 @@ export default {
     opacity: 0.35;
     cursor: not-allowed;
   }
+}
+.ext-volume-max {
+  width: 15px;
+  height: 15px;
 }
 .ext-action-icon {
   width: 14px;

@@ -7,169 +7,262 @@
     :inactive="filteredMoreAlbums.length ? '' : 'related'"
     @reflow="syncTrackLists"
   >
-    <div v-bind="regions.hero" class="playlist-info">
-      <Cover
-        :id="album.id"
-        :image-url="$filters.resizeImage(album.picUrl, 512)"
-        :show-play-button="true"
-        :always-show-shadow="true"
-        :click-cover-to-play="true"
-        :fixed-size="288"
-        type="album"
-        :cover-hover="false"
-        :play-button-size="18"
-        @click.right="openMenu"
-      />
-      <div class="info">
-        <div class="title" @click.right="openMenu"> {{ title }}</div>
-        <div v-if="subtitle !== ''" class="subtitle" @click.right="openMenu">{{
-          subtitle
-        }}</div>
-        <div class="artist">
-          <span v-if="album.artist.id !== 104700">
-            <span>{{ $filters.formatAlbumType(album.type, album) }} by </span
-            ><router-link :to="`/artist/${album.artist.id}`">{{
-              album.artist.name
-            }}</router-link></span
-          >
-          <span v-else>Compilation by Various Artists</span>
+    <InterfaceLayout
+      name="page.album"
+      :values="{
+        count: tracks.length,
+        selecting: selectionMode,
+        discs: tracksByDisc.length,
+      }"
+      :actions="{ toggleSelection: toggleSelectionMode }"
+    >
+      <template #hero>
+        <div v-bind="regions.hero" class="playlist-info">
+          <InterfaceLayout name="page.albumHero">
+            <template #cover>
+              <Cover
+                :id="album.id"
+                :image-url="$filters.resizeImage(album.picUrl, 512)"
+                :show-play-button="true"
+                :always-show-shadow="themeSurface?.album?.shadow !== false"
+                :click-cover-to-play="true"
+                :fixed-size="themeSurface?.album?.coverSize || 288"
+                type="album"
+                :cover-hover="false"
+                :play-button-size="18"
+                @click.right="openMenu"
+              />
+            </template>
+            <template #info>
+              <div class="info">
+                <InterfaceLayout
+                  name="page.albumInfo"
+                  :values="{ title, subtitle, count: tracks.length }"
+                  :actions="{ showDescription: toggleFullDescription }"
+                >
+                  <template #badge>
+                    <span
+                      v-if="themeSurface?.album?.badge"
+                      class="category-badge"
+                      >{{ themeSurface?.album?.badge }}</span
+                    >
+                  </template>
+                  <template #title>
+                    <div class="title" @click.right="openMenu">
+                      {{ title }}</div
+                    >
+                  </template>
+                  <template #subtitle>
+                    <div
+                      v-if="subtitle !== ''"
+                      class="subtitle"
+                      @click.right="openMenu"
+                      >{{ subtitle }}</div
+                    >
+                  </template>
+                  <template #artist>
+                    <div class="artist">
+                      <span v-if="album.artist.id !== 104700">
+                        <span
+                          >{{
+                            $filters.formatAlbumType(album.type, album)
+                          }}
+                          by </span
+                        ><router-link :to="`/artist/${album.artist.id}`">{{
+                          album.artist.name
+                        }}</router-link></span
+                      >
+                      <span v-else>Compilation by Various Artists</span>
+                    </div>
+                  </template>
+                  <template #summary>
+                    <div class="date-and-count">
+                      <span
+                        v-if="(album.mark & 1048576) === 1048576"
+                        class="explicit-symbol"
+                        ><ExplicitSymbol
+                      /></span>
+                      <span :title="$filters.formatDate(album.publishTime)">{{
+                        new Date(album.publishTime).getFullYear()
+                      }}</span>
+                      <span> · {{ album.size }} {{ $t('common.songs') }}</span
+                      >,
+                      {{ $filters.formatTime(albumTime, 'Human') }}
+                    </div>
+                  </template>
+                  <template #description>
+                    <div class="description" @click="toggleFullDescription">
+                      {{ album.description }}
+                    </div>
+                  </template>
+                  <template #actions>
+                    <div class="buttons" style="margin-top: 32px">
+                      <InterfaceLayout
+                        name="page.albumActions"
+                        :values="{ selecting: selectionMode }"
+                        :actions="{ toggleSelection: toggleSelectionMode }"
+                      >
+                        <template #play>
+                          <ButtonTwoTone
+                            icon-class="play"
+                            @click="playAlbumByID(album.id)"
+                          >
+                            {{ $t('common.play') }}
+                          </ButtonTwoTone>
+                        </template>
+                        <template #save>
+                          <ButtonTwoTone
+                            :icon-class="
+                              dynamicDetail.isSub ? 'heart-solid' : 'heart'
+                            "
+                            :icon-button="true"
+                            :horizontal-padding="0"
+                            :color="dynamicDetail.isSub ? 'blue' : 'grey'"
+                            :text-color="dynamicDetail.isSub ? '#335eea' : ''"
+                            :background-color="
+                              dynamicDetail.isSub
+                                ? 'var(--color-secondary-bg)'
+                                : ''
+                            "
+                            @click="likeAlbum"
+                          >
+                          </ButtonTwoTone>
+                        </template>
+                        <template #select>
+                          <ButtonTwoTone
+                            v-if="tracks.length"
+                            icon-class="list"
+                            :color="selectionMode ? 'blue' : 'grey'"
+                            @click="toggleSelectionMode"
+                          >
+                            {{ selectionMode ? '退出多选' : '多选' }}
+                          </ButtonTwoTone>
+                        </template>
+                        <template #more>
+                          <ButtonTwoTone
+                            icon-class="more"
+                            :icon-button="true"
+                            :horizontal-padding="0"
+                            color="grey"
+                            @click="openMenu"
+                          >
+                          </ButtonTwoTone>
+                        </template>
+                      </InterfaceLayout>
+                    </div>
+                  </template>
+                </InterfaceLayout>
+              </div>
+            </template>
+          </InterfaceLayout>
         </div>
-        <div class="date-and-count">
-          <span
-            v-if="(album.mark & 1048576) === 1048576"
-            class="explicit-symbol"
-            ><ExplicitSymbol
-          /></span>
-          <span :title="$filters.formatDate(album.publishTime)">{{
-            new Date(album.publishTime).getFullYear()
-          }}</span>
-          <span> · {{ album.size }} {{ $t('common.songs') }}</span
-          >,
-          {{ $filters.formatTime(albumTime, 'Human') }}
+      </template>
+      <template #tracks>
+        <div v-if="tracksByDisc.length > 1" v-bind="regions.tracks">
+          <div v-for="item in tracksByDisc" :key="item.disc">
+            <h2 class="disc">Disc {{ item.disc }}</h2>
+            <TrackList
+              :id="album.id"
+              ref="trackList"
+              :tracks="item.tracks"
+              :type="'album'"
+              :list-name="album.name || ''"
+              :album-object="album"
+              :selection-mode="selectionMode"
+              :selected-ids="selectedTrackIds"
+              :allow-quick-select="true"
+              @update:selected-ids="selectedTrackIds = $event"
+              @enter-selection="selectionMode = true"
+            />
+          </div>
         </div>
-        <div class="description" @click="toggleFullDescription">
+        <div v-else v-bind="regions.tracks">
+          <TrackList
+            :id="album.id"
+            ref="trackList"
+            :tracks="tracks"
+            :type="'album'"
+            :list-name="album.name || ''"
+            :album-object="album"
+            :selection-mode="selectionMode"
+            :selected-ids="selectedTrackIds"
+            :allow-quick-select="true"
+            @update:selected-ids="selectedTrackIds = $event"
+            @enter-selection="selectionMode = true"
+          />
+        </div>
+      </template>
+      <template #selection>
+        <MultiSelectBar
+          :show="selectionMode"
+          :selected-count="selectedTrackObjects.length"
+          :total-count="downloadableTracks.length"
+          :all-selected="allTracksSelected"
+          :can-download="isTauri"
+          :can-add-to-playlist="true"
+          :can-remove-from-playlist="false"
+          @select-all="selectAllTracks"
+          @clear="clearSelection"
+          @add-to-playlist="addSelectedToPlaylist"
+          @download="downloadSelectedTracks"
+          @cancel="exitSelectionMode"
+        />
+      </template>
+      <template #credits>
+        <div v-bind="regions.credits" class="extra-info">
+          <InterfaceLayout name="page.albumCredits">
+            <template #time>
+              <div class="album-time"></div>
+            </template>
+            <template #date>
+              <div class="release-date">
+                {{ $t('album.released') }}
+                {{ $filters.formatDate(album.publishTime, 'MMMM D, YYYY') }}
+              </div>
+            </template>
+            <template #company>
+              <div v-if="album.company" class="copyright">
+                © {{ album.company }}
+              </div>
+            </template>
+          </InterfaceLayout>
+        </div>
+      </template>
+      <template #related>
+        <div
+          v-if="filteredMoreAlbums.length !== 0"
+          v-bind="regions.related"
+          class="more-by"
+        >
+          <div class="section-title">
+            More by
+            <router-link :to="`/artist/${album.artist.id}`"
+              >{{ album.artist.name }}
+            </router-link>
+          </div>
+          <div>
+            <CoverRow
+              type="album"
+              :items="filteredMoreAlbums"
+              sub-text="albumType+releaseYear"
+            />
+          </div>
+        </div>
+      </template>
+    </InterfaceLayout>
+    <Teleport v-if="showFullDescription" to="[data-theme-surface]">
+      <Modal
+        show
+        :close="toggleFullDescription"
+        :show-footer="false"
+        :click-outside-hide="true"
+        :title="$t('album.albumDesc')"
+      >
+        <p class="description-fulltext">
           {{ album.description }}
-        </div>
-        <div class="buttons" style="margin-top: 32px">
-          <ButtonTwoTone icon-class="play" @click="playAlbumByID(album.id)">
-            {{ $t('common.play') }}
-          </ButtonTwoTone>
-          <ButtonTwoTone
-            :icon-class="dynamicDetail.isSub ? 'heart-solid' : 'heart'"
-            :icon-button="true"
-            :horizontal-padding="0"
-            :color="dynamicDetail.isSub ? 'blue' : 'grey'"
-            :text-color="dynamicDetail.isSub ? '#335eea' : ''"
-            :background-color="
-              dynamicDetail.isSub ? 'var(--color-secondary-bg)' : ''
-            "
-            @click="likeAlbum"
-          >
-          </ButtonTwoTone>
-          <ButtonTwoTone
-            v-if="tracks.length"
-            icon-class="list"
-            :color="selectionMode ? 'blue' : 'grey'"
-            @click="toggleSelectionMode"
-          >
-            {{ selectionMode ? '退出多选' : '多选' }}
-          </ButtonTwoTone>
-          <ButtonTwoTone
-            icon-class="more"
-            :icon-button="true"
-            :horizontal-padding="0"
-            color="grey"
-            @click="openMenu"
-          >
-          </ButtonTwoTone>
-        </div>
-      </div>
-    </div>
-    <div v-if="tracksByDisc.length > 1" v-bind="regions.tracks">
-      <div v-for="item in tracksByDisc" :key="item.disc">
-        <h2 class="disc">Disc {{ item.disc }}</h2>
-        <TrackList
-          :id="album.id"
-          ref="trackList"
-          :tracks="item.tracks"
-          :type="'album'"
-          :list-name="album.name || ''"
-          :album-object="album"
-          :selection-mode="selectionMode"
-          :selected-ids="selectedTrackIds"
-          :allow-quick-select="true"
-          @update:selected-ids="selectedTrackIds = $event"
-          @enter-selection="selectionMode = true"
-        />
-      </div>
-    </div>
-    <div v-else v-bind="regions.tracks">
-      <TrackList
-        :id="album.id"
-        ref="trackList"
-        :tracks="tracks"
-        :type="'album'"
-        :list-name="album.name || ''"
-        :album-object="album"
-        :selection-mode="selectionMode"
-        :selected-ids="selectedTrackIds"
-        :allow-quick-select="true"
-        @update:selected-ids="selectedTrackIds = $event"
-        @enter-selection="selectionMode = true"
-      />
-    </div>
-    <MultiSelectBar
-      :show="selectionMode"
-      :selected-count="selectedTrackObjects.length"
-      :total-count="downloadableTracks.length"
-      :all-selected="allTracksSelected"
-      :can-download="isTauri"
-      :can-add-to-playlist="true"
-      :can-remove-from-playlist="false"
-      @select-all="selectAllTracks"
-      @clear="clearSelection"
-      @add-to-playlist="addSelectedToPlaylist"
-      @download="downloadSelectedTracks"
-      @cancel="exitSelectionMode"
-    />
-    <div v-bind="regions.credits" class="extra-info">
-      <div class="album-time"></div>
-      <div class="release-date">
-        {{ $t('album.released') }}
-        {{ $filters.formatDate(album.publishTime, 'MMMM D, YYYY') }}
-      </div>
-      <div v-if="album.company" class="copyright"> © {{ album.company }} </div>
-    </div>
-    <div
-      v-if="filteredMoreAlbums.length !== 0"
-      v-bind="regions.related"
-      class="more-by"
-    >
-      <div class="section-title">
-        More by
-        <router-link :to="`/artist/${album.artist.id}`"
-          >{{ album.artist.name }}
-        </router-link>
-      </div>
-      <div>
-        <CoverRow
-          type="album"
-          :items="filteredMoreAlbums"
-          sub-text="albumType+releaseYear"
-        />
-      </div>
-    </div>
-    <Modal
-      :show="showFullDescription"
-      :close="toggleFullDescription"
-      :show-footer="false"
-      :click-outside-hide="true"
-      :title="$t('album.albumDesc')"
-    >
-      <p class="description-fulltext">
-        {{ album.description }}
-      </p>
-    </Modal>
+        </p>
+      </Modal>
+    </Teleport>
     <ContextMenu ref="albumMenu">
       <!-- <div class="item">{{ $t('contextMenu.addToQueue') }}</div> -->
       <div class="item" @click="likeAlbum(true)">{{
@@ -191,6 +284,7 @@
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import PageLayout from '@/extensions/PageLayout.vue';
 import { mapActions, mapState } from 'vuex';
 import { getArtistAlbum } from '@/api/artist';
@@ -222,6 +316,7 @@ import Modal from '@/components/Modal.vue';
 export default {
   name: 'Album',
   components: {
+    InterfaceLayout,
     PageLayout,
     Cover,
     ButtonTwoTone,
@@ -232,6 +327,7 @@ export default {
     ContextMenu,
     MultiSelectBar,
   },
+  inject: { themeSurface: { default: null } },
   beforeRouteUpdate(to, from, next) {
     this.exitSelectionMode();
     this.show = false;
@@ -328,6 +424,7 @@ export default {
     });
   },
   deactivated() {
+    if (this.showFullDescription) this.toggleFullDescription();
     if (this._progressTimer) {
       clearTimeout(this._progressTimer);
       this._progressTimer = null;

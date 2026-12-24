@@ -1,0 +1,47 @@
+{
+  "material": {
+    "quality": ["off", "standard", "high"],
+    "blur": [0, 32],
+    "saturation": [0, 2, "float"],
+    "opacity": [0.2, 1, "float"],
+    "radius": [0, 52],
+    "bevel": [1, 32],
+    "strength": [0, 0.12, "float"],
+    "dispersion": [0, 0.04, "float"],
+    "highlight": [0, 1, "float"]
+  },
+  "ambient": {
+    "enabled": "boolean",
+    "opacity": [0, 0.85, "float"],
+    "durationMs": [0, 1200],
+    "saturation": [0, 2, "float"]
+  },
+  "motion": {
+    "spring": {
+      "stiffness": [40, 420],
+      "damping": [5, 50]
+    },
+    "lyricAnchor": [0.25, 0.75, "float"],
+    "staggerMs": [0, 80],
+    "wordHighlight": "boolean",
+    "sharedCover": "boolean",
+    "selectionLens": "boolean"
+  },
+  "layout": {
+    "shell": ["floating"],
+    "titleHeight": [52, 84],
+    "searchWidth": [160, 360],
+    "dockWidth": [200, 320],
+    "collapseAt": [1050, 1600],
+    "barWidth": [480, 1280],
+    "barHeight": [56, 104],
+    "barInset": [8, 48],
+    "compactAt": [720, 1200],
+    "coverGap": [0, 24],
+    "titleStyle": ["solid", "floating"],
+    "searchPosition": ["end", "center", "dock"],
+    "barAlign": ["start", "center", "end"],
+    "trackOrder": ["cover-title-actions", "title-cover-actions", "title-actions-cover", "cover-actions-title", "actions-cover-title", "actions-title-cover"],
+    "coverPosition": ["top", "bottom", "start", "end", "overlay"]
+  }
+}

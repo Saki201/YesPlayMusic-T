@@ -32,6 +32,20 @@
       </div>
     </div>
 
+    <label v-if="hasGlass" class="ext-header glass-quality">
+      玻璃效果
+      <select
+        :value="displayQuality"
+        @change="setGlassQuality($event.target.value)"
+      >
+        <option value="theme">跟随主题</option>
+        <option value="off">关闭</option>
+        <option value="standard">标准 · 毛玻璃</option>
+        <option v-if="platform === 'desktop'" value="high"
+          >高 · 玻璃折射</option
+        >
+      </select>
+    </label>
     <!-- 安全模式与隔离横幅 -->
     <div
       class="ext-banner"
@@ -558,6 +572,15 @@ export default {
     };
   },
   computed: {
+    displayQuality() {
+      const quality = this.extState.glassQuality;
+      return this.platform === 'mobile' && quality === 'high'
+        ? 'standard'
+        : quality;
+    },
+    hasGlass() {
+      return Boolean(extensionManager.activeEngine?.material);
+    },
     slots() {
       return BUILTIN_SLOTS.filter(
         slot =>
@@ -577,6 +600,9 @@ export default {
     },
   },
   methods: {
+    setGlassQuality(quality) {
+      extensionManager.setGlassQuality(quality);
+    },
     notify(kind, text) {
       this.feedback = { kind, text };
     },
@@ -825,6 +851,18 @@ export default {
   font-weight: 700;
   color: var(--color-text);
   line-height: 1.3;
+}
+.glass-quality {
+  color: var(--color-text);
+  margin-block: 16px;
+  select {
+    font: inherit;
+    color: inherit;
+    background: var(--color-solid-bg);
+    border: 1px solid var(--color-popup-border);
+    border-radius: 12px;
+    padding: 6px 12px;
+  }
 }
 .ext-header {
   display: flex;

@@ -15,200 +15,354 @@
         :class="{ 'is-dragging': dragging }"
         @click.stop
       >
-        <header class="drawer-header">
-          <div class="title-wrap">
-            <h3>播放队列</h3>
-            <span class="count">{{ totalCount }} 首</span>
-          </div>
-          <div class="header-actions">
-            <button
-              v-if="!customQueue"
-              class="action-btn"
-              title="定位当前播放歌曲"
-              @click="scrollToCurrent"
-            >
-              定位当前
-            </button>
-            <button
-              class="action-btn danger"
-              title="清空播放队列"
-              @click="clearAll"
-            >
-              清空
-            </button>
-            <button class="icon-close" title="关闭" @click="close">✕</button>
-          </div>
-        </header>
-
-        <PluginSlot v-if="customQueue" name="player.queue" platform="desktop" />
-        <div
-          v-else
-          ref="scrollArea"
-          class="drawer-body"
-          @scroll.passive="scheduleQueueWindow"
+        <InterfaceLayout
+          name="queue.panel"
+          :values="queueValues"
+          :actions="{ close, locate: scrollToCurrent }"
         >
-          <!-- 即将播放（插播队列） -->
-          <section v-if="playNextTracks.length" class="queue-section">
-            <div class="section-head">
-              <span>即将播放（{{ playNextTracks.length }}）</span>
-              <a class="clear-link" @click="clearPlayNext">清空插播</a>
-            </div>
-            <div
-              v-for="({ track, entryId }, idx) in playNextTracks"
-              :key="entryId"
-              class="queue-item"
-              :class="{
-                'is-dragging-source':
-                  dragging && dragType === 'playNext' && dragFrom === idx,
-                'drag-over-before':
-                  dragging &&
-                  dragHoverKey === `playNext-${idx}` &&
-                  dragHoverPos === 'before',
-                'drag-over-after':
-                  dragging &&
-                  dragHoverKey === `playNext-${idx}` &&
-                  dragHoverPos === 'after',
-              }"
-              data-drag-type="playNext"
-              :data-drag-index="idx"
-              @pointerdown="onItemPointerDown('playNext', idx, track, $event)"
-              @click="onQueueItemClick($event, () => player.playEntry(entryId))"
-            >
-              <span class="drag-grip" title="拖动排序">⋮⋮</span>
-              <img
-                v-if="coverOf(track)"
-                decoding="async"
-                class="cover"
-                :src="coverOf(track)"
-                loading="lazy"
-              />
-              <div v-else class="cover placeholder">♪</div>
-              <div class="meta">
-                <div class="name">{{ track.name }}</div>
-                <div class="artist">{{ artistOf(track) }}</div>
-              </div>
-              <span class="duration">{{ formatDuration(track.dt) }}</span>
-              <button
-                class="remove-btn"
-                title="移出队列"
-                @click.stop="player.removeEntry(entryId)"
+          <template #header>
+            <header class="drawer-header">
+              <InterfaceLayout
+                name="queue.header"
+                :values="queueValues"
+                :actions="{ close, locate: scrollToCurrent }"
               >
-                ✕
-              </button>
-            </div>
-          </section>
-
-          <!-- 主播放列表 -->
-          <section class="queue-section">
-            <div class="section-head">
-              <span>播放列表（{{ player.entries.length }}）</span>
-              <span class="hint">拖动调整顺序 · 单击播放</span>
-            </div>
-
-            <div v-if="!listTracks.length && !loading" class="empty-tip">
-              队列为空
-            </div>
-            <div v-if="loading && !listTracks.length" class="empty-tip">
-              加载队列中...
-            </div>
-
-            <div ref="listRows" class="queue-list-rows" :style="listPadding">
-              <div
-                v-for="item in listTracks"
-                :key="item.entryId"
-                class="queue-item"
-                :class="{
-                  playing: item.entryId === player.currentEntryId,
-                  'is-dragging-source':
-                    dragging &&
-                    dragType === 'list' &&
-                    dragFrom === item.listIndex,
-                  'drag-over-before':
-                    dragging &&
-                    dragHoverKey === `list-${item.listIndex}` &&
-                    dragHoverPos === 'before',
-                  'drag-over-after':
-                    dragging &&
-                    dragHoverKey === `list-${item.listIndex}` &&
-                    dragHoverPos === 'after',
-                }"
-                data-drag-type="list"
-                :data-drag-index="item.listIndex"
-                @pointerdown="
-                  onItemPointerDown('list', item.listIndex, item.track, $event)
-                "
-                @click="
-                  onQueueItemClick($event, () => player.playEntry(item.entryId))
-                "
-              >
-                <span class="drag-grip" title="拖动排序">⋮⋮</span>
-                <img
-                  v-if="coverOf(item.track)"
-                  decoding="async"
-                  class="cover"
-                  :src="coverOf(item.track)"
-                  loading="lazy"
-                />
-                <div v-else class="cover placeholder">♪</div>
-                <div class="meta">
-                  <div class="name">
-                    <span
-                      v-if="item.entryId === player.currentEntryId"
-                      class="playing-dot"
-                      >▶</span
-                    >
-                    {{ item.track.name }}
+                <template #title>
+                  <div class="title-wrap">
+                    <h3>{{ themeSurface?.queue?.title || '播放队列' }}</h3>
+                    <span class="count">{{
+                      (themeSurface?.queue?.count || '{count} 首').replace(
+                        '{count}',
+                        totalCount
+                      )
+                    }}</span>
                   </div>
-                  <div class="artist">{{ artistOf(item.track) }}</div>
-                </div>
-                <span class="duration">{{
-                  formatDuration(item.track.dt)
-                }}</span>
-                <button
-                  class="remove-btn"
-                  title="从队列移除"
-                  @click.stop="player.removeEntry(item.entryId)"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
+                </template>
+                <template #actions>
+                  <div class="header-actions">
+                    <InterfaceLayout
+                      name="queue.actions"
+                      :values="queueValues"
+                      :actions="{ close, locate: scrollToCurrent }"
+                    >
+                      <template #locate>
+                        <button
+                          v-if="!customQueue"
+                          class="action-btn"
+                          title="定位当前播放歌曲"
+                          @click="scrollToCurrent"
+                        >
+                          定位当前
+                        </button>
+                      </template>
+                      <template #clear>
+                        <button
+                          class="action-btn danger"
+                          title="清空播放队列"
+                          @click="clearAll"
+                        >
+                          清空
+                        </button>
+                      </template>
+                      <template #close>
+                        <button class="icon-close" title="关闭" @click="close"
+                          >✕</button
+                        >
+                      </template>
+                    </InterfaceLayout>
+                  </div>
+                </template>
+              </InterfaceLayout>
+            </header>
+          </template>
 
-            <button
-              v-if="hasMore"
-              class="load-more-btn"
-              :disabled="loading"
-              @click="loadMore"
+          <template #body>
+            <PluginSlot
+              v-if="customQueue"
+              name="player.queue"
+              platform="desktop"
+            />
+            <div
+              v-else
+              ref="scrollArea"
+              class="drawer-body"
+              :tabindex="themeSurface?.queue?.scrollFocus ? 0 : undefined"
+              aria-label="播放队列"
+              @scroll.passive="scheduleQueueWindow"
             >
-              {{ loading ? '加载中...' : '加载更多曲目' }}
-            </button>
-          </section>
-        </div>
+              <InterfaceLayout
+                name="queue.sections"
+                :values="queueValues"
+                :actions="{ locate: scrollToCurrent }"
+              >
+                <template #upNext>
+                  <!-- 即将播放（插播队列） -->
+                  <section v-if="playNextTracks.length" class="queue-section">
+                    <div class="section-head">
+                      <span>即将播放（{{ playNextTracks.length }}）</span>
+                      <a class="clear-link" @click="clearPlayNext">清空插播</a>
+                    </div>
+                    <div
+                      v-for="(
+                        { track, entryId, values }, idx
+                      ) in playNextTracks"
+                      :key="entryId"
+                      class="queue-item"
+                      :class="{
+                        'is-dragging-source':
+                          dragging &&
+                          dragType === 'playNext' &&
+                          dragFrom === idx,
+                        'drag-over-before':
+                          dragging &&
+                          dragHoverKey === `playNext-${idx}` &&
+                          dragHoverPos === 'before',
+                        'drag-over-after':
+                          dragging &&
+                          dragHoverKey === `playNext-${idx}` &&
+                          dragHoverPos === 'after',
+                      }"
+                      data-drag-type="playNext"
+                      :data-drag-index="idx"
+                      @pointerdown="
+                        onItemPointerDown('playNext', idx, track, $event)
+                      "
+                      @click="
+                        onQueueItemClick($event, () =>
+                          player.playEntry(entryId)
+                        )
+                      "
+                    >
+                      <InterfaceLayout
+                        name="queue.row"
+                        :values="values"
+                        :actions="{ play: () => player.playEntry(entryId) }"
+                      >
+                        <template #grip>
+                          <span class="drag-grip" title="拖动排序">⋮⋮</span>
+                        </template>
+                        <template #cover>
+                          <img
+                            v-if="coverOf(track)"
+                            decoding="async"
+                            class="cover"
+                            :src="coverOf(track)"
+                            loading="lazy"
+                          />
+                          <div v-else class="cover placeholder">♪</div>
+                        </template>
+                        <template #metadata>
+                          <div class="meta">
+                            <div class="name">{{ track.name }}</div>
+                            <div class="artist">{{ values.artist }}</div>
+                          </div>
+                        </template>
+                        <template #duration>
+                          <span class="duration">{{ values.duration }}</span>
+                        </template>
+                        <template #remove>
+                          <button
+                            class="remove-btn"
+                            title="移出队列"
+                            @click.stop="player.removeEntry(entryId)"
+                          >
+                            ✕
+                          </button>
+                        </template>
+                      </InterfaceLayout>
+                    </div>
+                  </section>
+                </template>
 
-        <div
-          v-if="dragging && dragGhost"
-          class="queue-item drag-ghost"
-          :style="dragGhostStyle"
-        >
-          <span class="drag-grip">⋮⋮</span>
-          <img
-            v-if="dragGhost.cover"
-            decoding="async"
-            class="cover"
-            :src="dragGhost.cover"
-          />
-          <div v-else class="cover placeholder">♪</div>
-          <div class="meta">
-            <div class="name">{{ dragGhost.name }}</div>
-            <div class="artist">{{ dragGhost.artist }}</div>
-          </div>
-        </div>
+                <template #playlist>
+                  <!-- 主播放列表 -->
+                  <section class="queue-section">
+                    <InterfaceLayout
+                      name="queue.list"
+                      :values="queueValues"
+                      :actions="{ locate: scrollToCurrent }"
+                    >
+                      <template #heading>
+                        <div
+                          v-if="
+                            !themeSurface?.queue?.hideEmptyNext ||
+                            playNextTracks.length
+                          "
+                          class="section-head"
+                        >
+                          <span>播放列表（{{ player.entries.length }}）</span>
+                          <span class="hint">拖动调整顺序 · 单击播放</span>
+                        </div>
+                      </template>
+
+                      <template #empty>
+                        <div
+                          v-if="!listTracks.length && !loading"
+                          class="empty-tip"
+                        >
+                          队列为空
+                        </div>
+                        <div
+                          v-if="loading && !listTracks.length"
+                          class="empty-tip"
+                        >
+                          加载队列中...
+                        </div>
+                      </template>
+
+                      <template #rows>
+                        <div
+                          ref="listRows"
+                          class="queue-list-rows"
+                          :style="listPadding"
+                        >
+                          <div
+                            v-for="item in listTracks"
+                            :key="item.entryId"
+                            class="queue-item"
+                            :class="{
+                              playing: item.entryId === player.currentEntryId,
+                              'is-dragging-source':
+                                dragging &&
+                                dragType === 'list' &&
+                                dragFrom === item.listIndex,
+                              'drag-over-before':
+                                dragging &&
+                                dragHoverKey === `list-${item.listIndex}` &&
+                                dragHoverPos === 'before',
+                              'drag-over-after':
+                                dragging &&
+                                dragHoverKey === `list-${item.listIndex}` &&
+                                dragHoverPos === 'after',
+                            }"
+                            data-drag-type="list"
+                            :data-drag-index="item.listIndex"
+                            @pointerdown="
+                              onItemPointerDown(
+                                'list',
+                                item.listIndex,
+                                item.track,
+                                $event
+                              )
+                            "
+                            @click="
+                              onQueueItemClick($event, () =>
+                                player.playEntry(item.entryId)
+                              )
+                            "
+                          >
+                            <InterfaceLayout
+                              name="queue.row"
+                              :values="item.values"
+                              :actions="{
+                                play: () => player.playEntry(item.entryId),
+                              }"
+                            >
+                              <template #grip>
+                                <span class="drag-grip" title="拖动排序"
+                                  >⋮⋮</span
+                                >
+                              </template>
+                              <template #cover>
+                                <img
+                                  v-if="coverOf(item.track)"
+                                  decoding="async"
+                                  class="cover"
+                                  :src="coverOf(item.track)"
+                                  loading="lazy"
+                                />
+                                <div v-else class="cover placeholder">♪</div>
+                              </template>
+                              <template #metadata>
+                                <div class="meta">
+                                  <div class="name">
+                                    <span
+                                      v-if="
+                                        item.entryId === player.currentEntryId
+                                      "
+                                      class="playing-dot"
+                                      >▶</span
+                                    >
+                                    {{ item.track.name }}
+                                  </div>
+                                  <div class="artist">{{
+                                    item.values.artist
+                                  }}</div>
+                                </div>
+                              </template>
+                              <template #duration>
+                                <span class="duration">{{
+                                  item.values.duration
+                                }}</span>
+                              </template>
+                              <template #remove>
+                                <button
+                                  class="remove-btn"
+                                  title="从队列移除"
+                                  @click.stop="player.removeEntry(item.entryId)"
+                                >
+                                  ✕
+                                </button>
+                              </template>
+                            </InterfaceLayout>
+                          </div>
+                        </div>
+                      </template>
+
+                      <template #loadMore>
+                        <button
+                          v-if="hasMore"
+                          class="load-more-btn"
+                          :disabled="loading"
+                          @click="loadMore"
+                        >
+                          {{ loading ? '加载中...' : '加载更多曲目' }}
+                        </button>
+                      </template>
+                    </InterfaceLayout>
+                  </section>
+                </template>
+              </InterfaceLayout>
+            </div>
+          </template>
+        </InterfaceLayout>
       </aside>
+      <!-- 拖拽坐标相对于视口，避免抽屉的玻璃滤镜改变 fixed 的定位基准。 -->
+      <div
+        v-if="dragging && dragGhost"
+        class="queue-item drag-ghost"
+        :style="dragGhostStyle"
+      >
+        <InterfaceLayout
+          name="queue.ghost"
+          :values="{ title: dragGhost.name, artist: dragGhost.artist }"
+        >
+          <template #grip>
+            <span class="drag-grip">⋮⋮</span>
+          </template>
+          <template #cover>
+            <img
+              v-if="dragGhost.cover"
+              decoding="async"
+              class="cover"
+              :src="dragGhost.cover"
+            />
+            <div v-else class="cover placeholder">♪</div>
+          </template>
+          <template #metadata>
+            <div class="meta">
+              <div class="name">{{ dragGhost.name }}</div>
+              <div class="artist">{{ dragGhost.artist }}</div>
+            </div>
+          </template>
+        </InterfaceLayout>
+      </div>
     </div>
   </transition>
 </template>
 
 <script>
+import InterfaceLayout from '@/extensions/interface/InterfaceLayout.vue';
 import { markRaw } from 'vue';
 import { mapState } from 'vuex';
 import { getTrackDetail } from '@/api/track';
@@ -221,12 +375,14 @@ import { extensionManager } from '@/extensions/manager';
 import { createDragAutoScroll } from '@/utils/dragAutoScroll';
 import { getVirtualRows, virtualRowPadding } from '@/utils/virtualRows';
 import { createBackdropMaskTracker } from '@/utils/backdropMask';
+import { observeQueueBounds } from '@/utils/queueBounds';
 
 const PAGE_SIZE = 100;
 
 export default {
   name: 'PlayQueueDrawer',
-  components: { PluginSlot },
+  components: { InterfaceLayout, PluginSlot },
+  inject: { themeSurface: { default: null } },
   data() {
     return {
       trackCache: markRaw(new Map()),
@@ -267,6 +423,15 @@ export default {
         width: `${this.dragGhost.width}px`,
       };
     },
+    queueValues() {
+      return {
+        total: this.totalCount,
+        upNext: this.player.upNext.length,
+        count: this.player.entries.length,
+        loading: this.loading,
+        hasMore: this.hasMore,
+      };
+    },
     totalCount() {
       return this.player.upNext.length + this.player.entries.length;
     },
@@ -274,10 +439,9 @@ export default {
       return localTracksById(this.localMusic.tracks);
     },
     playNextTracks() {
-      return this.player.upNext.map(({ entryId, trackId }) => ({
-        entryId,
-        track: this.resolveTrack(trackId),
-      }));
+      return this.player.upNext.map(({ entryId, trackId }, index) =>
+        this.queueRow(entryId, trackId, index, true)
+      );
     },
     rowHeight() {
       return mobileState.isMobile ? 54 : 50;
@@ -297,11 +461,9 @@ export default {
         : this.listCount;
       return this.player.entries
         .slice(start, end)
-        .map(({ entryId, trackId }, offset) => ({
-          entryId,
-          listIndex: start + offset,
-          track: this.resolveTrack(trackId),
-        }));
+        .map(({ entryId, trackId }, offset) =>
+          this.queueRow(entryId, trackId, start + offset, false)
+        );
     },
     listPadding() {
       return this.useVirtualRows
@@ -318,6 +480,9 @@ export default {
     },
   },
   watch: {
+    themeSurface() {
+      if (this.showQueueDrawer) this.$nextTick(this.onDrawerEnter);
+    },
     builtinQueueVisible(open) {
       if (open) {
         this.visibleEnd = Math.max(PAGE_SIZE, (this.player.current || 0) + 40);
@@ -356,12 +521,17 @@ export default {
     this.clearQueueWindow();
     this.cleanupPointerDrag();
     this._maskTracker?.dispose();
+    this.releaseBounds?.();
   },
   methods: {
     onDrawerEnter() {
-      if (this.$refs.drawer) {
-        this._maskTracker?.enter(this.$refs.drawer);
-      }
+      this.releaseBounds?.();
+      const drawer = this.$refs.drawer;
+      if (!drawer || !this.showQueueDrawer) return;
+      this._maskTracker?.enter(drawer, this.themeSurface?.drawerRadius ?? 0);
+      this.releaseBounds = this.themeSurface?.queue?.trackBounds
+        ? observeQueueBounds(drawer)
+        : null;
     },
     onDrawerAfterEnter() {
       this._maskTracker?.afterEnter();
@@ -370,6 +540,8 @@ export default {
       this._maskTracker?.leave();
     },
     onDrawerAfterLeave() {
+      this.releaseBounds?.();
+      this.releaseBounds = null;
       this._maskTracker?.afterLeave();
     },
     close() {
@@ -379,6 +551,22 @@ export default {
       if (e.key === 'Escape' && this.showQueueDrawer) {
         this.close();
       }
+    },
+    queueRow(entryId, trackId, listIndex, upNext) {
+      const track = this.resolveTrack(trackId);
+      return {
+        entryId,
+        track,
+        listIndex,
+        values: {
+          number: listIndex + 1,
+          title: track.name === track.id ? '' : track.name,
+          artist: this.artistOf(track),
+          duration: this.formatDuration(track.dt),
+          playing: !upNext && this.player.currentEntryId === entryId,
+          upNext,
+        },
+      };
     },
     resolveTrack(id) {
       void this.trackCacheRev;
@@ -891,6 +1079,8 @@ export default {
 
   &.drag-ghost {
     position: fixed;
+    box-sizing: border-box;
+    color: var(--color-text);
     z-index: 300;
     pointer-events: none;
     background: var(--color-solid-bg, var(--color-body-bg));
