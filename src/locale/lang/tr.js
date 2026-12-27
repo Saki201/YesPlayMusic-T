@@ -83,6 +83,19 @@ export default {
     login: 'Giriş Yap',
     loginWithEmail: 'Email ile giriş yap',
     loginWithPhone: 'Phone ile giriş yap',
+    methods: {
+      sms: 'SMS',
+      phone: 'Şifre',
+      email: 'E-posta',
+      qrCode: 'QR kodu',
+    },
+    smsCode: 'SMS kodu',
+    sendCode: 'Kod gönder',
+    invalidPhone: 'Ülke kodunu ve telefon numaranı kontrol et.',
+    incomplete: 'Giriş bilgilerini kontrol et.',
+    failed: 'İstek başarısız. Tekrar dene.',
+    smsNotice:
+      'NetEase Music hesabına bağlı telefon numaranı kullan. Kodu kimseyle paylaşma.',
     notice: `YesPlayMusic-T hesabınızın hiçbir bilgisini kaydetmeyeceğine dair söz veriyor<br />
       Şifren MD5 şifreleme ile yerel olarak şifrelenir ve daha sonra NetEase Müzik API'sine gönderilir<br />
       YesPlayMusic-T, NetEase Music'in resmi websitesi değildir, lütfen hesap bilgilerinizi girmeden önce dikkatlice düşününüz. Aynı zamanda, Kendi NetEase Musix API'nızı host etmek için <a href="https://github.com/qier222/YesPlayMusic">YesPlayMusic-T'in GitHub Repo'suna</a> gidebilirsiniz.`,

@@ -80,6 +80,19 @@ export default {
     login: '登入',
     loginWithEmail: '信箱登入',
     loginWithPhone: '手機號碼登入',
+    methods: {
+      sms: '簡訊登入',
+      phone: '密碼登入',
+      email: '信箱登入',
+      qrCode: '掃碼登入',
+    },
+    smsCode: '簡訊驗證碼',
+    sendCode: '取得驗證碼',
+    invalidPhone: '請填寫有效的區碼和手機號碼',
+    incomplete: '請確認登入資料是否完整',
+    failed: '請求失敗，請稍後重試',
+    smsNotice:
+      '請使用綁定網易雲音樂的手機號碼。驗證碼僅用於本次登入，請勿透露給他人。',
     notice: `YesPlayMusic-T 承諾不會保存您的任何帳戶資訊到雲端。<br />
         您的密碼會在本地進行 MD5 加密後再傳輸到網易雲 API。<br />
         YesPlayMusic-T 並非網易雲官方網站，輸入帳戶資訊前請慎重考慮。 您也可以前往

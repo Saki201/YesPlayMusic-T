@@ -24,6 +24,7 @@ vi.mock('@/utils/auth', () => ({
 }));
 
 import request, { fetchWithTimeout } from '@/utils/request';
+import { loginWithPhone, sendLoginCode, loginQrCodeCheck } from '@/api/auth';
 
 function createAbortAwareFetch() {
   return vi.fn(
@@ -50,6 +51,40 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('手机登录', () => {
+  it('发码与登录使用各自的区号字段，验证码保留前导零且不进入 URL', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init: RequestInit) => new Response('{"code":200}')
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const phone = '13800000000';
+    const account = { phone, countrycode: '86' };
+    await sendLoginCode(account);
+    await loginWithPhone({ ...account, captcha: '001234' });
+    const [send, login] = fetchMock.mock.calls;
+    expect(send[0]).toContain('/captcha/sent');
+    expect(login[0]).toContain('/login/cellphone');
+    for (const [url, init] of [send, login]) {
+      expect(url).not.toMatch(/phone=|captcha=|password=/);
+      expect(init.method).toBe('POST');
+    }
+    expect(JSON.parse(send[1].body as string)).toEqual({ phone, ctcode: '86' });
+    expect(JSON.parse(login[1].body as string)).toEqual({
+      ...account,
+      captcha: '001234',
+    });
+  });
+
+  it('离开扫码方式时取消在途查询和超时任务', async () => {
+    vi.stubGlobal('fetch', createAbortAwareFetch());
+    const mode = new AbortController();
+    const pending = loginQrCodeCheck('test-only', mode.signal);
+    mode.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe('fetchWithTimeout', () => {

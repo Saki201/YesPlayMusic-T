@@ -1,6 +1,6 @@
 <template>
   <div class="login">
-    <div class="login-container">
+    <div class="login-container account-login">
       <InterfaceLayout name="page.loginAccount">
         <template #branding>
           <div class="section-1">
@@ -12,7 +12,7 @@
         </template>
         <template #credentials>
           <div class="section-2">
-            <div v-show="mode === 'phone'" class="input-box">
+            <div v-show="mode === 'phone' || mode === 'sms'" class="input-box">
               <div
                 class="container"
                 :class="{
@@ -24,6 +24,9 @@
                   <input
                     id="countryCode"
                     v-model="countryCode"
+                    type="tel"
+                    autocomplete="tel-country-code"
+                    :aria-label="$t('login.countryCode')"
                     :placeholder="
                       inputFocus === 'countryCode'
                         ? ''
@@ -36,6 +39,9 @@
                   <input
                     id="phoneNumber"
                     v-model="phoneNumber"
+                    type="tel"
+                    autocomplete="tel-national"
+                    :aria-label="$t('login.phone')"
                     :placeholder="
                       inputFocus === 'phone' ? '' : $t('login.phone')
                     "
@@ -58,6 +64,8 @@
                     id="email"
                     v-model="email"
                     type="email"
+                    autocomplete="username"
+                    :aria-label="$t('login.email')"
                     :placeholder="
                       inputFocus === 'email' ? '' : $t('login.email')
                     "
@@ -68,7 +76,32 @@
                 </div>
               </div>
             </div>
-            <div v-show="mode !== 'qrCode'" class="input-box">
+            <div v-if="mode === 'sms'" class="input-box">
+              <div class="container" :class="{ active: inputFocus === 'sms' }">
+                <svg-icon icon-class="lock" />
+                <div class="inputs">
+                  <input
+                    id="smsCode"
+                    v-model.trim="smsCode"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    :aria-label="$t('login.smsCode')"
+                    :placeholder="$t('login.smsCode')"
+                    @focus="inputFocus = 'sms'"
+                    @blur="inputFocus = ''"
+                    @keyup.enter="login"
+                  />
+                  <button
+                    class="send-code"
+                    :disabled="sending || processing || cooldown > 0"
+                    @click="sendCode"
+                  >
+                    {{ cooldown ? cooldown + ' s' : $t('login.sendCode') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div v-else-if="mode !== 'qrCode'" class="input-box">
               <div
                 class="container"
                 :class="{ active: inputFocus === 'password' }"
@@ -79,6 +112,8 @@
                     id="password"
                     v-model="password"
                     type="password"
+                    autocomplete="current-password"
+                    :aria-label="$t('login.password')"
                     :placeholder="
                       inputFocus === 'password' ? '' : $t('login.password')
                     "
@@ -90,7 +125,7 @@
               </div>
             </div>
 
-            <div v-show="mode == 'qrCode'">
+            <div v-if="mode === 'qrCode'">
               <div v-show="qrCodeSvg" class="qr-code-container">
                 <img :src="qrCodeSvg" loading="lazy" />
               </div>
@@ -100,7 +135,7 @@
             </div>
           </div>
           <div v-show="mode !== 'qrCode'" class="confirm">
-            <button v-show="!processing" @click="login">
+            <button v-show="!processing" :disabled="sending" @click="login">
               {{ $t('login.login') }}
             </button>
             <button v-show="processing" class="loading" disabled>
@@ -109,9 +144,20 @@
               <span></span>
             </button>
           </div>
+          <div v-if="error" class="login-error" role="alert">{{ error }}</div>
         </template>
         <template #methods>
-          <div class="other-login">
+          <div v-if="isMobile" class="other-login">
+            <button
+              v-for="method in alternatives"
+              :key="method"
+              :disabled="processing || sending"
+              @click="changeMode(method)"
+            >
+              {{ $t('login.methods.' + method) }}
+            </button>
+          </div>
+          <div v-else class="other-login">
             <a v-show="mode !== 'email'" @click="changeMode('email')">{{
               $t('login.loginWithEmail')
             }}</a>
@@ -126,7 +172,11 @@
           </div>
         </template>
         <template #notice>
+          <div v-if="mode === 'sms'" class="notice">
+            {{ $t('login.smsNotice') }}
+          </div>
           <div
+            v-else
             v-show="mode !== 'qrCode'"
             class="notice"
             v-html="
@@ -146,8 +196,9 @@ import md5 from '@/utils/md5';
 import NProgress from 'nprogress';
 import { mapMutations } from 'vuex';
 import { setCookies } from '@/utils/auth';
-import nativeAlert from '@/utils/nativeAlert';
+import { mobileState } from '@/utils/mobile';
 import {
+  sendLoginCode,
   loginWithPhone,
   loginWithEmail,
   loginQrCodeKey,
@@ -160,197 +211,188 @@ export default {
   data() {
     return {
       processing: false,
-      mode: 'qrCode',
+      mode: mobileState.isMobile ? 'sms' : 'qrCode',
       countryCode: '+86',
       phoneNumber: '',
       email: '',
       password: '',
       smsCode: '',
       inputFocus: '',
-      qrCodeKey: '',
+      sending: false,
+      cooldown: 0,
+      countdown: null,
+      error: '',
+      requests: new AbortController(),
       qrCodeSvg: '',
-      qrCodeCheckInterval: null,
-      qrCodeInformation: '打开网易云音乐APP扫码登录',
+      qrTimer: null,
+      qrCodeInformation: '',
     };
   },
   computed: {
     isElectron() {
       return process.env.IS_ELECTRON;
     },
+    isMobile() {
+      return mobileState.isMobile;
+    },
+    alternatives() {
+      return ['sms', 'phone', 'email', 'qrCode'].filter(m => m !== this.mode);
+    },
+    phone() {
+      const countrycode = this.countryCode.trim().replace(/^\+/, '');
+      const phone = this.phoneNumber.replace(/[\s-]/g, '');
+      if (!/^[1-9]\d{0,2}$/.test(countrycode) || !/^\d{5,14}$/.test(phone))
+        return null;
+      return { countrycode, phone };
+    },
   },
   created() {
-    if (['phone', 'email', 'qrCode'].includes(this.$route.query.mode)) {
-      this.mode = this.$route.query.mode;
-    }
-    if (this.mode === 'qrCode') {
-      this.getQrCodeKey();
-    } else {
-      NProgress.done();
-    }
-  },
-  activated() {
-    if (this.mode === 'qrCode') {
-      if (!this.qrCodeKey) {
-        this.getQrCodeKey();
-      } else {
-        this.checkQrCodeLogin();
-      }
-    }
-  },
-  deactivated() {
-    clearInterval(this.qrCodeCheckInterval);
-    this.qrCodeCheckInterval = null;
+    const mode = this.$route.query.mode;
+    if (['phone', 'email', 'qrCode'].includes(mode)) this.mode = mode;
+    NProgress.done();
+    if (this.mode === 'qrCode') this.loadQrCode();
   },
   beforeUnmount() {
-    clearInterval(this.qrCodeCheckInterval);
-    this.qrCodeCheckInterval = null;
+    this.requests.abort();
+    clearTimeout(this.qrTimer);
+    clearInterval(this.countdown);
   },
   methods: {
     ...mapMutations(['updateData']),
-    validatePhone() {
-      if (
-        this.countryCode === '' ||
-        this.phoneNumber === '' ||
-        this.password === ''
-      ) {
-        nativeAlert('国家区号或手机号不正确');
-        this.processing = false;
-        return false;
-      }
-      return true;
+    changeMode(mode) {
+      if (this.processing || this.sending) return;
+      this.requests.abort();
+      this.requests = new AbortController();
+      clearTimeout(this.qrTimer);
+      this.password = this.smsCode = this.error = '';
+      this.mode = mode;
+      if (mode === 'qrCode') this.loadQrCode();
     },
-    validateEmail() {
-      const emailReg =
-        /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
-      if (
-        this.email === '' ||
-        this.password === '' ||
-        !emailReg.test(this.email)
-      ) {
-        nativeAlert('邮箱不正确');
-        return false;
-      }
-      return true;
+    showError(response) {
+      const data = response?.response?.data ?? response;
+      this.error = data?.msg || data?.message || this.$t('login.failed');
     },
-    login() {
-      if (this.mode === 'phone') {
-        this.processing = this.validatePhone();
-        if (!this.processing) return;
-        loginWithPhone({
-          countrycode: this.countryCode.replace('+', '').replace(/\s/g, ''),
-          phone: this.phoneNumber.replace(/\s/g, ''),
-          password: 'fakePassword',
-          md5_password: md5(this.password),
-        })
-          .then(this.handleLoginResponse)
-          .catch(error => {
-            this.processing = false;
-            nativeAlert(`发生错误，请检查你的账号密码是否正确\n${error}`);
-          });
-      } else {
-        this.processing = this.validateEmail();
-        if (!this.processing) return;
-        loginWithEmail({
-          email: this.email.replace(/\s/g, ''),
-          password: 'fakePassword',
-          md5_password: md5(this.password),
-        })
-          .then(this.handleLoginResponse)
-          .catch(error => {
-            this.processing = false;
-            nativeAlert(`发生错误，请检查你的账号密码是否正确\n${error}`);
-          });
-      }
-    },
-    handleLoginResponse(data) {
-      if (!data) {
-        this.processing = false;
+    async sendCode() {
+      if (this.sending || this.processing || this.cooldown) return;
+      if (!this.phone) {
+        this.error = this.$t('login.invalidPhone');
         return;
       }
-      if (data.code === 200) {
-        setCookies(data.cookie);
-        this.updateData({ key: 'user', value: {} });
-        this.updateData({ key: 'loginMode', value: 'account' });
-        this.$store.dispatch('fetchUserProfile').then(() => {
-          this.$store.dispatch('fetchLikedPlaylist').then(() => {
-            this.$router.push({ path: '/library' });
-          });
-        });
-      } else {
+      this.sending = true;
+      this.error = '';
+      const { signal } = this.requests;
+      try {
+        const data = await sendLoginCode(this.phone, signal);
+        if (signal.aborted) return;
+        if (data.code !== 200 || data.data === false)
+          return this.showError(data);
+        const until = Date.now() + 60000;
+        this.cooldown = 60;
+        this.countdown = setInterval(() => {
+          this.cooldown = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+          if (!this.cooldown) clearInterval(this.countdown);
+        }, 1000);
+      } catch (error) {
+        if (!signal.aborted) this.showError(error);
+      } finally {
+        this.sending = false;
+      }
+    },
+    async login() {
+      if (this.processing || this.sending || this.mode === 'qrCode') return;
+      const sms = this.mode === 'sms';
+      const email = this.mode === 'email';
+      if (!email && !this.phone) {
+        this.error = this.$t('login.invalidPhone');
+        return;
+      }
+      if (
+        (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email.trim())) ||
+        (sms ? !/^\d+$/.test(this.smsCode) : !this.password)
+      ) {
+        this.error = this.$t('login.incomplete');
+        return;
+      }
+      const { signal } = this.requests;
+      this.processing = true;
+      this.error = '';
+      try {
+        const credentials = sms
+          ? { captcha: this.smsCode }
+          : { md5_password: md5(this.password) };
+        const data = email
+          ? await loginWithEmail(
+              { email: this.email.trim(), ...credentials },
+              signal
+            )
+          : await loginWithPhone({ ...this.phone, ...credentials }, signal);
+        if (signal.aborted) return;
+        if (data.code !== 200) return this.showError(data);
+        await this.completeLogin(data.cookie, signal);
+      } catch (error) {
+        if (!signal.aborted) this.showError(error);
+      } finally {
         this.processing = false;
-        nativeAlert(data.msg ?? data.message ?? '账号或密码错误，请检查');
       }
     },
-    getQrCodeKey() {
-      return loginQrCodeKey().then(result => {
-        if (result.code === 200) {
-          this.qrCodeKey = result.data.unikey;
-          QRCode.toString(
-            `https://music.163.com/login?codekey=${this.qrCodeKey}`,
-            {
-              width: 192,
-              margin: 0,
-              color: {
-                dark: '#335eea',
-                light: '#00000000',
-              },
-              type: 'svg',
-            }
-          )
-            .then(svg => {
-              this.qrCodeSvg = `data:image/svg+xml;utf8,${encodeURIComponent(
-                svg
-              )}`;
-            })
-            .catch(err => {
-              console.error(err);
-            })
-            .finally(() => {
-              NProgress.done();
-            });
-        }
-        if (this.mode === 'qrCode') {
-          this.checkQrCodeLogin();
-        }
-      });
+    async completeLogin(cookie, signal) {
+      if (!cookie) return this.showError();
+      setCookies(cookie.replace(/;\s*HttpOnly\b/gi, ''));
+      this.password = this.smsCode = '';
+      this.updateData({ key: 'user', value: {} });
+      this.updateData({ key: 'loginMode', value: 'account' });
+      await this.$store.dispatch('fetchUserProfile');
+      if (signal.aborted) return;
+      await this.$store.dispatch('fetchLikedPlaylist');
+      if (!signal.aborted) await this.$router.push({ path: '/library' });
     },
-    checkQrCodeLogin() {
-      // 清除二维码检测
-      clearInterval(this.qrCodeCheckInterval);
-      this.qrCodeCheckInterval = null;
-      if (this.mode !== 'qrCode') return;
-      this.qrCodeCheckInterval = setInterval(() => {
-        if (this.mode !== 'qrCode' || this.qrCodeKey === '') return;
-        loginQrCodeCheck(this.qrCodeKey).then(result => {
-          if (result.code === 800) {
-            this.getQrCodeKey(); // 重新生成QrCode
-            this.qrCodeInformation = '二维码已失效，请重新扫码';
-          } else if (result.code === 802) {
-            this.qrCodeInformation = '扫描成功，请在手机上确认登录';
-          } else if (result.code === 801) {
-            this.qrCodeInformation = '打开网易云音乐APP扫码登录';
-          } else if (result.code === 803) {
-            clearInterval(this.qrCodeCheckInterval);
-            this.qrCodeInformation = '登录成功，请稍等...';
-            result.code = 200;
-            result.cookie = result.cookie.replaceAll(' HTTPOnly', '');
-            this.handleLoginResponse(result);
+    async loadQrCode() {
+      const { signal } = this.requests;
+      this.qrCodeSvg = this.qrCodeInformation = '';
+      try {
+        const result = await loginQrCodeKey(signal);
+        if (signal.aborted) return;
+        const key = result.data?.unikey;
+        if (!key) return this.showError(result);
+        const svg = await QRCode.toString(
+          'https://music.163.com/login?codekey=' + key,
+          {
+            width: 192,
+            margin: 0,
+            color: { dark: '#335eea', light: '#00000000' },
+            type: 'svg',
           }
-        });
-      }, 1000);
-    },
-    changeMode(mode) {
-      this.mode = mode;
-      if (mode === 'qrCode') {
-        if (!this.qrCodeKey) {
-          this.getQrCodeKey();
-        } else {
-          this.checkQrCodeLogin();
-        }
-      } else {
-        clearInterval(this.qrCodeCheckInterval);
-        this.qrCodeCheckInterval = null;
+        );
+        if (signal.aborted) return;
+        this.qrCodeSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+        this.qrCodeInformation = '打开网易云音乐APP扫码登录';
+        this.qrTimer = setTimeout(() => this.checkQrCode(key, signal), 1000);
+      } catch (error) {
+        if (!signal.aborted) this.showError(error);
       }
+    },
+    async checkQrCode(key, signal) {
+      try {
+        const result = await loginQrCodeCheck(key, signal);
+        if (signal.aborted) return;
+        if (result.code === 800) return this.loadQrCode();
+        if (result.code === 803) {
+          this.processing = true;
+          this.qrCodeInformation = '登录成功，请稍等...';
+          await this.completeLogin(result.cookie, signal);
+          return;
+        }
+        this.qrCodeInformation =
+          result.code === 802
+            ? '扫描成功，请在手机上确认登录'
+            : '打开网易云音乐APP扫码登录';
+      } catch (error) {
+        if (signal.aborted) return;
+        if (this.processing) return this.showError(error);
+      } finally {
+        if (!signal.aborted) this.processing = false;
+      }
+      this.qrTimer = setTimeout(() => this.checkQrCode(key, signal), 1000);
     },
   },
 };
@@ -487,6 +529,13 @@ export default {
   a {
     padding: 0 8px;
   }
+}
+
+.login-error {
+  color: #d34242;
+  font-size: 14px;
+  max-width: 300px;
+  margin-top: 12px;
 }
 
 .notice {

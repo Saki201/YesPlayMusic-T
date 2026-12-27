@@ -487,7 +487,9 @@ class NativePlaybackService : MediaSessionService() {
         if (service != null) persistCheckpointAsync(service.applicationContext)
         position
       } else coordinator.candidatePosition(slotId) ?: return@runOnMainBlocking failure("STALE_SLOT")
-      JSONObject().put("ok", true).put("slotId", slotId).put("positionMs", pos).put("playing", false)
+      // 暂停确认和播放事件使用同一序号，供 WebView 丢弃暂停前已排队的起播事件。
+      JSONObject().put("ok", true).put("slotId", slotId).put("positionMs", pos)
+        .put("playing", false).put("revision", coordinator.snapshot().revision)
     } ?: failure("PAUSE_TIMEOUT")
 
     fun seek(slotId: String, positionMs: Long, seekSeq: Long): JSONObject = runOnMainBlocking {

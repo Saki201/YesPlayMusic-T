@@ -423,12 +423,141 @@ describe('AndroidNativeAudioSlot 版本校验、去重与生命周期隔离', ()
       nativeSeek: vi.fn((_slotId: string, positionMs: number) =>
         JSON.stringify({ ok: true, positionMs })
       ),
-      nativeGetSnapshot: vi.fn(() => null),
+      nativeGetSnapshot: vi.fn((): string | null => null),
       nativeDispose: vi.fn(() => true),
       nativeSyncQueue: vi.fn(() => true),
       ...overrides,
     };
   }
+
+  describe('Media3 异步起播', () => {
+    const start = {
+      ok: true,
+      slotId: 'android-1',
+      sessionId: 's-1',
+      playId: 'play-2',
+      revision: 10,
+      playWhenReady: true,
+      playing: false,
+      signalChain: {},
+    };
+    const playing = { ...start, type: 'state', revision: 11, playing: true };
+    let slot: AndroidNativeAudioSlot;
+
+    async function prepare(response: object = start) {
+      vi.useFakeTimers();
+      const win: Record<string, unknown> = {};
+      vi.stubGlobal('window', win);
+      const bridge = createBridge({
+        nativeStart: vi.fn(() => JSON.stringify(response)),
+      });
+      slot = new AndroidNativeAudioSlot({
+        entryId: 'e-1',
+        trackId: 't-1',
+        src: 'https://example.test/1.flac',
+        volume: 0,
+        bridge,
+      });
+      await Promise.resolve();
+      const emit = win.__YPM_ANDROID_NATIVE_EVENT__ as (raw: unknown) => void;
+      const onStarted = vi.fn();
+      slot.play(onStarted);
+      return { bridge, emit, onStarted };
+    }
+
+    afterEach(() => slot.dispose());
+
+    it('缓冲中不重复启动，当前播放实例进入播放态后仅确认一次', async () => {
+      const { bridge, emit, onStarted } = await prepare();
+      slot.play();
+      expect(bridge.nativeStart).toHaveBeenCalledTimes(1);
+      emit({ ...playing, revision: 9 });
+      emit({ ...playing, slotId: 'android-2' });
+      emit({ ...playing, playId: 'play-1' });
+      emit({ ...start, type: 'state' });
+      expect(slot.playing()).toBe(false);
+      expect(onStarted).not.toHaveBeenCalled();
+      emit(playing);
+      emit(playing);
+      expect(slot.playing()).toBe(true);
+      expect(onStarted).toHaveBeenCalledTimes(1);
+      expect(bridge.nativeGetSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('首次激活时队列未绑定，收到当前条目的播放事件后才恢复增益', async () => {
+      const activation = {
+        ...start,
+        sessionId: null,
+        playId: null,
+        activeSlotId: start.slotId,
+        currentEntryId: 1,
+        loadGeneration: 1,
+        queueRevision: 0,
+        seekSeq: 0,
+      };
+      const { emit, onStarted } = await prepare(activation);
+      onStarted.mockImplementation(() => slot.fade(0, 0.8, 100));
+      expect(slot.volume()).toBe(0);
+      emit({ ...activation, type: 'state', revision: 11, playing: true });
+      expect(onStarted).toHaveBeenCalledTimes(1);
+      expect(slot.volume()).toBe(0.8);
+    });
+
+    it('丢失起播事件时每 2 秒核对快照，确认后恢复 10 秒间隔', async () => {
+      const { bridge, onStarted } = await prepare();
+      const active = { ...start, active: true, activeSlotId: start.slotId };
+      bridge.nativeGetSnapshot
+        .mockReturnValueOnce(JSON.stringify(active))
+        .mockReturnValue(JSON.stringify({ ...active, playing: true }));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(bridge.nativeGetSnapshot).toHaveBeenCalledTimes(1);
+      expect(onStarted).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(onStarted).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(bridge.nativeGetSnapshot).toHaveBeenCalledTimes(3);
+      expect(onStarted).toHaveBeenCalledTimes(1);
+    });
+
+    it('缓冲中暂停后再次播放，只确认恢复请求', async () => {
+      const { bridge, emit, onStarted } = await prepare();
+      bridge.nativePause.mockReturnValueOnce(
+        JSON.stringify({
+          ok: true,
+          playing: false,
+          positionMs: 0,
+          revision: 12,
+        })
+      );
+      slot.pause();
+      emit(playing);
+      expect(slot.playing()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(bridge.nativeGetSnapshot).not.toHaveBeenCalled();
+      const resumed = vi.fn();
+      bridge.nativeStart.mockReturnValueOnce(
+        JSON.stringify({ ...start, revision: 13 })
+      );
+      slot.play(resumed);
+      emit({ ...playing, revision: 14 });
+      expect(bridge.nativeStart).toHaveBeenCalledTimes(2);
+      expect(onStarted).not.toHaveBeenCalled();
+      expect(resumed).toHaveBeenCalledTimes(1);
+    });
+
+    for (const action of ['pause', 'dispose', 'error', 'deviceLost', 'ended']) {
+      it(`缓冲中 ${action} 后迟到的状态不能确认起播`, async () => {
+        const { bridge, emit, onStarted } = await prepare();
+        if (action === 'pause') slot.pause();
+        else if (action === 'dispose') slot.dispose();
+        else emit({ ...start, type: action });
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(bridge.nativeGetSnapshot).not.toHaveBeenCalled();
+        emit(playing);
+        expect(onStarted).not.toHaveBeenCalled();
+      });
+    }
+  });
 
   it('拒绝旧 sessionId/loadGeneration/seekSeq/revision/playId，并去重切换与终态回调', async () => {
     const win: Record<string, unknown> = {};
@@ -458,9 +587,19 @@ describe('AndroidNativeAudioSlot 版本校验、去重与生命周期隔离', ()
       { type: 'state', sessionId: 's-old', positionMs: 50000, playing: false },
       { type: 'state', loadGeneration: 1, positionMs: 50000, playing: false },
       { type: 'state', playId: 'play-1', positionMs: 50000, playing: false },
-      { type: 'state', playId: 'play-wrong', positionMs: 50000, playing: false },
+      {
+        type: 'state',
+        playId: 'play-wrong',
+        positionMs: 50000,
+        playing: false,
+      },
       { type: 'mediaTransition', entryId: 11, loadGeneration: 2 },
-      { type: 'mediaTransition', entryId: 11, playId: 'play-1', loadGeneration: 3 },
+      {
+        type: 'mediaTransition',
+        entryId: 11,
+        playId: 'play-1',
+        loadGeneration: 3,
+      },
       { type: 'ended', playId: 'play-1' },
       { type: 'deviceLost', sessionId: 's-old' },
     ]) {

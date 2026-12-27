@@ -436,6 +436,108 @@ html[data-mobile='true'] {
     }
   }
 
+  .login .account-login {
+    box-sizing: border-box;
+    width: min(100%, 360px);
+
+    .title {
+      margin-bottom: 32px;
+    }
+
+    .section-2,
+    .input-box,
+    .input-box .container,
+    .confirm,
+    .confirm button,
+    .notice {
+      width: 100%;
+    }
+
+    .input-box .container {
+      background: var(--m-surface);
+      border: 1px solid var(--m-hairline);
+      box-sizing: border-box;
+      border-radius: 14px;
+      height: 54px;
+      &.active {
+        border-color: var(--m-accent);
+      }
+    }
+
+    .input-box .inputs {
+      flex: 1;
+      min-width: 0;
+      padding: 0 12px 0 4px;
+      input {
+        min-width: 0;
+        font-size: 17px;
+        font-weight: 500;
+        &::placeholder {
+          color: var(--m-label-muted);
+          opacity: 0.88;
+        }
+      }
+      input#countryCode {
+        flex: 0 0 52px;
+        border-right: 1px solid var(--m-hairline);
+        margin-right: 12px;
+      }
+    }
+
+    .qr-code-container {
+      background: white;
+      width: fit-content;
+      margin-inline: auto;
+    }
+
+    .send-code,
+    .other-login button {
+      background: transparent;
+      color: var(--m-accent);
+      font-weight: 600;
+      min-height: 44px;
+      font-size: 14px;
+      white-space: nowrap;
+      &:disabled {
+        color: var(--m-label-muted);
+      }
+    }
+
+    .confirm button {
+      height: 52px;
+      margin-top: 8px;
+      border-radius: 14px;
+      color: var(--m-surface);
+      background: var(--m-accent);
+      font-size: 17px;
+      &:hover {
+        transform: none;
+      }
+      span {
+        background: currentColor;
+      }
+    }
+
+    .other-login {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-evenly;
+      width: 100%;
+      margin-top: 12px;
+      opacity: 1;
+    }
+
+    .notice {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-color: var(--m-hairline);
+      color: var(--m-ink-secondary);
+      opacity: 1;
+      font-size: 13px;
+      line-height: 1.65;
+    }
+  }
+
   /* ===== 模态弹窗 ===== */
   .modal-wrapper .modal {
     width: calc(100vw - 28px) !important;

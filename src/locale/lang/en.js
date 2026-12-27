@@ -87,6 +87,19 @@ export default {
     login: 'Login',
     loginWithEmail: 'Login with Email',
     loginWithPhone: 'Login with Phone',
+    methods: {
+      sms: 'SMS',
+      phone: 'Password',
+      email: 'Email',
+      qrCode: 'QR code',
+    },
+    smsCode: 'SMS code',
+    sendCode: 'Send code',
+    invalidPhone: 'Check your country code and phone number.',
+    incomplete: 'Check your login details.',
+    failed: 'Request failed. Please try again.',
+    smsNotice:
+      'Use the phone number linked to your NetEase Music account. Never share your code.',
     notice: `YesPlayMusic-T promises not to save any of your account information to the cloud.<br />
       Your password will be MD5 encrypted locally and then transmitted to NetEase Music API.<br />
       YesPlayMusic-T is not the official website of NetEase Music, please consider carefully before entering account information. You can also go to <a href="https://github.com/qier222/YesPlayMusic">YesPlayMusic-T's GitHub repository</a> to build and use the self-hosted NetEase Music API.`,

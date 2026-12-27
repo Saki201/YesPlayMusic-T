@@ -1,49 +1,40 @@
 import request from '@/utils/request';
 
-/**
- * 手机登录
- * - phone: 手机号码
- * - password: 密码
- * - countrycode: 国家码，用于国外手机号登录，例如美国传入：1
- * - md5_password: md5加密后的密码,传入后 password 将失效
- * @param {Object} params
- * @param {string} params.phone
- * @param {string} params.password
- * @param {string=} params.countrycode
- * @param {string=} params.md5_password
- */
-export function loginWithPhone(params) {
+// 发码接口使用 ctcode，登录接口使用 countrycode。凭据只放在 POST 请求体。
+export function sendLoginCode({ countrycode, phone }, signal) {
   return request({
-    url: '/login/cellphone',
+    url: '/captcha/sent',
     method: 'post',
-    params,
+    data: { ctcode: countrycode, phone },
+    signal,
   });
 }
 
-/**
- * 邮箱登录
- * - email: 163 网易邮箱
- * - password: 密码
- * - md5_password: md5加密后的密码,传入后 password 将失效
- * @param {Object} params
- * @param {string} params.email
- * @param {string} params.password
- * @param {string=} params.md5_password
- */
-export function loginWithEmail(params) {
+export function loginWithPhone(data, signal) {
+  return request({
+    url: '/login/cellphone',
+    method: 'post',
+    data,
+    signal,
+  });
+}
+
+export function loginWithEmail(data, signal) {
   return request({
     url: '/login',
     method: 'post',
-    params,
+    data,
+    signal,
   });
 }
 
 /**
  * 二维码key生成接口
  */
-export function loginQrCodeKey() {
+export function loginQrCodeKey(signal) {
   return request({
     url: '/login/qr/key',
+    signal,
     method: 'get',
     params: {
       timestamp: new Date().getTime(),
@@ -75,9 +66,10 @@ export function loginQrCodeCreate(params) {
  * 说明: 轮询此接口可获取二维码扫码状态,800为二维码过期,801为等待扫码,802为待确认,803为授权登录成功(803状态码下会返回cookies)
  * @param {string} key
  */
-export function loginQrCodeCheck(key) {
+export function loginQrCodeCheck(key, signal) {
   return request({
     url: '/login/qr/check',
+    signal,
     method: 'get',
     params: {
       key,

@@ -84,6 +84,19 @@ export default {
     login: '登录',
     loginWithEmail: '邮箱登录',
     loginWithPhone: '手机号登录',
+    methods: {
+      sms: '短信登录',
+      phone: '密码登录',
+      email: '邮箱登录',
+      qrCode: '扫码登录',
+    },
+    smsCode: '短信验证码',
+    sendCode: '获取验证码',
+    invalidPhone: '请填写有效的区号和手机号',
+    incomplete: '请检查登录信息是否填写完整',
+    failed: '请求失败，请稍后重试',
+    smsNotice:
+      '请使用网易云音乐绑定的手机号。验证码仅用于本次登录，请勿透露给他人。',
     notice: `YesPlayMusic-T 承诺不会保存你的任何账号信息到云端。<br />
       你的密码会在本地进行 MD5 加密后再传输到网易云 API。<br />
       YesPlayMusic-T 并非网易云官方网站，输入账号信息前请慎重考虑。 你也可以前往

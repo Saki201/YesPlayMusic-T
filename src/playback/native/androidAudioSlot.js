@@ -237,6 +237,7 @@ export class AndroidNativeAudioSlot {
     this._bridge = getAndroidBridge(options.bridge);
     this._state = 'loading'; // 'loading' | 'loaded' | 'unloaded'
     this._playing = false;
+    this._pendingStart = null;
     this._volume = clampVolume(options.volume ?? 1);
     this._muted = Boolean(options.muted);
     this._durationSec = Math.max(0, Number(options.durationMs || 0) / 1000);
@@ -455,26 +456,19 @@ export class AndroidNativeAudioSlot {
     this._stopClockSync();
     if (
       this._state !== 'loaded' ||
-      !this._playing ||
+      (!this._playing && !this._pendingStart) ||
+      !this._bridge.nativeGetSnapshot ||
       this._reconcilePromise ||
       this._reconciling
     )
       return;
-    const intervalMs = isAndroidEventHookReady()
-      ? ANDROID_EVENT_WATCHDOG_MS
-      : ANDROID_FALLBACK_POLL_MS;
+    const intervalMs =
+      this._playing && isAndroidEventHookReady()
+        ? ANDROID_EVENT_WATCHDOG_MS
+        : ANDROID_FALLBACK_POLL_MS;
     this._clockTimer = setTimeout(() => {
       this._clockTimer = null;
-      if (!this.playing()) return;
-      const result = this.reconcile(false);
-      if (
-        (!result || typeof result.then !== 'function') &&
-        this.playing() &&
-        !this._clockTimer &&
-        !this._reconcilePromise
-      ) {
-        this._startClockSync();
-      }
+      this.reconcile(false);
     }, intervalMs);
   }
 
@@ -515,8 +509,7 @@ export class AndroidNativeAudioSlot {
           this._reconcilePromise = null;
           this._refreshReconcile = false;
         }
-        if (this.playing() && !this._clockTimer && !this._reconcilePromise)
-          this._startClockSync();
+        this._startClockSync();
       }
     })();
     this._reconcilePromise = run;
@@ -534,10 +527,7 @@ export class AndroidNativeAudioSlot {
       return null;
     }
     this._stopClockSync();
-    if (!this._bridge?.nativeGetSnapshot) {
-      if (this.playing()) this._startClockSync();
-      return null;
-    }
+    if (!this._bridge?.nativeGetSnapshot) return null;
     const slotId = this._slotId;
     const epoch = this._stateEpoch;
     this._refreshReconcile = false;
@@ -574,11 +564,7 @@ export class AndroidNativeAudioSlot {
       this._refreshReconcile = false;
       if (deferred && this._state === 'loaded' && this._slotId === slotId) {
         void this._reconcileAsync(deferred, slotId, this._stateEpoch);
-      } else if (
-        this.playing() &&
-        !this._clockTimer &&
-        !this._reconcilePromise
-      ) {
+      } else {
         this._startClockSync();
       }
     }
@@ -754,16 +740,29 @@ export class AndroidNativeAudioSlot {
     }
     if (payload.durationMs > 0) this._durationSec = payload.durationMs / 1000;
     if (payload.signalChain) this.signalChain = payload.signalChain;
-    if (typeof payload.playing === 'boolean') {
-      this._playing = payload.playing;
-      if (this._playing) this._startClockSync();
-      else this._stopClockSync();
-    } else if (this._playing) {
-      this._startClockSync();
-    }
+    this._playing = nextPlaying;
     this._lastAppliedKey = stateKey;
     if (!duplicate) this.onNativeState?.(payload);
+    // 缓冲期间可能先收到 prepare 阶段排队的暂停事件，只有当前快照能确认意图已撤回。
+    if (
+      this._pendingStart &&
+      (newPlay ||
+        entryChanged ||
+        (fromSnapshot && payload.playWhenReady === false))
+    ) {
+      this._pendingStart = null;
+      this.onInterrupted?.();
+    }
+    this._confirmStart();
     return true;
+  }
+
+  _confirmStart() {
+    // nativeStart 接受播放意图时 Media3 可能仍在缓冲。仅在实际播放后提交一次。
+    const pending = this._playing ? this._pendingStart : null;
+    if (pending) this._pendingStart = null;
+    this._startClockSync();
+    pending?.onStarted?.();
   }
 
   _handleNativeEvent(payload) {
@@ -783,37 +782,35 @@ export class AndroidNativeAudioSlot {
     this._advanceVersions(payload);
     this._stateEpoch++;
     this._lastAppliedKey = null;
+    if (
+      !['deviceLost', 'ended', 'error'].includes(payload.type) ||
+      this._terminal
+    )
+      return;
+    this._terminal = true;
+    this._playing = false;
+    this._stopClockSync();
+    const pending = this._pendingStart;
+    this._pendingStart = null;
     if (payload.type === 'deviceLost') {
-      if (this._terminal) return;
-      this._terminal = true;
       if (Number.isFinite(payload.positionMs)) {
         this._anchorMs = payload.positionMs;
       }
       this._anchorAt = performance.now();
-      this._playing = false;
-      this._stopClockSync();
-      this.onDeviceLost?.();
+      if (pending && !this.onDeviceLost) this.onInterrupted?.();
+      else this.onDeviceLost?.();
       return;
     }
     if (payload.type === 'ended') {
-      if (this._terminal) return;
-      this._terminal = true;
-      this._playing = false;
-      this._stopClockSync();
       if (this._durationSec > 0) {
         this._anchorMs = Math.round(this._durationSec * 1000);
       }
       this._anchorAt = performance.now();
-      this.onEnd?.();
+      if (pending) this.onInterrupted?.();
+      else this.onEnd?.();
       return;
     }
-    if (payload.type === 'error') {
-      if (this._terminal) return;
-      this._terminal = true;
-      this._playing = false;
-      this._stopClockSync();
-      this.onError?.(payload.code || 'MEDIA3_ERROR');
-    }
+    this.onError?.(payload.code || 'MEDIA3_ERROR');
   }
 
   readSpectrum() {
@@ -885,7 +882,7 @@ export class AndroidNativeAudioSlot {
   }
 
   play(onStarted) {
-    if (this._playing || this._state !== 'loaded' || !this._slotId) return;
+    if (this._playing || this._pendingStart || this._state !== 'loaded') return;
     try {
       const res = parseJsonSafe(this._bridge?.nativeStart?.(this._slotId));
       if (this._state !== 'loaded') return;
@@ -917,10 +914,8 @@ export class AndroidNativeAudioSlot {
           this.signalChain = snap.signalChain;
         }
       }
-      if (this._playing) {
-        this._startClockSync();
-        onStarted?.();
-      }
+      this._pendingStart = { onStarted };
+      this._confirmStart();
     } catch (err) {
       if (this._state === 'loaded') {
         this.onError?.(String(err?.message || err || 'START_FAILED'));
@@ -930,6 +925,7 @@ export class AndroidNativeAudioSlot {
 
   pause() {
     if (this._state === 'unloaded') return this;
+    this._pendingStart = null;
     this._stateEpoch++;
     this._controlToken++;
     this._lastAppliedKey = null;
@@ -941,6 +937,7 @@ export class AndroidNativeAudioSlot {
       try {
         const res = parseJsonSafe(this._bridge?.nativePause?.(this._slotId));
         if (res?.ok && this._accepts(res) && Number.isFinite(res.positionMs)) {
+          this._advanceVersions(res);
           this._anchorMs = res.positionMs;
           this._anchorAt = performance.now();
         }
@@ -957,6 +954,8 @@ export class AndroidNativeAudioSlot {
     }
     const slotId = this._slotId;
     const token = ++this._controlToken;
+    this._pendingStart = null;
+    this._stopClockSync();
     this._stateEpoch++;
     const res = parseJsonSafe(await this._bridge.nativePause(slotId));
     if (!res?.ok || res.playing !== false) throw new Error('PAUSE_FAILED');
@@ -992,6 +991,7 @@ export class AndroidNativeAudioSlot {
     }
     this._state = 'unloaded';
     this._playing = false;
+    this._pendingStart = null;
     this._slotId = null;
     this._reconciling = false;
     this._reconcilePromise = null;
