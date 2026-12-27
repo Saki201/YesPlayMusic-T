@@ -1,4 +1,4 @@
-//! 网易云登录接口响应兼容域
+//! 网易云登录接口兼容域
 //!
 //! 抹平 `ncm-api-rs` 与 Node 版 `NeteaseCloudMusicApi` 的结构差异，并严格收敛缓冲范围：
 //! 1. 仅对精确白名单的登录/登出路由生效，拒绝宽泛前缀匹配
@@ -8,12 +8,84 @@
 
 use axum::{
     body::Body,
-    extract::Request,
+    extract::{Query, Request},
     http::{header, HeaderMap, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
+    Json,
 };
-use serde_json::Value;
+use ncm_api_rs::{CryptoType, NcmError, RequestOption};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SmsLogin {
+    phone: String,
+    countrycode: String,
+    captcha: String,
+}
+
+impl SmsLogin {
+    // ncm-api-rs 0.1.0 的 login_cellphone 会同时把验证码填入 password。
+    // 两种凭据互斥，验证码必须保留前导零。
+    fn into_payload(self) -> Value {
+        json!({
+            "type": "1", "https": "true", "remember": "true",
+            "phone": self.phone, "countrycode": self.countrycode,
+            "captcha": self.captcha, "secureCaptcha": ""
+        })
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct LoginOptions {
+    #[serde(rename = "realIP")]
+    real_ip: Option<String>,
+}
+
+pub(super) async fn login_sms(
+    headers: HeaderMap,
+    Query(options): Query<LoginOptions>,
+    Json(login): Json<SmsLogin>,
+) -> Response {
+    let request = RequestOption {
+        crypto: CryptoType::Weapi,
+        cookie: headers
+            .get(header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned),
+        proxy: super::app_handle()
+            .and_then(crate::settings::current_proxy_uri)
+            .and_then(|raw| crate::net_guard::sanitize_proxy_url(&raw)),
+        real_ip: options.real_ip,
+        ..Default::default()
+    };
+    let result = super::ncm_client()
+        .request("/api/w/login/cellphone", login.into_payload(), request)
+        .await;
+    match result {
+        Ok(reply) => {
+            let mut response = Json(reply.body).into_response();
+            for cookie in reply.cookie {
+                if let Ok(value) = cookie.parse() {
+                    response.headers_mut().append(header::SET_COOKIE, value);
+                }
+            }
+            response
+        }
+        Err(error) => {
+            let (status, code, msg) = match error {
+                NcmError::InvalidParam(msg) => (StatusCode::BAD_REQUEST, 400, msg),
+                NcmError::RateLimited(msg) => (StatusCode::TOO_MANY_REQUESTS, 503, msg),
+                NcmError::AuthRequired(msg) => (StatusCode::UNAUTHORIZED, 301, msg),
+                NcmError::Api { code, msg } => (StatusCode::BAD_REQUEST, code, msg),
+                _ => (StatusCode::BAD_GATEWAY, 502, "登录服务暂时不可用".into()),
+            };
+            (status, Json(json!({ "code": code, "msg": msg }))).into_response()
+        }
+    }
+}
 
 /// 允许缓冲并重写的登录 JSON 响应体上限（512 KiB）。
 pub(super) const MAX_LOGIN_COMPAT_BODY_BYTES: usize = 512 * 1024;
@@ -41,7 +113,12 @@ fn normalize_path(path: &str) -> &str {
 pub(super) fn classify_path(path: &str) -> LoginCompatAction {
     match normalize_path(path) {
         "/login/qr/key" | "/login/qr/create" => LoginCompatAction::WrapQrAndInjectCookie,
-        "/login" | "/login/cellphone" | "/login/qr/check" | "/login/refresh" | "/login/status"
+        "/login"
+        | "/login/cellphone"
+        | "/login/cellphone/sms"
+        | "/login/qr/check"
+        | "/login/refresh"
+        | "/login/status"
         | "/logout" => LoginCompatAction::InjectCookieOnly,
         _ => LoginCompatAction::PassThrough,
     }
@@ -136,4 +213,24 @@ pub(super) async fn login_compat(req: Request, next: Next) -> Response {
     let new_bytes = serde_json::to_vec(&json).unwrap_or_else(|_| bytes.to_vec());
     parts.headers.remove(header::CONTENT_LENGTH);
     Response::from_parts(parts, Body::from(new_bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sms_login_keeps_leading_zeroes_and_never_sends_a_password() {
+        let mut input = json!({"phone":"12345678", "countrycode":"852", "captcha":"001234"});
+        let login: SmsLogin = serde_json::from_value(input.clone()).unwrap();
+        assert_eq!(
+            login.into_payload(),
+            json!({
+                "phone":"12345678", "countrycode":"852", "captcha":"001234",
+                "type":"1", "https":"true", "remember":"true", "secureCaptcha":""
+            })
+        );
+        input["password"] = json!("001234");
+        assert!(serde_json::from_value::<SmsLogin>(input).is_err());
+    }
 }

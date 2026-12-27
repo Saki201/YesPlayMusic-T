@@ -325,8 +325,8 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
-    fun nativeSetGain(volume: Float, muted: Boolean) {
-      NativePlaybackService.setGain(volume, muted)
+    fun nativeSetGain(slotId: String, volume: Float, muted: Boolean) {
+      NativePlaybackService.setGain(slotId, volume, muted)
     }
 
     @JavascriptInterface

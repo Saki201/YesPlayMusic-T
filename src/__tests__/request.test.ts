@@ -65,7 +65,10 @@ describe('手机登录', () => {
     await loginWithPhone({ ...account, captcha: '001234' });
     const [send, login] = fetchMock.mock.calls;
     expect(send[0]).toContain('/captcha/sent');
-    expect(login[0]).toContain('/login/cellphone');
+    const path = new URL(login[0], 'http://localhost').pathname;
+    expect(path).toBe(
+      process.env.IS_TAURI ? '/api/login/cellphone/sms' : '/api/login/cellphone'
+    );
     for (const [url, init] of [send, login]) {
       expect(url).not.toMatch(/phone=|captcha=|password=/);
       expect(init.method).toBe('POST');
@@ -75,6 +78,24 @@ describe('手机登录', () => {
       ...account,
       captcha: '001234',
     });
+  });
+
+  it('密码登录继续使用原接口且只发送密码摘要', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init: RequestInit) => new Response('{"code":200}')
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const data = {
+      phone: '12345678',
+      countrycode: '852',
+      md5_password: 'hash',
+    };
+    await loginWithPhone(data);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(new URL(url, 'http://localhost').pathname).toBe(
+      '/api/login/cellphone'
+    );
+    expect(JSON.parse(init.body as string)).toEqual(data);
   });
 
   it('离开扫码方式时取消在途查询和超时任务', async () => {

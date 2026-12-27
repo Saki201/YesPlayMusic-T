@@ -117,14 +117,25 @@ describe('A1 Android 工程幂等注入脚本（scripts/patch-android-project.mj
         1
       );
       expect(gradleAfterFirst.match(/media3-session:1\.5\.1/g)).toHaveLength(1);
-      expect(
-        manifestAfterFirst.match(/android:name="\.NativePlaybackService"/g)
-      ).toHaveLength(1);
-      expect(
+      const nativeServices =
         manifestAfterFirst.match(
-          /androidx\.media3\.session\.MediaSessionService/g
-        )
-      ).toHaveLength(1);
+          /<service\b[^>]*android:name="\.NativePlaybackService"[^>]*>[\s\S]*?<\/service>/g
+        ) ?? [];
+      expect(nativeServices).toHaveLength(1);
+      expect(nativeServices[0]).toContain(
+        'android:foregroundServiceType="mediaPlayback"'
+      );
+      expect(nativeServices[0]).toContain(
+        'android:name="androidx.media3.session.MediaSessionService"'
+      );
+      for (const permission of [
+        'FOREGROUND_SERVICE',
+        'FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+      ]) {
+        expect(manifestAfterFirst).toContain(
+          `android:name="android.permission.${permission}"`
+        );
+      }
       expect(
         manifestAfterFirst.match(
           /androidx\.media3\.session\.MediaButtonReceiver/g
@@ -213,8 +224,8 @@ describe('AND-01 / AND-02 / PB-06 Android Media3 原生槽位与单会话交接'
         calls.push(`nativeSeek:${posMs}`);
         return JSON.stringify({ ok: true, positionMs: posMs });
       }),
-      nativeSetGain: vi.fn((vol, muted) => {
-        calls.push(`nativeSetGain:${vol}:${muted}`);
+      nativeSetGain: vi.fn((slotId, vol, muted) => {
+        calls.push(`nativeSetGain:${slotId}:${vol}:${muted}`);
       }),
       nativeGetSnapshot: vi.fn(() =>
         JSON.stringify({
@@ -269,6 +280,12 @@ describe('AND-01 / AND-02 / PB-06 Android Media3 原生槽位与单会话交接'
     // 静默预备阶段严禁提前启动或抢占焦点
     expect(calls).toEqual(['nativePrepare']);
     expect(JSON.parse(bridge.nativePrepare.mock.calls[0][0]).entryId).toBe(101);
+    slot.volume(0.8);
+    expect(bridge.nativeSetGain).toHaveBeenCalledWith(
+      'android-m3-1',
+      0.8,
+      false
+    );
 
     const onStarted = vi.fn();
     slot.play(onStarted);
@@ -461,11 +478,35 @@ describe('AndroidNativeAudioSlot 版本校验、去重与生命周期隔离', ()
       await Promise.resolve();
       const emit = win.__YPM_ANDROID_NATIVE_EVENT__ as (raw: unknown) => void;
       const onStarted = vi.fn();
+      const onError = vi.fn();
+      slot.onError = onError;
       slot.play(onStarted);
-      return { bridge, emit, onStarted };
+      return { bridge, emit, onStarted, onError };
     }
 
     afterEach(() => slot.dispose());
+
+    for (const error of ['SERVICE_START_FAILED', 'START_TIMEOUT']) {
+      it(`冷启动返回 ${error} 时停止等待并允许用户重试`, async () => {
+        const { bridge, emit, onStarted, onError } = await prepare({
+          ok: false,
+          error,
+        });
+        expect(onError).toHaveBeenCalledWith(error);
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(bridge.nativeGetSnapshot).not.toHaveBeenCalled();
+        expect(bridge.nativeStart).toHaveBeenCalledTimes(1);
+        expect(slot.playing()).toBe(false);
+
+        const retry = vi.fn();
+        bridge.nativeStart.mockReturnValueOnce(JSON.stringify(start));
+        slot.play(retry);
+        emit(playing);
+        expect(bridge.nativeStart).toHaveBeenCalledTimes(2);
+        expect(retry).toHaveBeenCalledTimes(1);
+        expect(onStarted).not.toHaveBeenCalled();
+      });
+    }
 
     it('缓冲中不重复启动，当前播放实例进入播放态后仅确认一次', async () => {
       const { bridge, emit, onStarted } = await prepare();

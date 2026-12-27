@@ -18,6 +18,10 @@ if (process.env.IS_TAURI && !baseURL) {
   baseURL = '/api';
 }
 
+export const usesEmbeddedApi = Boolean(
+  process.env.IS_TAURI && (baseURL === '/api' || baseURL === '/api/')
+);
+
 let handlingAuthExpired = false;
 
 function buildUrl(reqBase, reqUrl, params) {

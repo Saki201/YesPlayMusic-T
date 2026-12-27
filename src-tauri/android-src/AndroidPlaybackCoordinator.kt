@@ -510,9 +510,6 @@ class AndroidPlaybackCoordinator {
   }
 
   @Synchronized
-  fun gainTarget(): String? = activeSlotId ?: candidate?.slotId
-
-  @Synchronized
   fun setGain(vol: Float, isMuted: Boolean, slotId: String): Boolean {
     if (slotId != activeSlotId) {
       val pending = candidate?.takeIf { it.slotId == slotId } ?: return false

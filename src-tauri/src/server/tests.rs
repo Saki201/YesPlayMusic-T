@@ -725,6 +725,7 @@ fn login_compat_path_classification_is_exact() {
         "/login",
         "/login/",
         "/login/cellphone",
+        "/login/cellphone/sms",
         "/login/qr/check",
         "/login/refresh",
         "/login/status",
@@ -751,6 +752,32 @@ fn login_compat_path_classification_is_exact() {
             "{passthrough}"
         );
     }
+}
+
+#[tokio::test]
+async fn sms_route_accepts_only_same_origin_post_without_mixed_credentials() {
+    let (base, server) = spawn_router(build_router_with_ncm(Router::new())).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = format!("{base}/api/login/cellphone/sms");
+    let invalid = json!({
+        "phone": "12345678", "countrycode": "852", "captcha": "001234", "password": "invalid"
+    });
+    for (origin, expected) in [
+        ("https://example.com", StatusCode::FORBIDDEN),
+        (LOCAL_ORIGIN, StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let response = client
+            .post(&url)
+            .header(header::ORIGIN, origin)
+            .json(&invalid)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    let response = client.get(&url).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    server.abort();
 }
 
 #[tokio::test]

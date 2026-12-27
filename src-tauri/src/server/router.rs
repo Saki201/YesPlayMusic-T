@@ -286,7 +286,9 @@ async fn lastfm_callback_handler(Query(q): Query<LastfmQuery>) -> impl IntoRespo
 
 /// 组装完整本地服务路由树（允许在离线测试中替换 `/api` 子路由器）。
 pub(super) fn build_router_with_ncm(ncm: Router) -> Router {
-    let ncm = ncm.layer(middleware::from_fn(auth_compat::login_compat));
+    let ncm = ncm
+        .route("/login/cellphone/sms", post(auth_compat::login_sms))
+        .layer(middleware::from_fn(auth_compat::login_compat));
 
     let protected = Router::new()
         .route("/scrobble-eapi", post(scrobble_post_handler))

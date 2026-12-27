@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
-import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -58,7 +57,6 @@ class NativePlaybackService : MediaSessionService() {
 
   companion object {
     private const val ACTION_BOOT_NATIVE = "__YPM_PACKAGE__.ACTION_MEDIA3_BOOT"
-    private const val ACTION_STOP_NATIVE = "__YPM_PACKAGE__.ACTION_MEDIA3_STOP"
 
     @Volatile
     private var activeInstance: NativePlaybackService? = null
@@ -82,8 +80,8 @@ class NativePlaybackService : MediaSessionService() {
     @Volatile
     private var checkpointWriterEpoch: Long? = null
 
-    @Volatile
-    private var serviceReadyLatch = CountDownLatch(1)
+    private val bootLock = Any()
+    @Volatile private var serviceReadyLatch: CountDownLatch? = null
 
     fun initializeProfileMutationGate(context: Context) {
       synchronized(profileGateMonitor) {
@@ -469,9 +467,31 @@ class NativePlaybackService : MediaSessionService() {
       val service = ensureServiceRunning(appCtx)
         ?: return JSONObject().put("ok", false).put("error", "SERVICE_START_FAILED")
 
-      if (!claimCheckpointWriterBlocking(appCtx)) return failure("CHECKPOINT_WRITER_UNAVAILABLE")
-
-      return runOnMainBlocking { service.activateSlot(slotId) } ?: failure("START_TIMEOUT")
+      // 申请与回收在同一串行队列执行。即使申请超时后才返回，也只回收本次写权。
+      var writer: Pair<String, Long>? = null
+      val claimed = runIoBlocking {
+        writer = claimCheckpointWriter(appCtx)
+        writer != null
+      }
+      val cancelled = AtomicBoolean(false)
+      val result = if (claimed == true) {
+        runOnMainBlocking { service.activateSlot(slotId, cancelled) } ?: failure("START_TIMEOUT")
+      } else failure("CHECKPOINT_WRITER_UNAVAILABLE")
+      if (!result.optBoolean("ok")) {
+        cancelled.set(true)
+        mainHandler.post {
+          if (activeInstance === service) {
+            if (service.activatedSlotId != null && service.activatedSlotId != slotId) return@post
+            if (service.activatedSlotId == slotId) {
+              coordinator.onUserStopRequest(service.currentPosition())
+              service.releaseOutput()
+            }
+            service.stopSelf()
+          }
+          sharedIo.execute { writer?.let { (token, epoch) -> releaseCheckpointWriter(token, epoch) } }
+        }
+      }
+      return result
     }
 
     private fun failure(code: String): JSONObject = JSONObject().put("ok", false).put("error", code)
@@ -504,8 +524,7 @@ class NativePlaybackService : MediaSessionService() {
       JSONObject().put("ok", true).put("positionMs", target).put("seekSeq", seekSeq)
     } ?: failure("SEEK_TIMEOUT")
 
-    fun setGain(volume: Float, muted: Boolean) {
-      val slotId = coordinator.gainTarget() ?: return
+    fun setGain(slotId: String, volume: Float, muted: Boolean) {
       val level = volume.coerceIn(0f, 1f)
       if (!coordinator.setGain(level, muted, slotId)) return
       mainHandler.post {
@@ -565,20 +584,17 @@ class NativePlaybackService : MediaSessionService() {
       var writerEpoch: Long? = null
       var releasedService: NativePlaybackService? = null
       val released = runOnMainBlocking {
-      coordinator.discardCandidate(slotId)
-      if (slotId != null && !coordinator.isActiveSlot(slotId)) return@runOnMainBlocking true
-      val service = activeInstance
-      releasedService = service
-      val player = service?.ownedPlayer()
-      val position = player?.currentPosition?.coerceAtLeast(0L) ?: coordinator.snapshot().positionMs
-      coordinator.releaseActive(position)
-      finalCheckpoint = checkpointPayload()
-      writerToken = checkpointToken
-      writerEpoch = checkpointWriterEpoch
-      if (service != null) {
-        if (!service.releaseOutput()) return@runOnMainBlocking false
-      }
-      true
+        coordinator.discardCandidate(slotId)
+        if (slotId != null && !coordinator.isActiveSlot(slotId)) return@runOnMainBlocking true
+        val service = activeInstance
+        releasedService = service
+        val player = service?.ownedPlayer()
+        val position = player?.currentPosition?.coerceAtLeast(0L) ?: coordinator.snapshot().positionMs
+        coordinator.releaseActive(position)
+        finalCheckpoint = checkpointPayload()
+        writerToken = checkpointToken
+        writerEpoch = checkpointWriterEpoch
+        service?.releaseOutput() ?: true
       } ?: false
       if (!released) return false
       val token = writerToken ?: return true
@@ -586,11 +602,7 @@ class NativePlaybackService : MediaSessionService() {
       return runIoBlocking {
         val payload = finalCheckpoint
         if (payload != null && !writeCheckpoint(payload)) return@runIoBlocking false
-        val result = NativeRustBridge.checkpointWriter(token, epoch)
-        if (result.optBoolean("ok") && checkpointToken == token && checkpointWriterEpoch == epoch) {
-          checkpointWriterEpoch = null
-        }
-        val releasedWriter = result.optBoolean("ok") || result.optString("error") == "STALE_WRITER"
+        val releasedWriter = releaseCheckpointWriter(token, epoch)
         if (releasedWriter) releasedService?.let { service ->
           mainHandler.post {
             if (activeInstance === service && coordinator.snapshot().activeSlotId == null) service.stopSelf()
@@ -600,25 +612,28 @@ class NativePlaybackService : MediaSessionService() {
       } ?: false
     }
 
-    private fun ensureServiceRunning(context: Context): NativePlaybackService? {
+    // WebView 直接调用播放器，没有 MediaController 绑定。普通启动只负责创建服务，
+    // 缓冲和播放时由已注册会话的 Media3 统一发布通知、提升前台，避免等待写权期间触发前台超时。
+    private fun ensureServiceRunning(context: Context): NativePlaybackService? = synchronized(bootLock) {
       activeInstance?.let { return it }
-      serviceReadyLatch = CountDownLatch(1)
+      val ready = CountDownLatch(1)
+      serviceReadyLatch = ready
       val intent = Intent(context, NativePlaybackService::class.java).setAction(ACTION_BOOT_NATIVE)
       try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          ContextCompat.startForegroundService(context, intent)
-        } else {
-          context.startService(intent)
-        }
-      } catch (_: Throwable) {
-        try {
-          context.startService(intent)
-        } catch (_: Throwable) {
-          return null
-        }
+        if (context.startService(intent) == null) return null
+        if (ready.await(3, TimeUnit.SECONDS)) return activeInstance
+      } catch (_: IllegalStateException) {
+        // 应用已退到后台，系统不允许此次冷启。交接方可恢复兼容后端。
+        return null
+      } catch (_: SecurityException) {
+        return null
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+      } finally {
+        serviceReadyLatch = null
       }
-      serviceReadyLatch.await(3, TimeUnit.SECONDS)
-      return activeInstance
+      context.stopService(intent)
+      null
     }
 
     private fun <T> runOnMainBlocking(timeoutMs: Long = 2500L, block: () -> T): T? {
@@ -667,18 +682,24 @@ class NativePlaybackService : MediaSessionService() {
         result.optString("error") == "STALE_SESSION"
     }
 
-    private fun claimCheckpointWriter(context: Context): Boolean {
-      if (!ensureHeadlessRust(context)) return false
-      val token = checkpointToken ?: return false
+    private fun claimCheckpointWriter(context: Context): Pair<String, Long>? {
+      if (!ensureHeadlessRust(context)) return null
+      val token = checkpointToken ?: return null
       val result = NativeRustBridge.checkpointWriter(token)
-      if (!result.optBoolean("ok")) return false
-      checkpointWriterEpoch = result.getJSONObject("data").getLong("writerEpoch")
+      if (!result.optBoolean("ok")) return null
+      val epoch = result.getJSONObject("data").getLong("writerEpoch")
+      checkpointWriterEpoch = epoch
       savedLayout = null
-      return true
+      return token to epoch
     }
 
-    private fun claimCheckpointWriterBlocking(context: Context): Boolean =
-      runIoBlocking { claimCheckpointWriter(context) } ?: false
+    private fun releaseCheckpointWriter(token: String, epoch: Long): Boolean {
+      if (checkpointToken != token || checkpointWriterEpoch != epoch) return true
+      val result = NativeRustBridge.checkpointWriter(token, epoch)
+      if (!result.optBoolean("ok") && result.optString("error") != "STALE_WRITER") return false
+      checkpointWriterEpoch = null
+      return true
+    }
 
     private fun <T> runIoBlocking(block: () -> T): T? {
       val task = FutureTask<T> { block() }
@@ -808,6 +829,8 @@ class NativePlaybackService : MediaSessionService() {
   private var mediaSession: MediaSession? = null
   private val destroyed = AtomicBoolean(false)
   private var preparedNext: AndroidPlaybackCoordinator.Media? = null
+  // 后继和锁屏续播解析可能等待网络，不占用存档、写权和账号变更的串行线程。
+  private val sourceIo = Executors.newSingleThreadExecutor { r -> Thread(r, "ypm-android-media3-source") }
 
   private fun ownedPlayer(): ExoPlayer? {
     if (activeInstance !== this || !coordinator.isActiveSlot(activatedSlotId)) return null
@@ -941,30 +964,32 @@ class NativePlaybackService : MediaSessionService() {
         return future
       }
       val request = coordinator.beginResumption()
-      sharedIo.execute {
+      sourceIo.execute {
         try {
           check(!destroyed.get() && coordinator.isResuming(request)) { "CANCELLED" }
           check(ensureHeadlessRust(applicationContext)) { "RUST_UNAVAILABLE" }
-          check(claimCheckpointWriter(applicationContext)) { "CHECKPOINT_WRITER_UNAVAILABLE" }
           val entry = checkNotNull(coordinator.currentTrack()) { "NO_CHECKPOINT" }
           val media = resolveMedia(entry)
+          val writer = if (media != null) {
+            checkNotNull(runProfileIoBlocking {
+              if (destroyed.get() || future.isCancelled || !coordinator.isResuming(request)) null
+              else claimCheckpointWriter(applicationContext)
+            }) { "CHECKPOINT_WRITER_UNAVAILABLE" }
+          } else null
           mainHandler.post {
             val p = exoPlayer
-            if (p == null || future.isCancelled || destroyed.get() || !coordinator.isResuming(request)) {
-              future.cancel(false)
-              return@post
-            }
-            if (media == null) {
+            val current = !future.isCancelled && !destroyed.get() && coordinator.isResuming(request)
+            if (current && media == null) {
               coordinator.recordRecoverableError("SOURCE_UNAVAILABLE", entry.entryId)
-              persistCheckpointAsync(applicationContext)
               future.setException(IllegalStateException("SOURCE_UNAVAILABLE"))
               return@post
             }
-            val slotId = coordinator.resume(request, media)
-            if (slotId == null) {
+            fun cancelResumption() {
+              if (writer != null) sharedIo.execute { releaseCheckpointWriter(writer.first, writer.second) }
               future.cancel(false)
-              return@post
             }
+            if (!current || p == null || media == null) return@post cancelResumption()
+            val slotId = coordinator.resume(request, media) ?: return@post cancelResumption()
             activatedSlotId = slotId
             val snap = coordinator.snapshot()
             p.volume = if (snap.muted) 0f else snap.volume
@@ -1197,9 +1222,10 @@ class NativePlaybackService : MediaSessionService() {
       .setSessionActivity(contentPi)
       .setCallback(sessionCallback)
       .build()
+      .also { addSession(it) }
 
     activeInstance = this
-    serviceReadyLatch.countDown()
+    serviceReadyLatch?.countDown()
 
     // 无 Activity 冷启动时异步初始化 Rust 桥并恢复存档（可由 onDestroy 随时取消）
     sharedIo.execute {
@@ -1210,11 +1236,8 @@ class NativePlaybackService : MediaSessionService() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (intent?.action == ACTION_STOP_NATIVE) {
-      stopSelf()
-      return START_NOT_STICKY
-    }
-    return super.onStartCommand(intent, flags, startId)
+    val mode = super.onStartCommand(intent, flags, startId)
+    return if (intent?.action == ACTION_BOOT_NATIVE) START_NOT_STICKY else mode
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -1227,6 +1250,7 @@ class NativePlaybackService : MediaSessionService() {
 
   override fun onDestroy() {
     destroyed.set(true)
+    sourceIo.shutdown()
     if (activeInstance === this) {
       val player = ownedPlayer()
       if (player != null) {
@@ -1263,7 +1287,7 @@ class NativePlaybackService : MediaSessionService() {
     return !p.playWhenReady && !p.isPlaying
   }
 
-  private fun activateSlot(slotId: String): JSONObject {
+  private fun activateSlot(slotId: String, cancelled: AtomicBoolean): JSONObject {
     val p = exoPlayer ?: return failure("PLAYER_RELEASED")
     val media = coordinator.activate(slotId) ?: return failure("STALE_SLOT")
     // 同一槽位恢复播放沿用 Media3 当前曲目。服务重建时使用实际后继和最后进度。
@@ -1277,6 +1301,8 @@ class NativePlaybackService : MediaSessionService() {
     } else if (p.playbackState == Player.STATE_IDLE) {
       p.prepare()
     }
+    // FutureTask.cancel(false) 无法打断已进入主线程的 prepare。
+    if (cancelled.get()) return failure("START_TIMEOUT")
     coordinator.onUserPlayRequest()
     p.play()
     updateClock(p)
@@ -1340,7 +1366,7 @@ class NativePlaybackService : MediaSessionService() {
   }
 
   private fun resolvePlanAsync(plan: AndroidPlaybackCoordinator.PlannedNext, preload: Boolean) {
-    sharedIo.execute {
+    sourceIo.execute {
       if (destroyed.get() || !coordinator.isApproved(plan)) return@execute
       val resolved = resolveMedia(plan.entry)
       mainHandler.post {

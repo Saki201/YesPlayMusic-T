@@ -1,4 +1,4 @@
-import request from '@/utils/request';
+import request, { usesEmbeddedApi } from '@/utils/request';
 
 // 发码接口使用 ctcode，登录接口使用 countrycode。凭据只放在 POST 请求体。
 export function sendLoginCode({ countrycode, phone }, signal) {
@@ -12,7 +12,10 @@ export function sendLoginCode({ countrycode, phone }, signal) {
 
 export function loginWithPhone(data, signal) {
   return request({
-    url: '/login/cellphone',
+    url:
+      usesEmbeddedApi && data.captcha
+        ? '/login/cellphone/sms'
+        : '/login/cellphone',
     method: 'post',
     data,
     signal,

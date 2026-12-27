@@ -834,9 +834,9 @@ export class AndroidNativeAudioSlot {
     if (val === undefined) return this._volume;
     this._volume = clampVolume(val);
     this._muted = this._volume === 0;
-    if (this._state !== 'unloaded') {
+    if (this._slotId && this._state !== 'unloaded') {
       try {
-        this._bridge?.nativeSetGain?.(this._volume, this._muted);
+        this._bridge?.nativeSetGain?.(this._slotId, this._volume, this._muted);
       } catch {
         /* ignore */
       }

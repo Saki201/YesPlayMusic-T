@@ -61,6 +61,61 @@ class AndroidCoordinatorTest {
   }
 
   @Test
+  fun coldStartBufferingKeepsPlaybackIntentUntilActivationOrRelease() {
+    val coord = AndroidPlaybackCoordinator()
+    val entry = AndroidPlaybackCoordinator.TrackEntry(7L, 42L, "冷启动")
+    val slotId = coord.beginPrepare(entry, 8_000L)
+    coord.onUserPlayRequest()
+    coord.onPlaybackStateUpdated(false, 8_000L, 120_000L)
+    val buffering = coord.snapshot().playbackJson()
+    assertEquals(slotId, buffering.getString("activeSlotId"))
+    assertTrue(buffering.getBoolean("playWhenReady"))
+    assertFalse(buffering.getBoolean("playing"))
+    assertTrue(coord.shouldContinueOnTaskRemoved())
+
+    coord.onPlaybackStateUpdated(true, 8_040L, 120_000L)
+    val started = coord.snapshot().playbackJson()
+    assertTrue(started.getBoolean("playing"))
+    assertTrue(started.getLong("revision") > buffering.getLong("revision"))
+    assertEquals(buffering.getLong("loadGeneration"), started.getLong("loadGeneration"))
+    coord.releaseActive(8_040L)
+    assertFalse(coord.shouldContinueOnTaskRemoved())
+    assertNull(coord.activate(slotId))
+  }
+
+  @Test
+  fun candidateGainDoesNotChangeOutgoingPlayback() {
+    val coord = AndroidPlaybackCoordinator()
+    val entry = AndroidPlaybackCoordinator.TrackEntry(7L, 42L, "交接")
+    val old = coord.beginPrepare(entry, 0L)
+    val next = coord.stage(requireNotNull(coord.currentMedia()), 0L, 0f, true)
+    assertTrue(coord.setGain(0.7f, false, next))
+    assertEquals(1f, coord.snapshot().volume, 0f)
+    assertNotNull(coord.activate(next))
+    assertFalse(coord.setGain(0f, true, old))
+    assertEquals(0.7f, coord.snapshot().volume, 0f)
+    assertFalse(coord.snapshot().muted)
+  }
+
+  @Test
+  fun cancelledColdStartCannotTakeOverTheRetriedSlot() {
+    val coord = AndroidPlaybackCoordinator()
+    val entry = AndroidPlaybackCoordinator.TrackEntry(7L, 42L, "重新播放")
+    val media = AndroidPlaybackCoordinator.Media(entry, "file:///fixture.wav", "local", null, "audio/wav")
+    val expired = coord.stage(media, 0L, 0f, false)
+    assertTrue(coord.discardCandidate(expired))
+    assertNull(coord.snapshot().activeSlotId)
+    assertFalse(coord.shouldContinueOnTaskRemoved())
+
+    val retry = coord.stage(media, 7_000L, 0f, false)
+    assertNull(coord.activate(expired))
+    assertFalse(coord.discardCandidate(expired))
+    assertEquals(media, coord.activate(retry))
+    assertEquals(7_000L, coord.snapshot().positionMs)
+    assertTrue(coord.isActiveSlot(retry))
+  }
+
+  @Test
   fun checkpointPreservesFrontendMetadataAndAdvancesTheSharedListeningIdentity() {
     val coord = AndroidPlaybackCoordinator()
     val payload = sampleQueueJson()
